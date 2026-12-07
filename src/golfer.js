@@ -445,6 +445,11 @@ export class Golfer {
     }
     this.placeHandBits();
   }
+  // fade the golfer out (a player who lost their connection), 1 = solid
+  setFade(a) {
+    if (this.fade === a) return; this.fade = a;
+    this.root.traverse(o => { if (o.isMesh && !Array.isArray(o.material)) { o.material.transparent = a < 1; o.material.opacity = a; o.material.depthWrite = a >= 1; } });
+  }
   placeHandBits() { this.handBits.position.copy(this.arms[1].hand.position); }
 
   poseJump(crouch = 0, tuck = 0, arms = 0) {

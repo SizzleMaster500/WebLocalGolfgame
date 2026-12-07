@@ -35,6 +35,8 @@ import { dotTexture } from '../render/textures.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
+const HOST_KEY = 'fairway-friends-hosting-v1'; // the host's online round, to resume hosting after a refresh
+const AWAY_LIMIT = 5 * 60000; // a player who stays disconnected this long counts as left
 const WALK = 2.4, RUN = 5.2;             // m/s (the cart is much quicker: 13 m/s, 18 with boost)
 const NEAR_BALL = 4, NEAR_CART = 3.5;
 // Emotes: [emoji, bubble text, name, seconds]. Each is a gesture the golfer performs (golfer.js applyEmote).
@@ -59,14 +61,22 @@ export function createCourse(E) {
 
   // ---------- save / resume ----------
   function save() {
-    if (!C.R || C.R.online) return; // online rounds aren't resumed from this browser
+    if (!C.R) return;
+    if (C.R.online && !(C.net && C.net.isHost)) return; // guests don't save: the host has the round
     C.R.hole = C.world && C.H ? {
       H: C.H, wind: game.wind,
       players: C.P.map(p => ({ x: p.x, z: p.z, heading: p.heading, inCart: p.inCart, cart: { x: p.cart.x, z: p.cart.z, yaw: p.cart.yaw } })),
     } : null;
     C.P.forEach(p => { const rp = C.R.players[p.id]; if (rp) { rp.buzz = +(p.buzz || 0).toFixed(3); rp.beers = p.beers || 0; } }); // beer, saved with the round
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(C.R)); } catch (e) { /* ignore */ }
+    try {
+      if (C.R.online) localStorage.setItem(HOST_KEY, JSON.stringify({ code: C.net.code, R: C.R, savedAt: Date.now() }));
+      else localStorage.setItem(SAVE_KEY, JSON.stringify(C.R));
+    } catch (e) { /* ignore */ }
   }
+  function clearHostSave() { try { localStorage.removeItem(HOST_KEY); } catch (e) { /* ignore */ } }
+  function loadHostSave() { try { const h = JSON.parse(localStorage.getItem(HOST_KEY) || 'null'); return h && h.R && Date.now() - h.savedAt < 6 * 3600e3 ? h : null; } catch (e) { return null; } }
+  // the round as sent to guests: without the players' rejoin tokens (only the host keeps those)
+  const pubR = () => JSON.parse(JSON.stringify(C.R, (k, v) => (k === 'token' ? undefined : v)));
   function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return null; } }
   function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
 
@@ -159,19 +169,47 @@ export function createCourse(E) {
     if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
     UI.closeOv();
     C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
-      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, card: {}, picked: {} })), hole: null };
+      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, card: {}, picked: {} })), hole: null };
     C.H = null; C.shown = {};
-    send('start', { R: C.R });
+    send('start', { R: pubR() });
     begin(); startHole(false);
   }
   // Guest: listen for the host starting the round
-  function joinOnline(net, onExit) { attachNet(net); C.onExit = onExit; }
+  function joinOnline(net, onExit, sayHello) { attachNet(net); C.onExit = onExit; C.sayHello = sayHello; }
+  // Host: a page was closed or refreshed and opened again. Same game code, same round.
+  function resumeHosting(saved, net) {
+    attachNet(net);
+    UI.closeOv();
+    C.R = saved.R; C.H = null; C.shown = {};
+    begin(); startHole(true);
+    // everyone else comes back by themselves (their pages keep trying); until then they're away
+    const now = Date.now();
+    C.R.players.forEach((rp, i) => { if (rp.owner !== net.id && !rp.left) { RS.setAway(C.H, C.R, C.world, i, true, now); rp.awaySince = now; } });
+    commit();
+    UI.toast(`Game <b>${net.code}</b> is back. Your friends reconnect by themselves.`, 3600);
+  }
+  // Host: a guest says hello during the round. With a known token, it's a player coming back.
+  function rejoin(m, from) {
+    const i = C.R.players.findIndex(rp => m.token && rp.token === m.token && !rp.left);
+    if (i < 0) return false;
+    const rp = C.R.players[i];
+    // their old computer (if it's still listed) no longer controls them
+    rp.owner = from;
+    C.net.sendTo(from, 'start', { R: pubR(), rejoin: true });
+    if (C.H) { RS.setAway(C.H, C.R, C.world, i, false, Date.now()); commit(); }
+    UI.toast(`<b>${UI.esc(rp.name)}</b> is back`, 2200);
+    return true;
+  }
   function attachNet(net) {
     if (C.net === net) return;
     C.net = net;
-    net.on('start', m => { if (net.isHost) return; C.R = m.R; C.H = null; C.shown = {}; C.lastStateAt = Date.now(); UI.closeOv(); begin(); });
+    net.on('start', m => {
+      if (net.isHost) return;
+      if (m.rejoin && C.active && C.R) { C.R = m.R; C.lastStateAt = Date.now(); C.watchdog = 0; updateNetNote(); if ($('lhWait') || $('wbMenu')) UI.closeOv(); return; } // back in the same round
+      C.R = m.R; C.H = null; C.shown = {}; C.lastStateAt = Date.now(); UI.closeOv(); begin();
+    });
     net.on('state', m => receiveState(m));
-    net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: C.R }); });
+    net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: pubR() }); });
     net.on('presence', m => applyPresence(m));
     net.on('shot', (m, from) => {
       if (net.isHost && C.H && C.world) { // the host checks the shot and applies the rules
@@ -195,7 +233,17 @@ export function createCourse(E) {
     net.on('emote', m => showEmote(m.pid, m.e));
     net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
     net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
-    net.on('peer-left', (m, from) => { if (!net.isHost || !C.R || !C.H) return; let ch = false; C.R.players.forEach((rp, i) => { if (rp.owner === from && RS.setLeft(C.H, C.R, C.world, i, Date.now())) ch = true; }); if (ch) commit(); });
+    // a guest's connection dropped: they're away (not gone) and can come back for 5 minutes
+    net.on('peer-left', (m, from) => {
+      if (!net.isHost || !C.R || !C.H) return;
+      let ch = false; C.R.players.forEach((rp, i) => { if (rp.owner === from && RS.setAway(C.H, C.R, C.world, i, true, Date.now())) { ch = true; UI.toast(`<b>${UI.esc(rp.name)}</b> lost their connection`, 2200); } });
+      if (ch) commit();
+    });
+    net.on('hello', (m, from) => {
+      if (!net.isHost || !C.active || !C.R) return; // before the round, the lobby answers
+      if (!rejoin(m, from)) net.sendTo(from, 'full', { why: 'The round has already started.' });
+    });
+    net.on('host-back', () => { C.reconnecting = false; if (C.sayHello) C.sayHello(); updateNetNote(); });
     const hostGone = why => {
       if (!C.active && !C.R) return;
       const exit = C.onExit; quit();
@@ -203,7 +251,8 @@ export function createCourse(E) {
       $('hlBack').onclick = () => { if (exit) exit(); else E.showMenu(); };
     };
     net.on('ended', () => hostGone('The host ended the game'));
-    net.on('host-left', () => hostGone('The host left the game'));
+    // the host's connection dropped: keep trying (after 1, 3, 6 and 10 s, then every 10 s), don't end the game
+    net.on('host-left', () => { if (C.active || C.R) reconnectLoop(); else hostGone('The host left the game'); });
   }
   // Leave the online game (from the menu or the scorecard). The host can end it for everyone.
   function confirmBox(title, text, yes, onYes) {
@@ -214,13 +263,13 @@ export function createCourse(E) {
     if (!C.net) return;
     const exit = C.onExit;
     const done = () => { quit(); if (exit) exit(); else E.showMenu(); };
-    if (C.net.isHost) confirmBox('End the game for everyone?', 'You are the host: leaving ends the round for all players.', 'End the game', () => { send('ended', {}); setTimeout(done, 150); });
+    if (C.net.isHost) confirmBox('End the game for everyone?', 'You are the host: leaving ends the round for all players.', 'End the game', () => { send('ended', {}); clearHostSave(); setTimeout(done, 150); });
     else confirmBox('Leave the game?', 'The others carry on without you (you pick up on the remaining holes).', 'Leave game', done);
   }
   // The host starts the same players on a new round (they're still connected)
   function playAgain() {
     if (!C.net || !C.net.isHost || !C.R) return;
-    const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner })) });
+    const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner, token: rp.token })) });
     const net = C.net; startOnline(setup, net);
   }
 
@@ -499,7 +548,7 @@ export function createCourse(E) {
     SFX.setCartSound(0, false);
     teardownHole(); disposePlayers();
     if (C.net) { C.net.close(); C.net = null; }   // destroys the PeerJS peer and every connection
-    C.H = null; C.shown = {}; C.replay = null; C.watch = false; C.myMode = null; C.onExit = null; C.hostAway = false; C.watchdog = 0; updateNetNote();
+    C.reconnecting = false; C.H = null; C.shown = {}; C.replay = null; C.watch = false; C.myMode = null; C.onExit = null; C.hostAway = false; C.watchdog = 0; updateNetNote();
     if ((location.hash || '').startsWith('#join')) history.replaceState(null, '', location.pathname + location.search);
     C.active = false; C.world = null; C.R = null; game.mode = 'range'; game.drunk = null; E.swing.drunk = 0; updateBeerHud(null);
     $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden'); $('info').classList.remove('course');
@@ -588,7 +637,7 @@ export function createCourse(E) {
     if (!C.H) return;
     C.lastSent = Date.now();
     save();
-    if (C.net && C.net.isHost) send('state', { H: C.H, R: C.R });
+    if (C.net && C.net.isHost) send('state', { H: C.H, R: pubR() });
     present();
   }
   // Host: the clock. Moves the game on when the time's up (after a shot, at the end of a hole),
@@ -596,10 +645,12 @@ export function createCourse(E) {
   // going in a background tab (browsers slow timers there to about once a second, which is fine).
   function hostTick() {
     if (!C.active || !C.H || !C.world || !isHost()) return;
-    const now = Date.now(), r = RS.tick(C.H, C.R, C.world, now);
+    const now = Date.now();
+    C.R.players.forEach((rp, i) => { if (rp.away && rp.awaySince && now - rp.awaySince > AWAY_LIMIT && RS.setLeft(C.H, C.R, C.world, i, now)) { UI.toast(`<b>${UI.esc(rp.name)}</b> didn't come back and has left the game`, 3000); commit(); } });
+    const r = RS.tick(C.H, C.R, C.world, now);
     if (r === 'turn') commit();
     else if (r === 'nextHole') nextHole();
-    else if (C.net && now - (C.lastSent || 0) > 2000) { C.lastSent = now; send('state', { H: C.H, R: C.R }); }
+    else if (C.net && now - (C.lastSent || 0) > 2000) { C.lastSent = now; send('state', { H: C.H, R: pubR() }); }
   }
   setInterval(hostTick, 250);
   // Host: on to the next hole (everyone ready, or the wait is over)
@@ -634,6 +685,9 @@ export function createCourse(E) {
       const rp = C.R.players[i];
       p.golfer.root.visible = !rp.left;
       if (rp.left) p.tag.style.display = 'none';
+      // a player who lost their connection fades out, with "reconnecting..." by their name
+      p.golfer.setFade(rp.away ? 0.35 : 1);
+      p.tag.classList.toggle('away', !!rp.away);
     });
     if (fresh) renderBalls();
     let did = fresh;
@@ -666,11 +720,32 @@ export function createCourse(E) {
       || ((H.phase === 'holeEnd' || H.phase === 'roundEnd') && C.shown.endKey !== H.holeIdx);
   }
   // ---------- connection: notes for guests, the watchdog, catching up, the debug panel (F9) ----------
+  async function reconnectLoop() {
+    if (C.reconnecting || !C.net) return;
+    C.reconnecting = true; updateNetNote();
+    const net = C.net;
+    for (const wait of [1000, 3000, 6000, 10000]) {
+      await new Promise(r => setTimeout(r, wait));
+      if (C.net !== net || !C.reconnecting) return;
+      if (await net.reconnectHost(5000)) return; // host-back says hello again
+    }
+    if (C.net !== net) return;
+    // still nothing: wait for the host, and keep trying quietly every 10 s
+    waitForHost();
+    while (C.net === net && C.reconnecting) { await new Promise(r => setTimeout(r, 10000)); if (C.net === net && C.reconnecting && await net.reconnectHost(5000)) { if ($('wbMenu')) UI.closeOv(); return; } }
+  }
+  function waitForHost() {
+    UI.ov(`<h2>Waiting for the host to come back&hellip;</h2><p>The host's game closed or lost its connection. When they open it again, you'll be back in the round with your scores.</p>
+      <p style="display:flex;gap:10px"><button class="primary" id="wbRejoin">Try again now</button><button class="secondary" id="wbMenu">Back to menu</button></p>`);
+    $('wbRejoin').onclick = async () => { $('wbRejoin').disabled = true; if (C.net && await C.net.reconnectHost(6000)) UI.closeOv(); else if ($('wbRejoin')) $('wbRejoin').disabled = false; };
+    $('wbMenu').onclick = () => { const exit = C.onExit; C.reconnecting = false; quit(); if (exit) exit(); else E.showMenu(); };
+  }
   const netNote = document.createElement('div'); netNote.id = 'netNote'; document.body.appendChild(netNote);
   function updateNetNote() {
     let t = '';
     if (C.net && !C.net.isHost && C.active) {
-      if (C.watchdog === 2) t = 'Lost touch with the host&hellip;';
+      if (C.reconnecting) t = 'Reconnecting to the host&hellip;';
+      else if (C.watchdog === 2) t = 'Lost touch with the host&hellip;';
       else if (C.watchdog === 1) t = 'Reconnecting&hellip;';
       else if (C.hostAway) t = 'The host is away (their game is in the background). The game carries on.';
     }
@@ -678,7 +753,7 @@ export function createCourse(E) {
   }
   // Guest: no state for 6 s? Ask for it again. Nothing for 15 s? Offer a way out.
   setInterval(() => {
-    if (!C.active || !C.net || C.net.isHost || !C.R) return;
+    if (!C.active || !C.net || C.net.isHost || !C.R || C.reconnecting) return;
     const now = Date.now(), since = now - (C.lastStateAt || now);
     if (since > 15000) { if (C.watchdog !== 2) { C.watchdog = 2; updateNetNote(); lostHost(); } }
     else if (since > 6000 && !C.watchdog) { C.watchdog = 1; updateNetNote(); }
@@ -715,7 +790,7 @@ export function createCourse(E) {
   // Host: the safety net in the menu. Sends the state again and has everyone rebuild from it.
   function fixGame() {
     if (!C.net || !C.net.isHost || !C.H) return;
-    C.H.seq++; send('state', { H: C.H, R: C.R }); send('rebuild', {});
+    C.H.seq++; send('state', { H: C.H, R: pubR() }); send('rebuild', {});
     rebuild(); UI.closeOv(); UI.toast('Sent the game to everyone again', 1800);
   }
   // the network debug panel (F9): who I am, the state, ping, the last messages
@@ -894,7 +969,7 @@ export function createCourse(E) {
   function showHoleEnd(last) {
     const R = C.R, n = holeNums()[R.holeIdx], H = C.H;
     E.exitAddress(); game.state = 'between'; E.refreshHints();
-    if (last && isHost()) { if (!C.net) clearSave(); else save(); }
+    if (last && isHost()) { if (!C.net) clearSave(); else clearHostSave(); }
     if (!C.net) {
       if (last) CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
       else CU.showScorecard(R, n, null, `After hole ${n}`, [{ label: `Hole ${holeNums()[R.holeIdx + 1]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); nextHole(); } }, { label: 'Menu', onClick: () => E.showMenu() }]);
@@ -1548,7 +1623,7 @@ export function createCourse(E) {
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
-    startOnline, joinOnline, leaveOnline, fixGame, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
+    startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },

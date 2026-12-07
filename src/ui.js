@@ -28,7 +28,8 @@ export function showTitle(actions) {
   ${coarse ? '<p style="background:#fff3cd;border-radius:10px;padding:10px"><b>Best on a computer with a mouse.</b> The swing needs a mouse or trackpad.</p>' : ''}
   <div class="menu">
     <button class="secondary" id="mRange">Driving range <span>&#x25B6;</span></button>
-    ${actions.resume ? `<button class="primary" id="mResume">Resume round <span class="soon">${esc(actions.resumeText || '')}</span></button>` : ''}
+    ${actions.hostResume ? `<button class="primary" id="mHostResume">${esc(actions.hostResumeText)} <span>&#x1F310;</span></button>` : ''}
+    ${actions.resume ? `<button class="${actions.hostResume ? 'secondary' : 'primary'}" id="mResume">Resume round <span class="soon">${esc(actions.resumeText || '')}</span></button>` : ''}
     <button class="${actions.resume ? 'secondary' : 'primary'}" id="mCourse">Play a round <span>&#x26F3;</span></button>
     <button class="secondary" id="mOnline">Play online <span>&#x1F310;</span></button>
     <button class="secondary" id="mOptions">Options and player</button>
@@ -38,6 +39,7 @@ export function showTitle(actions) {
   $('mRange').onclick = actions.range;
   if ($('mCourse') && actions.course) $('mCourse').onclick = actions.course;
   if ($('mResume')) $('mResume').onclick = actions.resume;
+  if ($('mHostResume')) $('mHostResume').onclick = actions.hostResume;
   if (actions.online) $('mOnline').onclick = actions.online;
   $('mOptions').onclick = () => showOptions(() => showTitle(actions));
   $('mHelp').onclick = () => showHelp(() => showTitle(actions));

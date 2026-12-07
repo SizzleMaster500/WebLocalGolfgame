@@ -7,6 +7,16 @@ import { showCourseSetup } from '../course/ui.js';
 
 const MAX_PLAYERS = 4;
 
+// Each guest gets a token for a game (saved in this browser under the game code). Joining the same
+// game again with it gives you your old place back: name, colour, scores and ball.
+const TOKEN_KEY = code => `ffgolf-token-${code}`;
+export function savedToken(code) { try { return localStorage.getItem(TOKEN_KEY(code)); } catch (e) { return null; } }
+function tokenFor(code) {
+  let t = savedToken(code);
+  if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); try { localStorage.setItem(TOKEN_KEY(code), t); } catch (e) { /* private mode */ } }
+  return t;
+}
+
 function seg(id, value, options) {
   return `<span class="seg" id="${id}">${options.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(value) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 }
@@ -24,6 +34,7 @@ function bindPlayerForm(me) {
   $('jColors').querySelectorAll('.swatch').forEach(b => b.onclick = () => { $('jColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); me.color = b.dataset.c; });
   bindSeg('jHand', v => { me.handed = v; });
 }
+const strip = p => Object.assign({}, p, { token: undefined }); // tokens stay with the host
 const lobbyList = players => `<div class="lobbyList">${players.map((p, i) => `<div class="lp"><span class="pNum" style="background:${p.color}">${i + 1}</span><b>${esc(p.name)}</b>${i === 0 ? ' <span class="small">(host)</span>' : ''}<span class="small">${p.handed === 'left' ? 'left-handed' : ''}</span></div>`).join('')}${players.length < MAX_PLAYERS ? '<div class="lp empty">waiting for friends&hellip;</div>' : ''}</div>`;
 
 // course: the round controller (course/play.js); back: return to the title screen
@@ -75,18 +86,20 @@ export function createLobby(course, back) {
       };
       let started = false;
       net.on('hello', (m, from) => {
-        if (started) { net.sendTo(from, 'full', { why: 'The round has already started.' }); return; }
+        if (started) return; // once the round is on, the round itself answers (a returning player gets their place back)
         if (players.length >= MAX_PLAYERS) { net.sendTo(from, 'full', { why: 'That game is full.' }); return; }
         const name = String(m.name || 'Player').slice(0, 14);
         // everyone gets their own colour: if theirs is taken, the first free one
         let color = SHIRT_COLORS.includes(m.color) ? m.color : SHIRT_COLORS[players.length];
         if (players.some(p => p.color === color)) color = SHIRT_COLORS.find(c => !players.some(p => p.color === c));
-        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from });
-        toast(`<b>${esc(name)}</b> joined`); net.send('lobby', { players }); render();
+        const back = m.token && players.find(p => p.token === m.token);
+        if (back) { back.owner = from; net.send('lobby', { players: players.map(strip) }); render(); return; } // the same guest again (a refresh)
+        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null });
+        toast(`<b>${esc(name)}</b> joined`); net.send('lobby', { players: players.map(strip) }); render();
       });
       net.on('peer-left', (m, from) => {
         if (started) return;
-        const i = players.findIndex(p => p.owner === from); if (i > 0) { toast(`<b>${esc(players[i].name)}</b> left`); players.splice(i, 1); net.send('lobby', { players }); render(); }
+        const i = players.findIndex(p => p.owner === from); if (i > 0) { const left = players[i]; setTimeout(() => { if (left.owner !== from || started) return; const j = players.indexOf(left); if (j > 0) { toast(`<b>${esc(left.name)}</b> left`); players.splice(j, 1); net.send('lobby', { players: players.map(strip) }); render(); } }, 4000); } // a refresh comes back within a moment
       });
       render();
     }, menu, { online: true });
@@ -99,8 +112,10 @@ export function createLobby(course, back) {
     <p style="display:flex;gap:10px;margin-top:14px"><button class="primary" id="jJoin">Join <span>&#x25B6;</span></button><button class="secondary" id="jBack">Back</button></p>`);
     bindPlayerForm(me);
     $('jBack').onclick = () => { leave(); back(); };
-    $('jJoin').onclick = async () => {
-      if (me.name !== settings.name) setSetting('name', me.name);
+    $('jJoin').onclick = () => { if (me.name !== settings.name) setSetting('name', me.name); join(code, me); };
+  }
+  async function join(code, me) {
+    {
       ov(`<h2>Joining&hellip;</h2><p>Connecting to the host.</p>`);
       net = new Net();
       try { await net.join(code); } catch (e) {
@@ -116,15 +131,32 @@ export function createLobby(course, back) {
       net.on('full', m => { ov(`<h2>Can't join</h2><p>${esc(m.why || 'That game is full.')}</p><p><button class="secondary" id="eBack">Back</button></p>`); $('eBack').onclick = () => { leave(); back(); }; leave(); });
       net.on('cancel', () => { ov('<h2>The host cancelled the game</h2><p><button class="secondary" id="eBack">Back</button></p>'); $('eBack').onclick = () => { leave(); back(); }; leave(); });
       net.on('starting', () => ov('<h2>Teeing off&hellip;</h2>'));
-      course.joinOnline(net, () => { leave(); back(); });
-      net.send('hello', { name: me.name, color: me.color, handed: me.handed });
+      course.joinOnline(net, () => { leave(); back(); }, () => net.send('hello', hello));
+      const hello = { name: me.name, color: me.color, handed: me.handed, token: tokenFor(code) };
+      net.send('hello', hello);
       wait();
-    };
+    }
   }
 
   return {
     showMenu: () => { leave(); menu(); }, // a fresh start every time (after leaving a game too)
     // opened from a link with #join=CODE: go straight to the join form
-    openFromLink() { const c = codeFromLink(); if (c) { joinForm(c); return true; } return false; },
+    // (with a saved token for that game, this is a player coming back: straight in, no form)
+    openFromLink() {
+      const c = codeFromLink(); if (!c) return false;
+      if (savedToken(c)) join(c, { name: settings.name, color: settings.color, handed: settings.handed }); else joinForm(c);
+      return true;
+    },
+    // the host's page was closed or refreshed: get the same game code back and carry on
+    async resumeHost(saved) {
+      const code = saved.code;
+      ov(`<h2>Getting game ${esc(code)} back&hellip;</h2><p id="rhNote">Connecting.</p><p><button class="secondary" id="rhBack">Back</button></p>`);
+      let cancelled = false; $('rhBack').onclick = () => { cancelled = true; leave(); back(); };
+      net = new Net();
+      try { await net.hostAgain(code, n => { const el = $('rhNote'); if (el && n > 1) el.textContent = `The game code is still taken by your old window. Trying again (${n})...`; }); }
+      catch (e) { if (cancelled) return; ov(`<h2>Could not get the game back</h2><p>${esc(e.message)}</p><p><button class="secondary" id="eBack">Back</button></p>`); $('eBack').onclick = () => { leave(); back(); }; return; }
+      if (cancelled) { leave(); return; }
+      course.resumeHosting(saved, net);
+    },
   };
 }

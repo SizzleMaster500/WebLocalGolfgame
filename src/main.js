@@ -559,7 +559,9 @@ onSettingsChange((k) => {
 // ---------- menus ----------
 function showMenu() {
   exitAddress();
-  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound() });
+  const hs = course.savedHost(); // an online game this computer was hosting when it closed
+  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound(),
+    hostResume: hs ? () => lobby.resumeHost(hs) : null, hostResumeText: hs ? hs.text : '' });
   if (game.mode === 'course' && course.active) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the round <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();

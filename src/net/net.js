@@ -53,6 +53,19 @@ export class Net {
   on(type, fn) { (this.handlers[type] || (this.handlers[type] = [])).push(fn); }
   emit(type, msg, from) { for (const fn of this.handlers[type] || []) { try { fn(msg, from); } catch (e) { console.error(e); } } }
 
+  // Host again under the same code after a refresh: retries every 2 s for up to 60 s, since the
+  // PeerJS server may keep the old id for a short while. onTry(n) is called before each attempt.
+  async hostAgain(code, onTry) {
+    const until = Date.now() + 60000;
+    for (let n = 1; ; n++) {
+      if (onTry) onTry(n);
+      try { return await this.host(code); } catch (e) {
+        this.close(); this.handlers = this.handlers; // keep handlers; a fresh peer next time
+        if (Date.now() > until || !/in use/i.test(e.message)) throw e;
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+  }
   // Host a game under a room code. Resolves with our peer id.
   async host(code) {
     await loadPeerJS();
@@ -86,21 +99,38 @@ export class Net {
       let done = false;
       peer.on('open', id => {
         this.id = id;
-        const conn = peer.connect(PREFIX + code, { reliable: true }); this.hostConn = conn;
         const t = setTimeout(() => { if (!done) { done = true; rej(new Error('The host did not answer. Is the game still open on their computer?')); } }, 15000);
-        conn.on('open', () => {
-          if (!done) { done = true; clearTimeout(t); res(id); }
-          // the presence channel, opened once the game channel works
-          const f = peer.connect(PREFIX + code, { reliable: false, label: 'fast' }); this.hostFast = f;
-          f.on('data', d => this.receive(d, f.peer, true));
-        });
-        conn.on('data', d => this.receive(d, conn.peer));
-        conn.on('close', () => this.emit('host-left', {}));
+        this.connectHost(() => { if (!done) { done = true; clearTimeout(t); res(id); } });
       });
       peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
       peer.on('error', e => { if (!done) { done = true; rej(new Error(friendly(e))); } else this.emit('error', { message: friendly(e) }); });
     });
   }
+  // (guest) open the game channel to the host, then the presence channel; onOpen when it works
+  connectHost(onOpen) {
+    const peer = this.peer, code = this.code;
+    const conn = peer.connect(PREFIX + code, { reliable: true }); this.hostConn = conn;
+    conn.on('open', () => {
+      if (onOpen) onOpen();
+      const f = peer.connect(PREFIX + code, { reliable: false, label: 'fast' }); this.hostFast = f;
+      f.on('data', d => this.receive(d, f.peer, true));
+    });
+    conn.on('data', d => this.receive(d, conn.peer));
+    conn.on('close', () => { if (this.hostConn === conn) { this.hostConn = null; this.emit('host-left', {}); } });
+    conn.on('error', () => { if (this.hostConn === conn) { this.hostConn = null; this.emit('host-left', {}); } });
+    return conn;
+  }
+  // (guest) try to reach the host again after the connection dropped. Resolves true once connected.
+  reconnectHost(waitMs = 6000) {
+    if (!this.peer || this.peer.destroyed) return Promise.resolve(false);
+    if (this.peer.disconnected) { try { this.peer.reconnect(); } catch (e) { /* try anyway */ } }
+    return new Promise(res => {
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; res(false); } }, waitMs);
+      this.connectHost(() => { if (!done) { done = true; clearTimeout(t); this.emit('host-back', {}); res(true); } });
+    });
+  }
+  get connected() { return this.isHost || !!(this.hostConn && this.hostConn.open); }
   receive(d, from, fast = false) {
     let m = d; if (typeof d === 'string') { try { m = JSON.parse(d); } catch (e) { return; } }
     if (!m || typeof m.t !== 'string') return;
