@@ -19,6 +19,7 @@ import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOut
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
+import { fitFontSize } from '../render/signFit.js';
 import { Golfer, buildCan } from '../golfer.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook } from '../cosmetics.js';
@@ -376,7 +377,7 @@ export function createCourse(E) {
     const cart = new GolfCart(look); cart.maxSpeed = 4;
     // a sign on the roof
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 40; const x = cv.getContext('2d');
-    x.fillStyle = '#f2c230'; x.fillRect(0, 0, 128, 40); x.fillStyle = '#1f3d26'; x.font = 'bold 26px sans-serif'; x.textAlign = 'center'; x.fillText('\u{1F37A} BEER', 64, 30);
+    x.fillStyle = '#f2c230'; x.fillRect(0, 0, 128, 40); x.fillStyle = '#1f3d26'; x.textAlign = 'center'; x.font = `bold ${fitFontSize(26, 128 * 0.86, px => { x.font = `bold ${px}px sans-serif`; return x.measureText('\u{1F37A} BEER').width; })}px sans-serif`; x.fillText('\u{1F37A} BEER', 64, 30);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 1.2), [new THREE.MeshLambertMaterial({ map: tex }), new THREE.MeshLambertMaterial({ map: tex }), ...Array(4).fill(new THREE.MeshLambertMaterial({ color: 0xf2c230 }))]);
     sign.position.set(0, 2.33, -0.05); cart.chassis.add(sign);

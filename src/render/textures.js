@@ -1,6 +1,7 @@
 // textures.js: every texture in the game is generated here in code, so no image files are needed.
 import * as THREE from 'three';
 import { mulberry32 } from '../physics.js';
+import { fitFontSize } from './signFit.js';
 
 // Tileable value noise. Returns a Float32Array of size*size values in 0..1.
 function tileNoise(size, period, octaves, seed) {
@@ -81,6 +82,7 @@ export function woodTexture(base = '#9a6a3c') {
 }
 
 // A sign board with big text (bay numbers and distance boards)
+const signFont = px => `800 ${px}px system-ui, "Segoe UI", Arial, sans-serif`;
 export function signTexture(lines, opts = {}) {
   const w = opts.w || 256, h = opts.h || 128;
   return canvasTex(w, h, (g) => {
@@ -89,8 +91,10 @@ export function signTexture(lines, opts = {}) {
     g.fillStyle = opts.fg || '#1d3b2a'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const n = lines.length;
     lines.forEach((ln, i) => {
-      const size = (i === 0 ? (opts.size || h * 0.62 / n * (n > 1 ? 1.25 : 1)) : h * 0.22);
-      g.font = `800 ${size}px system-ui, "Segoe UI", Arial, sans-serif`;
+      const want = (i === 0 ? (opts.size || h * 0.62 / n * (n > 1 ? 1.25 : 1)) : h * 0.22);
+      // shrink the font until the line fits across the board (long text used to be cut off at both ends)
+      const size = fitFontSize(want, w * 0.86, px => { g.font = signFont(px); return g.measureText(ln).width; });
+      g.font = signFont(size);
       const y = n === 1 ? h * 0.54 : (i === 0 ? h * 0.42 : h * 0.8);
       g.fillText(ln, w / 2, y);
     });
