@@ -1,0 +1,136 @@
+// scene.js: renderer, sky, sun, fog, distant hills and the quality setting.
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { mulberry32 } from '../physics.js';
+import { blobTexture } from './textures.js';
+
+export const QUALITY = {
+  low:    { pixelRatio: 1,   shadowSize: 1024, shadowRadius: 1.5, shadowRange: 40, grassDensity: 0.35, grassDist: 45, antialias: false },
+  medium: { pixelRatio: 1.5, shadowSize: 2048, shadowRadius: 2.5, shadowRange: 55, grassDensity: 0.65, grassDist: 65, antialias: true },
+  high:   { pixelRatio: 2,   shadowSize: 4096, shadowRadius: 3,   shadowRange: 70, grassDensity: 1.0,  grassDist: 85, antialias: true },
+};
+
+// Sun direction: low-ish and ahead-left of the range, so tree shadows are long.
+const SUN_ELEV = 30 * Math.PI / 180, SUN_AZ = -32 * Math.PI / 180; // azimuth 0 = straight down the range (-z)
+export const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_ELEV), Math.sin(SUN_ELEV), -Math.cos(SUN_AZ) * Math.cos(SUN_ELEV)).normalize();
+export const FOG_COLOR = new THREE.Color(0xc4d8e6);
+
+export function createWorld(container, qualityName) {
+  const q = QUALITY[qualityName] || QUALITY.medium;
+  const renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.62;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCF with a radius gives soft edges (PCFSoftShadowMap was removed in r18x)
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(FOG_COLOR, 180, 1500);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 6000);
+
+  // Sky with the analytic sun and its built-in soft clouds
+  const sky = new Sky();
+  sky.scale.setScalar(5000);
+  const u = sky.material.uniforms;
+  u.turbidity.value = 3.2; u.rayleigh.value = 1.25; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82;
+  u.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
+  if (u.cloudCoverage) { u.cloudCoverage.value = 0.38; u.cloudDensity.value = 0.55; u.cloudElevation.value = 0.55; u.cloudScale.value = 0.00018; }
+  scene.add(sky);
+
+  // Sun "bloom": a soft additive glow sprite placed in the sun's direction
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: blobTexture('rgba(255,244,214,0.95)', 'rgba(255,230,180,0)'), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+  glow.scale.setScalar(900); glow.renderOrder = -1;
+  scene.add(glow);
+  const glow2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: blobTexture('rgba(255,250,235,0.9)', 'rgba(255,250,235,0)'), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+  glow2.scale.setScalar(260); scene.add(glow2);
+
+  // Lights
+  const hemi = new THREE.HemisphereLight(0xd6ebff, 0x5c7a3c, 1.75);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff0d2, 2.9);
+  sun.castShadow = true;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+  scene.add(sun); scene.add(sun.target);
+
+  const world = { renderer, scene, camera, sky, sun, hemi, glow, glow2, quality: q, qualityName, shadowFocus: new THREE.Vector3() };
+  applyQuality(world, qualityName);
+
+  function resize() {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize();
+  return world;
+}
+
+export function applyQuality(world, name) {
+  const q = QUALITY[name] || QUALITY.medium;
+  world.quality = q; world.qualityName = name;
+  world.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+  const s = world.sun.shadow;
+  if (s.mapSize.x !== q.shadowSize) {
+    s.mapSize.set(q.shadowSize, q.shadowSize);
+    if (s.map) { s.map.dispose(); s.map = null; }
+  }
+  s.radius = q.shadowRadius;
+  const c = s.camera, r = q.shadowRange;
+  c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 1; c.far = 600; c.updateProjectionMatrix();
+}
+
+// Called every frame: keep the shadow box centred on the action, the sky dome on the camera.
+export function updateWorld(world, focus, time) {
+  const { sun, camera, sky, glow, glow2 } = world;
+  // snap the shadow centre to whole shadow-map texels so shadows don't shimmer as it moves
+  const r = world.quality.shadowRange, texel = 2 * r / world.quality.shadowSize;
+  const f = world.shadowFocus.copy(focus);
+  // project focus into light space axes to snap
+  const lx = new THREE.Vector3().crossVectors(SUN_DIR, new THREE.Vector3(0, 1, 0)).normalize();
+  const ly = new THREE.Vector3().crossVectors(lx, SUN_DIR).normalize();
+  const a = Math.round(f.dot(lx) / texel) * texel - f.dot(lx), b = Math.round(f.dot(ly) / texel) * texel - f.dot(ly);
+  f.addScaledVector(lx, a).addScaledVector(ly, b);
+  sun.target.position.copy(f);
+  sun.position.copy(f).addScaledVector(SUN_DIR, 300);
+  sky.position.copy(camera.position);
+  glow.position.copy(camera.position).addScaledVector(SUN_DIR, 3000);
+  glow2.position.copy(camera.position).addScaledVector(SUN_DIR, 2900);
+  if (sky.material.uniforms.time) sky.material.uniforms.time.value = time;
+}
+
+// Layered hills and mountains around the horizon, coloured towards the haze with distance.
+export function buildHorizon(scene, center = { x: 0, z: -150 }, seed = 7) {
+  const g = new THREE.Group();
+  const rnd = mulberry32(seed);
+  const layers = [
+    { r: 2300, base: -40, h: 380, rough: 0.55, col: 0x9db2c6, top: 0xb9c9d8, n: 160 }, // far mountains, blue-grey
+    { r: 1800, base: -30, h: 230, rough: 0.5, col: 0x7f9bb0, top: 0x9fb6c8, n: 150 },
+    { r: 1350, base: -20, h: 120, rough: 0.35, col: 0x5d7f78, top: 0x7c9a92, n: 140 },  // nearer hills, green-grey
+    { r: 1000, base: -15, h: 70, rough: 0.25, col: 0x4c6f4f, top: 0x678a64, n: 130 },
+  ];
+  for (const L of layers) {
+    const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+    const pos = [], col = [], idx = [];
+    const cBase = new THREE.Color(L.col), cTop = new THREE.Color(L.top), cFog = FOG_COLOR.clone();
+    for (let i = 0; i <= L.n; i++) {
+      const a = i / L.n * Math.PI * 2;
+      let h = 0.5 + 0.3 * Math.sin(a * 3 + ph[0]) + 0.2 * Math.sin(a * 7 + ph[1]) + L.rough * 0.25 * Math.sin(a * 17 + ph[2]) + L.rough * 0.18 * Math.sin(a * 31 + ph[3]);
+      // jagged peaks: a sharp random offset on every vertex (low-poly facets)
+      h += (rnd() - 0.5) * L.rough * 0.35;
+      h = Math.max(0.08, h) * L.h;
+      const x = center.x + Math.sin(a) * L.r, z = center.z - Math.cos(a) * L.r;
+      pos.push(x, L.base, z, x, L.base + h, z);
+      const cb = cBase.clone().lerp(cFog, 0.55), ct = cTop.clone().lerp(cFog, 0.2);
+      col.push(cb.r, cb.g, cb.b, ct.r, ct.g, ct.b);
+      if (i < L.n) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+    m.renderOrder = -0.5;
+    g.add(m);
+  }
+  scene.add(g);
+  return g;
+}

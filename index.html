@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fairway Friends</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='40' r='18' fill='%23fff' stroke='%23234' stroke-width='3'/%3E%3Cpath d='M30 6v30' stroke='%23234' stroke-width='3'/%3E%3Cpath d='M31 6l18 7-18 7z' fill='%23e8412c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">
+{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="info" class="panel"></div>
+  <div id="topRight">
+    <div id="windbox" class="panel"><div class="lbl">WIND</div><div id="windArrow">&#x2191;</div><div id="windText"></div></div>
+    <div class="iconBtns">
+      <button id="btnMute" class="icon" title="Sound on/off (M)">&#x1F50A;</button>
+      <button id="btnOptions" class="icon" title="Options (O)">&#x2699;</button>
+      <button id="btnMenu" class="icon" title="Menu (Esc)">&#x2630;</button>
+    </div>
+  </div>
+
+  <div id="carryCard" class="hidden">
+    <div class="ccLabel">CARRY</div>
+    <div class="ccBig"><span id="ccCarry">0</span><span id="ccUnit" class="ccUnit">yd</span></div>
+    <div class="ccRow"><span>PEAK <b id="ccPeak">-</b></span><span id="ccTotalWrap">TOTAL <b id="ccTotal">-</b></span><span id="ccSide"></span></div>
+    <div class="ccSub" id="ccSub"></div>
+  </div>
+
+  <div id="leftCol">
+    <div id="bagPanel" class="panel"></div>
+    <div id="clubbox" class="panel">
+      <div class="row"><button id="clubPrev" title="Longer club (&#x2191;)">&#x25B2;</button><div id="clubName"></div><button id="clubNext" title="Shorter club (&#x2193;)">&#x25BC;</button></div>
+      <div id="lieInfo"></div>
+    </div>
+  </div>
+
+  <div id="swingPanel">
+    <div class="sBar">
+      <span class="sLbl left" id="lblL">DOWNSWING</span><span class="sLbl right" id="lblR">BACKSWING</span>
+      <div class="track" id="powerTrack">
+        <div class="fillBack" id="fillBack"></div>
+        <div class="fillDown" id="fillDown"></div>
+        <div class="tick100" id="tick100"></div>
+        <div class="centre"></div>
+      </div>
+      <div class="sReadout" id="sReadout"></div>
+    </div>
+    <div class="aBar">
+      <span class="aLbl" id="accL">HOOK</span>
+      <div class="aTrack"><div class="aZone"></div><canvas id="accCanvas" width="300" height="22"></canvas></div>
+      <span class="aLbl" id="accR">SLICE</span>
+    </div>
+  </div>
+
+  <div id="hints"></div>
+  <div id="dispersion" class="panel"><div class="lbl">LAST 10 SHOTS</div><canvas id="dispCanvas" width="200" height="250"></canvas></div>
+  <div id="toast"></div>
+  <div id="fps" class="hidden"></div>
+</div>
+
+<div id="overlay"><div id="ovBox"><h1>Loading&hellip;</h1><p>Getting the range ready.</p></div></div>
+<noscript><p style="padding:20px">This game needs JavaScript.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

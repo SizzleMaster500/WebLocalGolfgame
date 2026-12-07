@@ -1,0 +1,111 @@
+/* Fairway Friends: HUD and menus */
+:root{--ink:#11261b;--panel:rgba(14,30,22,.72);--panel2:rgba(14,30,22,.86);--chalk:#f6f8f3;--accent:#ffd23f;--flag:#e8412c;--grass:#3f8f3a;--muted:#b9cbbf}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#a9cbe2;font:15px/1.4 system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--chalk);user-select:none;-webkit-user-select:none}
+#game{position:fixed;inset:0}
+#game canvas{display:block;cursor:grab}
+#game canvas:active{cursor:grabbing}
+.hidden{display:none!important}
+.panel{background:var(--panel);border-radius:12px;padding:10px 14px;pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.22);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.lbl{font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:700}
+#hud{position:fixed;inset:0;pointer-events:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:9px;background:var(--chalk);color:var(--ink);padding:8px 12px;min-height:34px;font-weight:700}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+#info{position:absolute;top:14px;left:14px;max-width:360px;font-size:14px}
+#info .t{font-size:17px;font-weight:800}
+#info .dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;border:2px solid rgba(255,255,255,.8)}
+
+#topRight{position:absolute;top:14px;right:14px;display:flex;gap:8px;align-items:flex-start}
+#windbox{text-align:center;width:96px;padding:8px}
+#windArrow{font-size:32px;line-height:1.05;font-weight:800;display:inline-block;transition:transform .25s}
+#windText{font-weight:700;font-size:14px}
+.iconBtns{display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+button.icon{background:var(--panel2);color:var(--chalk);width:40px;height:40px;padding:0;font-size:18px;min-height:0}
+
+/* carry card */
+#carryCard{position:absolute;top:14px;left:50%;transform:translateX(-50%);min-width:300px;text-align:center;background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(236,243,236,.95));color:var(--ink);border-radius:16px;padding:10px 26px 12px;box-shadow:0 10px 30px rgba(0,0,0,.25);animation:pop .25s ease-out}
+@keyframes pop{from{transform:translate(-50%,-12px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+.ccLabel{font-size:12px;letter-spacing:.2em;font-weight:800;color:#4b6355}
+.ccBig{font-size:64px;font-weight:900;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ccUnit{font-size:22px;font-weight:800;margin-left:6px;color:#4b6355}
+.ccRow{display:flex;gap:16px;justify-content:center;margin-top:6px;font-size:13px;font-weight:700;color:#4b6355;letter-spacing:.06em}
+.ccRow b{color:var(--ink);font-size:16px;letter-spacing:0}
+.ccSub{font-size:13px;color:#4b6355;margin-top:2px}
+#ccTotalWrap.pending b{opacity:.35}
+
+/* left column: bag and club */
+#leftCol{position:absolute;left:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;width:230px}
+#bagPanel{padding:6px 8px;font-size:13px;max-height:calc(100vh - 330px);overflow:auto}
+#bagPanel .bagRow{display:flex;justify-content:space-between;padding:2px 8px;border-radius:6px;cursor:pointer}
+#bagPanel .bagRow:hover{background:rgba(255,255,255,.1)}
+#bagPanel .bagRow.sel{background:var(--accent);color:var(--ink);font-weight:800}
+#bagPanel .bagRow span:last-child{font-variant-numeric:tabular-nums;opacity:.85}
+#clubbox .row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#clubbox button{background:rgba(255,255,255,.14);color:var(--chalk);min-height:30px;padding:4px 10px}
+#clubName{font-size:20px;font-weight:800;text-align:center;flex:1;line-height:1.1}
+#clubName small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+#lieInfo{margin-top:6px;font-size:13px;color:#dfe9e2}
+
+/* swing bars */
+#swingPanel{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(560px,calc(100vw - 560px));min-width:340px;background:var(--panel);border-radius:14px;padding:10px 16px 10px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+.sBar{position:relative;padding-top:16px}
+.sLbl{position:absolute;top:0;font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--muted)}
+.sLbl.left{left:0}.sLbl.right{right:0}
+.sLbl.on{color:var(--accent)}
+.track{position:relative;height:16px;border-radius:8px;background:rgba(0,0,0,.35);overflow:hidden;border:1px solid rgba(255,255,255,.25)}
+.fillBack{position:absolute;top:0;bottom:0;left:50%;width:0;background:linear-gradient(90deg,#ffd23f,#ff9f1c)}
+.fillBack.over{background:linear-gradient(90deg,#ff9f1c,#e8412c)}
+.fillDown{position:absolute;top:3px;bottom:3px;left:50%;width:0;background:rgba(255,255,255,.9);border-radius:4px}
+.centre{position:absolute;top:-2px;bottom:-2px;left:50%;width:3px;margin-left:-1.5px;background:#fff}
+.tick100{position:absolute;top:0;bottom:0;width:2px;background:rgba(255,255,255,.75)}
+.sReadout{text-align:center;font-weight:800;font-size:13px;margin-top:4px;min-height:18px;font-variant-numeric:tabular-nums}
+.aBar{display:flex;align-items:center;gap:8px;margin-top:6px}
+.aLbl{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--muted);width:44px;text-align:center}
+.aTrack{position:relative;flex:1;height:22px;border-radius:11px;background:linear-gradient(90deg,#e8412c,#ffd23f 30%,#5fd068 44%,#5fd068 56%,#ffd23f 70%,#e8412c)}
+.aZone{position:absolute;left:44%;right:44%;top:0;bottom:0;border-left:2px solid rgba(255,255,255,.85);border-right:2px solid rgba(255,255,255,.85)}
+#accCanvas{position:absolute;inset:0;width:100%;height:100%}
+
+/* key hints */
+#hints{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:nowrap;white-space:nowrap}
+.hint{background:var(--panel);border-radius:9px;padding:5px 10px 5px 5px;font-size:13px;display:flex;align-items:center;gap:7px;font-weight:600}
+kbd{background:var(--chalk);color:var(--ink);border-radius:6px;padding:2px 7px;font-family:inherit;font-weight:800;font-size:12px;box-shadow:0 2px 0 rgba(0,0,0,.35);min-width:22px;text-align:center;display:inline-block}
+
+#dispersion{position:absolute;right:14px;bottom:14px;padding:8px}
+#dispCanvas{display:block;width:200px;height:250px;border-radius:8px}
+
+#toast{position:absolute;top:150px;left:50%;transform:translateX(-50%);background:var(--panel2);padding:10px 18px;border-radius:12px;font-size:16px;font-weight:700;opacity:0;transition:opacity .3s;text-align:center;max-width:90vw}
+#toast.show{opacity:1}
+#fps{position:absolute;left:50%;top:4px;transform:translateX(-50%);font-size:11px;background:rgba(0,0,0,.4);padding:1px 6px;border-radius:4px}
+
+/* menus */
+#overlay{position:fixed;inset:0;background:radial-gradient(ellipse at center,rgba(8,24,16,.25),rgba(8,24,16,.65));display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+#ovBox{background:#f7faf5;color:var(--ink);border-radius:18px;padding:26px 30px;max-width:720px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 16px 50px rgba(0,0,0,.4)}
+#ovBox h1{margin:0;font-size:46px;line-height:1;letter-spacing:-.02em}
+#ovBox h2{margin:0 0 10px;font-size:28px}
+#ovBox h3{margin:16px 0 6px;font-size:16px;letter-spacing:.04em;text-transform:uppercase;color:#3e5a49}
+#ovBox p{margin:8px 0}
+#ovBox .tag{color:#3e5a49;font-size:17px;margin:6px 0 18px}
+#ovBox .menu{display:grid;gap:10px;max-width:360px}
+#ovBox .menu button{font-size:18px;padding:13px 18px;text-align:left;display:flex;justify-content:space-between;align-items:center}
+button.primary{background:var(--flag);color:#fff}
+button.secondary{background:#e3ebe5;color:var(--ink)}
+#ovBox .soon{font-size:12px;font-weight:700;background:#cfdcd3;border-radius:6px;padding:2px 6px;color:#3e5a49}
+#ovBox label{display:flex;align-items:center;gap:10px;margin:8px 0}
+#ovBox label > span:first-child{width:150px;font-weight:700}
+#ovBox input[type=text],#ovBox select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid #9bb;border-radius:8px;background:#fff}
+#ovBox input[type=checkbox]{width:18px;height:18px}
+.seg{display:inline-flex;border-radius:9px;overflow:hidden;border:1px solid #9bb}
+.seg button{border-radius:0;background:#fff;min-height:32px;padding:5px 12px;font-weight:700}
+.seg button.on{background:var(--ink);color:#fff}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.swatch{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #9bb;cursor:pointer;padding:0;min-height:0}
+.swatch.on{box-shadow:0 0 0 3px var(--ink)}
+.bagGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px}
+.bagGrid label{margin:2px 0!important}
+.small{font-size:13px;color:#4a5e52}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+@media(max-width:1100px){#bagPanel{display:none}#swingPanel{width:min(480px,calc(100vw - 300px))}}
+@media(max-width:820px){#hints,#dispersion{display:none}.cols{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

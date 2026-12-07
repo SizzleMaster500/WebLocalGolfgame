@@ -1,0 +1,134 @@
+// Run with:  node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CLUBS, PUTT_MAX, carryAt, flatFlight, simulateShot, flatWorld, mulberry32, samplePath, clubById } from '../src/physics.js';
+
+const noWind = { x: 0, z: 0 };
+const straight = power => ({ power, acc: 0, over: false });
+const zeroRng = () => 0.5; // makes every random error exactly zero
+
+test('every club is calibrated so a full shot carries its target distance', () => {
+  for (const c of CLUBS) {
+    if (c.putter) continue;
+    const r = flatFlight(c.v0, c);
+    assert.ok(Math.abs(r.carry - c.carry) < 0.5, `${c.name}: carry ${r.carry.toFixed(1)} vs ${c.carry}`);
+    assert.ok(Math.abs(carryAt(c, 1) - c.carry) < 0.5, `${c.name}: carryAt(1)`);
+  }
+});
+
+test('carries get shorter down the bag (woods, then irons, then wedges)', () => {
+  const order = ['D', '3W', '5W', '7W', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'SW', 'LW'];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(clubById(order[i - 1]).carry > clubById(order[i]).carry, `${order[i - 1]} > ${order[i]}`);
+  }
+});
+
+test('full shots in the simulated world carry within 2% of the target and peak at a sensible height', () => {
+  const W = flatWorld('fairway');
+  for (const c of CLUBS) {
+    if (c.putter) continue;
+    const r = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'fairway', noWind, zeroRng);
+    assert.ok(Math.abs(r.carry - c.carry) / c.carry < 0.02, `${c.name}: carry ${r.carry.toFixed(1)} vs ${c.carry}`);
+    assert.ok(r.apex > 8 && r.apex < 45, `${c.name}: apex ${r.apex.toFixed(1)} m`);
+    assert.ok(Math.abs(r.end.x) < 0.5, `${c.name}: straight shot stays on line (x=${r.end.x.toFixed(2)})`);
+  }
+});
+
+test('the ball rolls out after landing on flat fairway, then stops', () => {
+  const W = flatWorld('fairway');
+  for (const id of ['D', '7i', 'PW']) {
+    const c = clubById(id);
+    const r = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'fairway', noWind, zeroRng);
+    const roll = r.total - r.carry;
+    assert.ok(roll > 0.5, `${c.name}: some roll (${roll.toFixed(1)} m)`);
+    assert.ok(roll < c.carry * 0.25, `${c.name}: roll not silly (${roll.toFixed(1)} m)`);
+    assert.ok(r.duration < 40, 'ball comes to rest');
+  }
+  // longer clubs launch lower and run out more than wedges
+  const d = simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('D'), straight(1), 0, 'fairway', noWind, zeroRng);
+  const lw = simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('LW'), straight(1), 0, 'fairway', noWind, zeroRng);
+  assert.ok(d.total - d.carry > lw.total - lw.carry);
+});
+
+test('rough and sand cost distance', () => {
+  const c = clubById('7i');
+  const fw = simulateShot(flatWorld('fairway'), { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'fairway', noWind, zeroRng);
+  const ro = simulateShot(flatWorld('fairway'), { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'rough', noWind, zeroRng);
+  const sa = simulateShot(flatWorld('fairway'), { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'sand', noWind, zeroRng);
+  assert.ok(ro.carry < fw.carry * 0.95 && sa.carry < ro.carry);
+});
+
+test('a slice curves right, a hook curves left', () => {
+  const W = flatWorld('fairway'), c = clubById('D');
+  const sl = simulateShot(W, { x: 0, y: 0, z: 0 }, c, { power: 1, acc: 0.6 }, 0, 'fairway', noWind, zeroRng);
+  const hk = simulateShot(W, { x: 0, y: 0, z: 0 }, c, { power: 1, acc: -0.6 }, 0, 'fairway', noWind, zeroRng);
+  assert.ok(sl.end.x > 10 && hk.end.x < -10, `slice ${sl.end.x.toFixed(1)}, hook ${hk.end.x.toFixed(1)}`);
+});
+
+test('a headwind shortens a drive and a tailwind lengthens it', () => {
+  const W = flatWorld('fairway'), c = clubById('D'), s = { x: 0, y: 0, z: 0 };
+  const calm = simulateShot(W, s, c, straight(1), 0, 'fairway', noWind, zeroRng).carry;
+  const head = simulateShot(W, s, c, straight(1), 0, 'fairway', { x: 0, z: 6 }, zeroRng).carry;
+  const tail = simulateShot(W, s, c, straight(1), 0, 'fairway', { x: 0, z: -6 }, zeroRng).carry;
+  assert.ok(head < calm - 5 && tail > calm + 5, `head ${head.toFixed(0)}, calm ${calm.toFixed(0)}, tail ${tail.toFixed(0)}`);
+});
+
+test('putt distance on a flat green matches power x 30 m', () => {
+  const W = flatWorld('green'), c = clubById('P');
+  for (const p of [0.1, 0.25, 0.5, 1]) {
+    const r = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(p), 0, 'green', noWind, zeroRng);
+    const want = p * PUTT_MAX;
+    assert.ok(Math.abs(r.total - want) < Math.max(0.15, want * 0.03), `power ${p}: ${r.total.toFixed(2)} m, want ${want}`);
+  }
+});
+
+test('a firm straight putt at the hole drops; a putt that misses the line does not', () => {
+  const W = flatWorld('green', { cupX: 0, cupZ: -5 });
+  const c = clubById('P');
+  // 7 m of roll aimed at a cup 5 m away: arrives at a speed the cup can catch
+  const made = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(7 / PUTT_MAX), 0, 'green', noWind, zeroRng);
+  assert.equal(made.holed, true);
+  assert.deepEqual([made.end.x, made.end.z], [0, -5]);
+  // too soft: stops short
+  const short = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(3 / PUTT_MAX), 0, 'green', noWind, zeroRng);
+  assert.equal(short.holed, false);
+  assert.ok(short.end.z > -5);
+  // aimed 3 degrees off: misses
+  const miss = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(7 / PUTT_MAX), 3 * Math.PI / 180, 'green', noWind, zeroRng);
+  assert.equal(miss.holed, false);
+  // a rocket putt straight at the hole lips out instead of dropping
+  const rocket = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'green', noWind, mulberry32(3));
+  assert.equal(rocket.holed, false);
+});
+
+test('a sloping green breaks the putt downhill', () => {
+  // ground rises towards +x (falls towards -x), so the ball drifts left
+  const slope = 0.02;
+  const W = flatWorld('green', { height: x => x * slope, grad: () => [slope, 0], normal: () => { const l = Math.hypot(slope, 1); return [-slope / l, 1 / l, 0]; } });
+  const r = simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('P'), straight(0.3), 0, 'green', noWind, zeroRng);
+  assert.ok(r.end.x < -0.3, `breaks left: x=${r.end.x.toFixed(2)}`);
+});
+
+test('water stops the ball and reports it', () => {
+  const W = flatWorld('fairway', { surf: (x, z) => (z < -100 && z > -200 ? 'water' : 'fairway') });
+  const r = simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('7i'), straight(1), 0, 'fairway', noWind, zeroRng);
+  assert.equal(r.water, true);
+  assert.ok(r.events.some(e => e[1] === 'splash'));
+});
+
+test('a tree in the way knocks the ball down', () => {
+  const tree = { x: 0, z: -60, y: 0, cr: 3, cy: 6 };
+  const W = flatWorld('fairway', { trees: [tree] });
+  const r = simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('LW'), straight(1), 0, 'fairway', noWind, mulberry32(1));
+  assert.ok(r.treeHits > 0);
+  assert.ok(r.total < 60);
+});
+
+test('the same random seed gives the same shot (needed for online replays)', () => {
+  const W = flatWorld('rough'), c = clubById('5i'), s = { x: 0, y: 0, z: 0 };
+  const a = simulateShot(W, s, c, { power: 0.9, acc: 0.2, over: true }, 0.1, 'rough', { x: 2, z: 1 }, mulberry32(42));
+  const b = simulateShot(W, s, c, { power: 0.9, acc: 0.2, over: true }, 0.1, 'rough', { x: 2, z: 1 }, mulberry32(42));
+  assert.deepEqual(a.end, b.end);
+  const mid = samplePath(a, a.duration / 2);
+  assert.equal(mid.length, 3);
+});

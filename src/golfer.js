@@ -1,0 +1,247 @@
+// golfer.js: a chunky low-poly golfer built from simple shapes, with a club that changes with
+// the selection and a swing pose driven by a single "swing angle".
+//
+// Golfer space (before placing in the world): the golfer faces +X (towards the ball),
+// the target is towards -Z, up is +Y. A left-handed golfer is the same model mirrored in X.
+import * as THREE from 'three';
+import { smooth } from './physics.js';
+
+const SKIN = 0xf1c09a;
+const ARM_L = 0.62;                 // hub (between the shoulders) to hands
+const UP_ARM = 0.31, FORE_ARM = 0.31;
+
+export const CLUB_LEN = { D: 1.13, '3W': 1.07, '5W': 1.05, '7W': 1.03, '3i': 0.99, '4i': 0.98, '5i': 0.965, '6i': 0.95, '7i': 0.935, '8i': 0.92, '9i': 0.91, PW: 0.9, SW: 0.89, LW: 0.89, P: 0.86 };
+
+function mat(color, opts = {}) { return new THREE.MeshLambertMaterial(Object.assign({ color }, opts)); }
+function mesh(geo, m, cast = true) { const o = new THREE.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = false; return o; }
+
+const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
+const Y = new THREE.Vector3(0, 1, 0);
+// Stretch a unit cylinder between two points
+function setLimb(o, a, b, r) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length();
+  o.position.copy(a).addScaledVector(d, 0.5);
+  o.quaternion.setFromUnitVectors(Y, d.multiplyScalar(1 / (L || 1)));
+  o.scale.set(r, L, r);
+}
+// Two-bone IK: elbow position for shoulder S, hand H, bending towards pole
+function elbow(S, H, pole) {
+  const d = new THREE.Vector3().subVectors(H, S); let L = d.length();
+  const max = (UP_ARM + FORE_ARM) * 0.999; d.normalize();
+  if (L > max) L = max;
+  const a = (UP_ARM * UP_ARM - FORE_ARM * FORE_ARM + L * L) / (2 * L), h = Math.sqrt(Math.max(0, UP_ARM * UP_ARM - a * a));
+  const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+  return S.clone().addScaledVector(d, a).addScaledVector(p, h);
+}
+
+const kind2off = k => (k === 'wood' ? 0.06 : k === 'putter' ? 0.055 : 0.045);
+
+function buildClubHead(kind, id) {
+  const g = new THREE.Group();
+  if (kind === 'wood') {
+    const big = id === 'D' ? 1 : id === '3W' ? 0.8 : id === '5W' ? 0.74 : 0.7;
+    const head = mesh(new THREE.SphereGeometry(1, 14, 10), mat(id === 'D' ? 0x22262d : 0x2c3e5a));
+    head.scale.set(0.065 * big, 0.032 * big, 0.052 * big); head.position.set(0.06 * big, 0.03 * big, 0.012);
+    const face = mesh(new THREE.BoxGeometry(0.1 * big, 0.045 * big, 0.004), mat(0xb8bec7));
+    face.position.set(0.06 * big, 0.028 * big, -0.038 * big);
+    const crown = mesh(new THREE.SphereGeometry(0.008, 6, 4), mat(0xe8412c)); crown.position.set(0.06 * big, 0.06 * big, 0.0); // alignment dot
+    g.add(head, face, crown);
+  } else if (kind === 'putter') {
+    const blade = mesh(new THREE.BoxGeometry(0.11, 0.028, 0.03), mat(0x9aa1aa)); blade.position.set(0.055, 0.016, 0);
+    const back = mesh(new THREE.BoxGeometry(0.06, 0.018, 0.035), mat(0x3a3f47)); back.position.set(0.055, 0.012, 0.03);
+    const line = mesh(new THREE.BoxGeometry(0.003, 0.003, 0.05), mat(0xffffff), false); line.position.set(0.055, 0.031, 0.02);
+    g.add(blade, back, line);
+  } else {
+    const wedge = kind === 'wedge';
+    const blade = mesh(new THREE.BoxGeometry(0.078, wedge ? 0.058 : 0.046, 0.016), mat(0xd7dde3));
+    blade.position.set(0.045, wedge ? 0.03 : 0.024, 0.004);
+    blade.rotation.x = -(wedge ? 0.6 : 0.3); // loft
+    const cavity = mesh(new THREE.BoxGeometry(0.06, 0.026, 0.006), mat(0x8a96a3)); cavity.position.set(0.045, 0.022, 0.014); cavity.rotation.x = blade.rotation.x;
+    g.add(blade, cavity);
+  }
+  return g;
+}
+
+export class Golfer {
+  constructor(opts = {}) {
+    this.root = new THREE.Group();
+    this.body = new THREE.Group(); // everything except the placement transform
+    this.root.add(this.body);
+    this.mats = {
+      shirt: mat(opts.shirt || 0xe8412c), trousers: mat(opts.trousers || 0x2b3550), skin: mat(SKIN),
+      shoe: mat(0xf7f7f2), cap: mat(opts.cap || 0xffffff), glove: mat(0xffffff), hair: mat(0x4a3322),
+      dark: mat(0x1d1f23), shaft: mat(0xc9ced6),
+    };
+    const M = this.mats;
+    // feet
+    this.feet = [mesh(new THREE.BoxGeometry(0.3, 0.1, 0.13), M.shoe), mesh(new THREE.BoxGeometry(0.3, 0.1, 0.13), M.shoe)];
+    this.feet.forEach(f => this.body.add(f));
+    // legs: thigh and shin on each side, with a knee ball
+    this.legs = [0, 1].map(() => ({ thigh: mesh(UNIT_CYL, M.trousers), shin: mesh(UNIT_CYL, M.trousers), knee: mesh(new THREE.SphereGeometry(0.085, 8, 6), M.trousers) }));
+    this.legs.forEach(l => this.body.add(l.thigh, l.shin, l.knee));
+    // pelvis
+    this.pelvis = new THREE.Group(); this.pelvis.position.set(-0.04, 0.93, 0); this.body.add(this.pelvis);
+    const hips = mesh(new THREE.SphereGeometry(1, 12, 8), M.trousers); hips.scale.set(0.15, 0.13, 0.21); this.pelvis.add(hips);
+    const belt = mesh(new THREE.CylinderGeometry(1, 1, 0.04, 12), M.dark); belt.scale.set(0.15, 1, 0.205); belt.position.y = 0.07; this.pelvis.add(belt);
+    // torso (child of the pelvis): tilts forward, then turns about the spine
+    this.torso = new THREE.Group(); this.torso.position.set(0, 0.05, 0); this.pelvis.add(this.torso);
+    const chest = mesh(new THREE.CapsuleGeometry(0.2, 0.26, 4, 12), M.shirt); chest.scale.set(0.78, 1, 1.12); chest.position.y = 0.28; this.torso.add(chest);
+    const collar = mesh(new THREE.TorusGeometry(0.075, 0.022, 6, 12), M.shirt); collar.rotation.x = Math.PI / 2; collar.position.y = 0.56; this.torso.add(collar);
+    this.shoulderAnchors = [new THREE.Object3D(), new THREE.Object3D()]; // 0 = lead (target side, -Z), 1 = trail
+    this.shoulderAnchors[0].position.set(0.0, 0.5, -0.22); this.shoulderAnchors[1].position.set(0.0, 0.5, 0.22);
+    this.shoulderAnchors.forEach(a => this.torso.add(a));
+    const shoulderBalls = this.shoulderAnchors.map(a => { const s = mesh(new THREE.SphereGeometry(0.095, 10, 8), M.shirt); a.add(s); return s; });
+    this.hubAnchor = new THREE.Object3D(); this.hubAnchor.position.set(0, 0.48, 0); this.torso.add(this.hubAnchor);
+    // head with cap
+    this.head = new THREE.Group(); this.head.position.set(0.03, 0.66, 0); this.torso.add(this.head);
+    const neck = mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), M.skin); neck.position.y = 0.0; this.head.add(neck);
+    const skull = mesh(new THREE.SphereGeometry(0.155, 14, 12), M.skin); skull.position.set(0.02, 0.15, 0); this.head.add(skull);
+    const hair = mesh(new THREE.SphereGeometry(0.158, 12, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.35), M.hair); hair.position.set(0.0, 0.15, 0); hair.rotation.z = 0.5; this.head.add(hair);
+    const capTop = mesh(new THREE.SphereGeometry(0.165, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.48), M.cap); capTop.position.set(0.02, 0.17, 0); this.head.add(capTop);
+    const brim = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.015, 14, 1, false, -Math.PI / 2, Math.PI), M.cap); brim.position.set(0.12, 0.19, 0); brim.rotation.z = -0.15; this.head.add(brim);
+    const nose = mesh(new THREE.SphereGeometry(0.03, 6, 5), M.skin); nose.position.set(0.17, 0.13, 0); this.head.add(nose);
+    [-1, 1].forEach(s => { const ear = mesh(new THREE.SphereGeometry(0.035, 6, 5), M.skin); ear.position.set(0.0, 0.14, s * 0.155); this.head.add(ear); });
+    // arms (positioned every frame by IK, in body space)
+    this.arms = [0, 1].map(i => ({
+      upper: mesh(UNIT_CYL, M.shirt), fore: mesh(UNIT_CYL, M.skin), elbow: mesh(new THREE.SphereGeometry(0.052, 8, 6), M.skin),
+      hand: mesh(new THREE.SphereGeometry(0.058, 8, 6), i === 0 ? M.glove : M.skin),
+    }));
+    this.arms.forEach(a => this.body.add(a.upper, a.fore, a.elbow, a.hand));
+    // club
+    this.club = new THREE.Group(); this.body.add(this.club);
+    this.clubHeadAnchor = new THREE.Object3D();
+    this.v = { hub: new THREE.Vector3(), u: new THREE.Vector3(), v: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3() };
+    this.handed = 'right';
+    this.setClub({ id: '7i', kind: 'iron' });
+    this.pose(0);
+  }
+
+  setColors(shirt, trousers, cap) {
+    if (shirt !== undefined) this.mats.shirt.color.set(shirt);
+    if (trousers !== undefined) this.mats.trousers.color.set(trousers);
+    if (cap !== undefined) this.mats.cap.color.set(cap);
+  }
+
+  setHanded(h) { this.handed = h; this.body.scale.x = h === 'left' ? -1 : 1; }
+
+  // Rebuild the club and work out the stance (how far from the ball) for it.
+  setClub(club) {
+    if (this.clubId === club.id) return;
+    this.clubId = club.id; this.clubKind = club.kind;
+    const putt = club.kind === 'putter';
+    const len = CLUB_LEN[club.id] || 0.95;
+    while (this.club.children.length) this.club.remove(this.club.children[0]);
+    const shaft = mesh(new THREE.CylinderGeometry(0.0055, 0.0075, len - 0.25, 6), this.mats.shaft);
+    shaft.position.y = -(0.25 + (len - 0.25) / 2); this.club.add(shaft);
+    const grip = mesh(new THREE.CylinderGeometry(0.0125, 0.011, 0.27, 8), this.mats.dark); grip.position.y = -0.12; this.club.add(grip);
+    // posture for this club: more bend for short clubs, putter most upright arms
+    this.tilt = putt ? 0.62 : club.kind === 'wood' ? 0.4 : club.kind === 'wedge' ? 0.52 : 0.46;
+    this.stanceW = putt ? 0.16 : club.kind === 'wood' ? 0.29 : club.kind === 'wedge' ? 0.19 : 0.24;
+    this.armL = putt ? 0.56 : ARM_L;
+    // hub position at address (body space)
+    this.torso.rotation.set(0, 0, 0); this.pelvis.rotation.set(0, 0, 0);
+    this.torso.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -this.tilt);
+    this.body.updateMatrixWorld(true);
+    const hub = this.hubWorldLocal(new THREE.Vector3());
+    const reach = this.armL + len;
+    const dx = Math.sqrt(Math.max(0.01, reach * reach - (hub.y - 0.01) * (hub.y - 0.01)));
+    this.heelX = hub.x + dx;                // where the club's heel touches the ground
+    this.ballX = this.heelX + kind2off(club.kind);
+    // the ball sits just in front of the club face (towards the target, -Z)
+    this.ballZ = club.kind === 'wood' ? (club.id === 'D' ? 0.075 : 0.06) : club.kind === 'putter' ? 0.042 : 0.032;
+    this.v.hub.copy(hub);
+    this.v.u.set(this.heelX - hub.x, 0.01 - hub.y, 0).normalize();
+    this.v.n.crossVectors(this.v.u, this.v.v).normalize();
+    this.clubLen = len;
+    // the head, turned so its sole sits flat at address
+    const head = buildClubHead(club.kind, club.id);
+    head.position.y = -len;
+    const phi = Math.atan2(this.v.u.x, -this.v.u.y); // shaft angle from vertical at address
+    head.rotation.z = -phi;
+    this.club.add(head);
+    head.add(this.clubHeadAnchor);
+    this.clubHeadAnchor.position.set(kind2off(club.kind), 0.025, 0);
+    this.pose(this.lastAlpha || 0);
+  }
+
+  hubWorldLocal(out) { // hub position in body space
+    this.hubAnchor.getWorldPosition(out);
+    return this.body.worldToLocal(out);
+  }
+
+  // Place the golfer so the club head is at the ball, aimed along yaw.
+  place(ballPos, yaw, groundY) {
+    const s = this.handed === 'left' ? -1 : 1;
+    this.root.rotation.set(0, -yaw, 0);
+    const off = new THREE.Vector3(this.ballX * s, 0, -this.ballZ).applyAxisAngle(Y, -yaw);
+    this.root.position.set(ballPos.x - off.x, groundY, ballPos.z - off.z);
+  }
+
+  // alpha: swing angle in radians. 0 = address, positive = backswing (about 2.4 at the top),
+  // negative = through and follow-through (about -2.6 at the finish).
+  pose(alpha, opts = {}) {
+    this.lastAlpha = alpha;
+    const putt = this.clubKind === 'putter';
+    const back = Math.max(0, alpha), thru = Math.max(0, -alpha);
+    // body turn
+    const turn = putt ? -alpha * 0.25 : -(back * 0.42) + thru * 0.62;
+    const hip = putt ? 0 : -(back * 0.2) + thru * 0.45;
+    const tiltNow = this.tilt - (putt ? 0 : smooth(0.8, 2.6, thru) * 0.35);
+    this.pelvis.rotation.set(0, Math.min(1.1, hip), 0);
+    const qt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -tiltNow);
+    const qy = new THREE.Quaternion().setFromAxisAngle(Y, Math.max(-1.3, Math.min(1.6, turn - Math.min(1.1, hip))));
+    this.torso.quaternion.copy(qt).multiply(qy);
+    // head: keep looking at the ball, then turn to watch the shot
+    const look = smooth(0.6, 1.8, thru);
+    this.head.rotation.set(0, -(turn - hip) * (1 - look) * 0.85 + look * 0.5, -0.55 + this.tilt * 0.3 + look * 0.5);
+    this.body.updateMatrixWorld(true);
+
+    // hands and club in the swing plane
+    const { hub, u, v, n } = this.v;
+    const hinge = putt ? 0 : (back > 0 ? 1.45 * smooth(0.35, 1.9, back) : -1.25 * smooth(0.5, 2.0, thru));
+    const armA = putt ? alpha : alpha;
+    const handDir = u.clone().applyAxisAngle(n, armA);
+    // arms fold in the follow-through: shorten the reach a little
+    const reach = this.armL * (1 - 0.18 * smooth(1.2, 2.4, thru) - 0.1 * smooth(1.6, 2.6, back));
+    const hands = hub.clone().addScaledVector(handDir, reach);
+    hands.addScaledVector(n, putt ? 0 : -0.06 * smooth(1.0, 2.4, back + thru)); // a little out of plane at the top
+    this.club.position.copy(hands);
+    const q0 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), u);
+    const q1 = new THREE.Quaternion().setFromAxisAngle(n, armA + hinge);
+    this.club.quaternion.copy(q1).multiply(q0);
+    this.club.updateMatrixWorld(true);
+    // grip points: lead hand at the top of the grip, trail hand below it
+    const leadH = new THREE.Vector3(0, -0.04, 0).applyMatrix4(this.club.matrix);
+    const trailH = new THREE.Vector3(0, -0.12, 0).applyMatrix4(this.club.matrix);
+    const handsPos = [leadH, trailH];
+    for (let i = 0; i < 2; i++) {
+      const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+      const H = handsPos[i];
+      const pole = new THREE.Vector3(-0.6, -0.8, i === 0 ? -0.5 : 0.5);
+      if (back > 1.2 && i === 1) pole.set(-0.4, -1, 0.8); // trail elbow points down at the top
+      const E = elbow(S, H, pole);
+      const a = this.arms[i];
+      // short sleeve: shirt on the upper arm, skin below
+      setLimb(a.upper, S, E, 0.062);
+      setLimb(a.fore, E, H, 0.048);
+      a.elbow.position.copy(E); a.hand.position.copy(H);
+    }
+    // legs: knees flexed, feet apart
+    const sw = this.stanceW;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
+      // in the finish the trail knee drives towards the target and its heel lifts
+      const drive = i === 1 ? smooth(0.6, 2.2, thru) : 0;
+      const foot = new THREE.Vector3(0.02, 0.1 + drive * 0.06, side * sw);
+      const knee = new THREE.Vector3(0.11 + drive * 0.05, 0.5, side * (sw * 0.75 + 0.03) - drive * 0.18);
+      const L = this.legs[i];
+      setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
+      const f = this.feet[i];
+      f.position.set(0.06, 0.05 + drive * 0.05, side * sw);
+      f.rotation.set(-drive * 0.5 * side, side * 0.15 - drive * 0.6, drive * 0.7);
+    }
+  }
+
+  clubHeadWorld(out) { return this.clubHeadAnchor.getWorldPosition(out); }
+}
