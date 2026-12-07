@@ -115,7 +115,11 @@ gl_Position = projectionMatrix * mvPosition;
     return { mesh, total: mats.length };
   }
 
+  // hide all the grass (when this world is not the one being played)
+  setEnabled(on) { this.enabled = on; for (const ch of this.chunks.values()) if (ch.mesh) ch.mesh.visible = on && ch.mesh.visible; }
+
   update(camera, time) {
+    if (this.enabled === false) return;
     this.uniforms.uTime.value = time;
     const cx = camera.position.x, cz = camera.position.z, R = this.dist + CHUNK;
     const b = this.world.bounds;

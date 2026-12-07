@@ -1,0 +1,34 @@
+// holeView.js: builds everything you see on one hole (ground, grass, trees, water, flag, props and
+// the distant hills) under one group, and can throw it all away again when the next hole loads.
+import * as THREE from 'three';
+import { buildHorizon } from './scene.js';
+import { buildTerrain } from './terrainMesh.js';
+import { GrassField } from './grass.js';
+import { buildVegetation } from './vegetation.js';
+import { buildCourseProps } from './courseProps.js';
+
+export function buildHoleView(scene, world, quality, qualityName) {
+  const root = new THREE.Group(); root.name = `hole-${world.n}`;
+  scene.add(root);
+  const b = world.bounds;
+  buildHorizon(root, { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }, 7 + world.n);
+  const terrain = buildTerrain(world, { step: qualityName === 'low' ? 1.6 : 1.15, splatRes: 0.6, stripeWidth: 6 });
+  root.add(terrain);
+  buildVegetation(root, world.scenery, world);
+  const props = buildCourseProps(root, world);
+  const grass = new GrassField(root, world, quality);
+  return {
+    root, props, grass, terrain,
+    update(dt, time, wind, camera) { props.update(dt, time, wind); grass.update(camera, time); },
+    dispose() {
+      grass.dispose();
+      scene.remove(root);
+      if (terrain.userData.dispose) terrain.userData.dispose();
+      root.traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const m of ms) { if (m.map && !m.map.userData.keep) m.map.dispose(); m.dispose(); }
+      });
+    },
+  };
+}

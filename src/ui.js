@@ -15,7 +15,7 @@ export function toast(html, ms = 2400) {
 }
 
 // ---------- overlay menus ----------
-export function ov(html) { $('ovBox').innerHTML = html; $('overlay').classList.remove('hidden'); }
+export function ov(html) { $('ovBox').classList.remove('wide'); $('ovBox').innerHTML = html; $('overlay').classList.remove('hidden'); }
 export function closeOv() { $('overlay').classList.add('hidden'); }
 export const ovOpen = () => !$('overlay').classList.contains('hidden');
 
@@ -25,14 +25,17 @@ export function showTitle(actions) {
   <p class="tag">Low-poly golf for you and your mates. Swing with the mouse.</p>
   ${coarse ? '<p style="background:#fff3cd;border-radius:10px;padding:10px"><b>Best on a computer with a mouse.</b> The swing needs a mouse or trackpad.</p>' : ''}
   <div class="menu">
-    <button class="primary" id="mRange">Driving range <span>&#x25B6;</span></button>
-    <button class="secondary" id="mCourse" disabled>Play a round <span class="soon">next phase</span></button>
+    <button class="secondary" id="mRange">Driving range <span>&#x25B6;</span></button>
+    ${actions.resume ? `<button class="primary" id="mResume">Resume round <span class="soon">${esc(actions.resumeText || '')}</span></button>` : ''}
+    <button class="${actions.resume ? 'secondary' : 'primary'}" id="mCourse">Play a round <span>&#x26F3;</span></button>
     <button class="secondary" id="mOnline" disabled>Play online <span class="soon">later phase</span></button>
     <button class="secondary" id="mOptions">Options and player</button>
     <button class="secondary" id="mHelp">How to play</button>
   </div>
   <p class="small" style="margin-top:16px">Playing as <b>${esc(settings.name)}</b> &middot; ${settings.handed === 'left' ? 'left' : 'right'}-handed &middot; ${settings.units}</p>`);
   $('mRange').onclick = actions.range;
+  if ($('mCourse') && actions.course) $('mCourse').onclick = actions.course;
+  if ($('mResume')) $('mResume').onclick = actions.resume;
   $('mOptions').onclick = () => showOptions(() => showTitle(actions));
   $('mHelp').onclick = () => showHelp(() => showTitle(actions));
 }
@@ -65,6 +68,7 @@ export function showOptions(back) {
   <label><span>Sound</span>${seg('oSound', settings.sound, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Wind (range)</span>${seg('oWind', settings.wind, [['true', 'On'], ['false', 'Calm']])}</label>
   <label><span>Show FPS</span>${seg('oFps', settings.showFps, [['true', 'On'], ['false', 'Off']])}</label>
+  <label><span>Camera follows the ball</span>${seg('oFollow', settings.followBall, [['true', 'On'], ['false', 'Off']])}</label>
   </div>
   <h3>Your bag (${BAG_SIZE} clubs)</h3>
   <p class="small">The rules allow 14 clubs, and there are 15 to choose from, so leave one out. The putter always comes.</p>
@@ -76,7 +80,7 @@ export function showOptions(back) {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;
@@ -109,8 +113,12 @@ export function showHelp(back) {
   <p><b>Accuracy:</b> keep the mouse level on the way through. Drifting ${V ? '<b>sideways</b> curves the ball that way' : '<b>up</b> hooks or pulls the ball, drifting <b>down</b> slices or pushes it'}. <b>Tempo:</b> a smooth downswing, a bit quicker than the backswing, gives a small bonus; snatching it adds error, and so does going past 100%.</p>
   <h3>Keys</h3>
   <p><kbd>F</kbd> step up to the ball / step back / next ball &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> aim (<kbd>Shift</kbd> for fine aim) &middot; <kbd>&uarr;</kbd> <kbd>&darr;</kbd> or <kbd>Shift</kbd>+wheel change club &middot; <kbd>V</kbd> overview &middot; <kbd>Space</kbd> fast-forward the ball &middot; <kbd>T</kbd> follow the ball on/off &middot; <kbd>U</kbd> metres/yards &middot; <kbd>M</kbd> mute &middot; <kbd>O</kbd> options &middot; <kbd>Esc</kbd> step back or menu</p>
+  <h3>On the course</h3>
+  <p>Walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> (<kbd>Shift</kbd> to run) and look around with the mouse (click first, or drag). At your ball press <kbd>F</kbd> to step up behind it, and <kbd>F</kbd> again for the swing view. <kbd>E</kbd> gets in or out of your golf cart (<kbd>W</kbd>/<kbd>S</kbd> drive and brake, <kbd>A</kbd>/<kbd>D</kbd> steer, <kbd>Shift</kbd> boost). <kbd>C</kbd> calls your cart to the cart path near you. <kbd>T</kbd> takes you straight to your ball at any time.</p>
+  <p><kbd>V</kbd> rangefinder (it locks onto the flag) &middot; <kbd>G</kbd> slope arrows on the green &middot; <kbd>U</kbd> unplayable (one-stroke penalty, drop within two club lengths) &middot; <kbd>Tab</kbd> scorecard. The hole map shows the distances to the front, middle and back of the green and the reach / carry to the hazards along your aim.</p>
+  <p class="small">Rules: water is a one-stroke penalty with a drop where the ball went in; out of bounds (white stakes) is stroke and distance. With gimmes on, a ball inside 4 ft counts as holed with one more putt. With the limit on, you pick up at double par.</p>
   <h3>Driving range</h3>
-  <p>Unlimited balls, all hit from your mat: <kbd>F</kbd> after a shot puts a new ball down. The coloured flags sit at 60, 100, 140, 180 and 220 yards (55 to 200 m), and the boards mark the distances. Your last 10 shots appear on the little map, bottom right.</p>
+  <p>On the range <kbd>U</kbd> switches metres and yards (on the course, use the <b>m / yd</b> button). Unlimited balls, all hit from your mat: <kbd>F</kbd> after a shot puts a new ball down. The coloured flags sit at 60, 100, 140, 180 and 220 yards (55 to 200 m), and the boards mark the distances. Your last 10 shots appear on the little map, bottom right.</p>
   <p style="margin-top:16px"><button class="primary" id="hBack">Got it</button></p>`);
   $('hBack').onclick = back;
 }

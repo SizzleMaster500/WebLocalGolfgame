@@ -83,6 +83,9 @@ export class CameraRig {
       pos.copy(mid).addScaledVector(f, -d * 0.75); pos.y = W.height(mid.x, mid.z) + d * 0.6;
       look.copy(mid); look.y = W.height(mid.x, mid.z);
       k = 3;
+    } else if (this.mode === 'follow') { // walking, driving, the hole flyover and the rangefinder: the course says where
+      const F = ctx.follow; pos.copy(F.pos); look.copy(F.look); k = F.k || 6; fov = F.fov || 50;
+      if (F.snap) this.snap = true;
     } else { // orbit
       const a = ctx.time * 0.05;
       pos.set(Math.sin(a) * 60, 22, 40 + Math.cos(a) * 25);
@@ -95,12 +98,12 @@ export class CameraRig {
       this.up.lerp(up, this.mode === 'address' ? a : damp(9, dt)).normalize();
     }
     // keep the camera above the ground
-    const gy = W.height(this.pos.x, this.pos.z) + 0.35;
+    const gy = W.height(this.pos.x, this.pos.z) + (this.mode === 'follow' ? 0.6 : 0.35);
     if (this.pos.y < gy) this.pos.y = gy;
     cam.position.copy(this.pos);
     cam.up.copy(this.up);
     cam.lookAt(this.look);
-    this.fov += (fov - this.fov) * damp(4, dt);
+    this.fov += (fov - this.fov) * (ctx.follow && ctx.follow.fovSnap ? 1 : damp(4, dt));
     if (Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
   }
 }

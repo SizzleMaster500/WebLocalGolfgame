@@ -1,0 +1,126 @@
+// golfCart.js: a player's golf cart. The model takes its colours from the player's look
+// (cosmetics.js) and carries their bag on the back. It drives with W/S (go / brake and reverse),
+// A/D (steer) and Shift (boost), can't go onto greens, tees, bunkers or into water, is slower in
+// the rough, and can drive itself along the cart path when called (C).
+import * as THREE from 'three';
+import { buildBag } from '../golfer.js';
+
+const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
+function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
+
+const WHEEL_R = 0.24, WHEELBASE = 1.65;
+const MAX_SPEED = 6.5, BOOST_SPEED = 9.5, REVERSE_SPEED = 3;
+const BLOCKED = { green: 'Carts stay off the greens', tee: 'Carts stay off the tees', sand: 'No carts in the bunkers', water: "Carts don't float!", ob: 'That is out of bounds' };
+
+export class GolfCart {
+  constructor(look) {
+    const C = look.cart;
+    const body = lam(C.body), roofM = lam(C.roof), seat = lam(C.seat), trim = lam(C.trim), rubber = lam(0x1c1d20), hub = lam(0xd8dcd6);
+    const g = new THREE.Group(); this.group = g;           // local +Z is forward
+    const chassis = new THREE.Group(); g.add(chassis); this.chassis = chassis;
+    chassis.add(box(1.2, 0.22, 2.4, trim, 0, 0.36, 0));                   // floor pan
+    chassis.add(box(1.24, 0.5, 0.7, body, 0, 0.62, 0.95));                 // front cowl
+    chassis.add(box(1.0, 0.25, 0.08, body, 0, 0.95, 0.62));                // dashboard
+    chassis.add(box(1.24, 0.4, 0.9, body, 0, 0.58, -0.75));                // rear body
+    chassis.add(box(1.1, 0.14, 0.55, seat, 0, 0.78, -0.2));               // bench seat
+    chassis.add(box(1.1, 0.5, 0.12, seat, 0, 1.08, -0.5));                 // seat back
+    for (const sx of [-0.5, 0.5]) chassis.add(box(0.15, 0.08, 0.06, lam(0xfff6c8, { emissive: 0x554d20 }), sx, 0.72, 1.31)); // lamps
+    // roof on four posts
+    for (const sx of [-0.55, 0.55]) { chassis.add(box(0.05, 1.25, 0.05, trim, sx, 1.45, 0.62)); chassis.add(box(0.05, 1.35, 0.05, trim, sx, 1.4, -0.62)); }
+    chassis.add(box(1.35, 0.07, 1.9, roofM, 0, 2.08, -0.05));
+    chassis.add(box(0.03, 0.55, 1.0, lam(0xbfe3f2, { transparent: true, opacity: 0.35 }), 0, 1.55, 0.66).rotateY(Math.PI / 2)); // windscreen
+    // the player's bag strapped on the back
+    const bag = buildBag(look); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag);
+    // wheels (front pair steer)
+    const tyre = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.2, 14).rotateZ(Math.PI / 2), capG = new THREE.CylinderGeometry(0.12, 0.12, 0.21, 10).rotateZ(Math.PI / 2);
+    this.wheels = []; this.steerPivots = [];
+    for (const sx of [-0.62, 0.62]) for (const sz of [-WHEELBASE / 2, WHEELBASE / 2]) {
+      const pivot = new THREE.Group(); pivot.position.set(sx, WHEEL_R, sz); g.add(pivot);
+      const w = new THREE.Group(); const t = new THREE.Mesh(tyre, rubber); t.castShadow = true; w.add(t); w.add(new THREE.Mesh(capG, hub));
+      w.add(box(0.205, 0.2, 0.04, hub, 0, 0, 0)); pivot.add(w); this.wheels.push(w);
+      if (sz > 0) this.steerPivots.push(pivot);
+    }
+    // steering wheel, in the left seat
+    this.seatX = 0.27;
+    this.wheelSpec = { x: 0.5, y: 0.96, tilt: 1.05, r: 0.16 };
+    this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.steer = 0;
+    this.driver = null; this.auto = null; this.blockedT = 0;
+  }
+
+  // world yaw convention: 0 = towards -z
+  place(world, x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.speed = 0; this.world = world; this.sync(0); }
+  forward() { return { x: Math.sin(this.yaw), z: -Math.cos(this.yaw) }; }
+
+  // Seat a golfer (a Golfer) at the wheel, or take them out (null).
+  setDriver(golfer, scene) {
+    if (this.driver && this.driver !== golfer) { scene.add(this.driver.root); this.driver.root.position.set(0, 0, 0); }
+    this.driver = golfer;
+    if (golfer) {
+      this.chassis.add(golfer.root);
+      golfer.root.position.set(this.seatX, 0.36, -0.12); golfer.root.rotation.set(0, -Math.PI / 2, 0);
+      if (!this.steeringWheel) {
+        const sw = this.wheelSpec, base = new THREE.Group(); base.position.set(sw.x, sw.y, 0);
+        base.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-Math.sin(sw.tilt), Math.cos(sw.tilt), 0));
+        this.steeringWheel = new THREE.Group(); base.add(this.steeringWheel);
+        this.steeringWheel.add(new THREE.Mesh(new THREE.TorusGeometry(sw.r, 0.016, 6, 18), lam(0x1d1f23)));
+        this.steeringWheel.add(box(sw.r * 2, 0.022, 0.02, lam(0x1d1f23), 0, 0, 0));
+        this.steerBase = base;
+      }
+      golfer.body.add(this.steerBase);
+    } else if (this.steerBase && this.steerBase.parent) this.steerBase.parent.remove(this.steerBase);
+  }
+
+  // Where the driver steps out (beside the cart, on the driver's side)
+  exitPoint() { const f = this.forward(), r = { x: -f.z, z: f.x }; return { x: this.x - r.x * 1.3, z: this.z - r.z * 1.3 }; }
+
+  // input: { throttle -1..1, steer -1..1, boost } ; returns a message when the cart is blocked
+  update(dt, input, opts = {}) {
+    const W = this.world; let msg = null;
+    if (this.auto) input = this.autopilot();
+    const lie = W.surf(this.x, this.z), rough = lie === 'rough' || lie === 'ob';
+    const top = (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.62 : 1);
+    if (input.throttle > 0) this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < 0 ? 4 : 0.9));
+    else if (input.throttle < 0) this.speed = this.speed > 0.3 ? this.speed - dt * 9 : Math.max(-REVERSE_SPEED, this.speed - dt * 3);
+    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), dt * (rough ? 3.5 : 2));
+    if (this.speed > top) this.speed -= dt * 4;
+    this.steer += ((input.steer || 0) * 0.55 - this.steer) * Math.min(1, dt * 5);
+    // move, unless the spot ahead is somewhere carts can't go
+    const yawRate = this.speed * Math.tan(this.steer) / WHEELBASE;
+    const ny = this.yaw + yawRate * dt, f = { x: Math.sin(ny), z: -Math.cos(ny) };
+    const nx = this.x + f.x * this.speed * dt, nz = this.z + f.z * this.speed * dt;
+    const probe = this.speed >= 0 ? 1.4 : -1.4, px = nx + f.x * probe, pz = nz + f.z * probe;
+    const ahead = W.surf(px, pz);
+    const onPath = opts.onPath && opts.onPath(px, pz);
+    const tree = W.trees && W.trees.find(t => Math.abs(t.x - px) < 0.9 && Math.abs(t.z - pz) < 0.9);
+    if ((!this.auto && !onPath && BLOCKED[ahead]) || tree) {
+      msg = tree ? 'Bump! A tree.' : BLOCKED[ahead];
+      this.speed = -this.speed * 0.25; this.blockedT = 0.3;
+    } else { this.x = nx; this.z = nz; this.yaw = ny; }
+    this.sync(dt);
+    return msg;
+  }
+
+  // Self-driving along a list of points (used when the cart is called with C)
+  driveTo(points, onArrive) { this.auto = { points, i: 0, onArrive }; }
+  autopilot() {
+    const a = this.auto, p = a.points[a.i];
+    const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
+    if (d < 3) { a.i++; if (a.i >= a.points.length) { const cb = a.onArrive; this.auto = null; this.speed *= 0.3; if (cb) cb(); return { throttle: 0, steer: 0 }; } }
+    const want = Math.atan2(dx, -dz); let e = want - this.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+    return { throttle: Math.abs(e) > 1.2 ? 0.3 : 1, steer: Math.max(-1, Math.min(1, e * 2.2)), boost: false };
+  }
+
+  // move the model to the cart's position, pitched and rolled with the ground
+  sync(dt) {
+    const W = this.world, f = this.forward(), r = { x: -f.z, z: f.x };
+    const hF = W.height(this.x + f.x * WHEELBASE / 2, this.z + f.z * WHEELBASE / 2), hB = W.height(this.x - f.x * WHEELBASE / 2, this.z - f.z * WHEELBASE / 2);
+    const hL = W.height(this.x - r.x * 0.6, this.z - r.z * 0.6), hR = W.height(this.x + r.x * 0.6, this.z + r.z * 0.6);
+    const g = this.group;
+    g.position.set(this.x, Math.max(hF, hB, hL, hR) - 0.02, this.z);
+    g.rotation.set(0, 0, 0); g.rotateY(-this.yaw + Math.PI); g.rotateX(-Math.atan2(hF - hB, WHEELBASE)); g.rotateZ(Math.atan2(hR - hL, 1.2) * -1);
+    for (const p of this.steerPivots) p.rotation.y = -this.steer;
+    for (const w of this.wheels) w.rotation.x += this.speed * dt / WHEEL_R;
+    if (this.steeringWheel) this.steeringWheel.rotation.z = -this.steer * 4;
+    if (this.driver) this.driver.poseSeated(this.wheelSpec, -this.steer * 4, -this.steer * 1.5);
+  }
+}

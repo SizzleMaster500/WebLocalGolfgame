@@ -62,10 +62,21 @@
 
   <div id="hints"></div>
   <div id="dispersion" class="panel"><div class="lbl">LAST 10 SHOTS</div><canvas id="dispCanvas" width="200" height="250"></canvas></div>
+  <div id="coursePanels" class="hidden">
+    <div id="playersPanel" class="panel"></div>
+    <div id="holeMapPanel" class="panel"><canvas id="mapCanvas" width="200" height="300"></canvas><div id="mapRead"></div></div>
+  </div>
+  <div id="holeBanner"></div>
+  <div id="rangefinder" class="hidden">
+    <div id="rfVignette"></div>
+    <div id="rfReticle"><div class="ring"></div><div class="cross"></div></div>
+    <div id="rfPanel"><div class="lbl">RANGEFINDER</div><div id="rfRead">- - -</div><div id="rfSurf"></div></div>
+  </div>
   <div id="toast"></div>
   <div id="fps" class="hidden"></div>
 </div>
 
+<div id="fade"></div>
 <div id="overlay"><div id="ovBox"><h1>Loading&hellip;</h1><p>Getting the range ready.</p></div></div>
 <noscript><p style="padding:20px">This game needs JavaScript.</p></noscript>
 <script type="module" src="src/main.js"></script>

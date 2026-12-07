@@ -4,7 +4,12 @@ Just a free local web golf game for me and my friends.
 
 This is "Fairway Friends" (golf game v2): a browser golf game built with three.js. It's plain ES modules with no build step, so it runs straight from GitHub Pages.
 
-**Status:** phases 1 and 2 of the brief are done, and so is Part A of the phase 3 brief (`PHASE_3_BRIEF.md`): range fixes. You swing only from the address view, the mouse moves the club as soon as you're at the ball, there are practice swings, the ball-picker has a driver, and distances default to metres outside the US. The 18-hole course (Part B) comes next. The original 6-hole prototype is still playable in `prototype/index.html`.
+**Status:** phases 1 and 2, plus Parts A and B of the phase 3 brief (`PHASE_3_BRIEF.md`), are done.
+- **Driving range:** you swing from the address view, where the mouse moves the club, with practice swings. Distances default to metres outside the US.
+- **The course:** a full 18-hole, par-72 course for 1 to 4 players on one computer. You can walk, drive a golf cart or fast-travel to your ball, with rules, a scorecard and saving.
+- **Part C hooks:** `src/cosmetics.js` holds every look (clothes, clubs, bags, carts), and the round keeps every shot so replays can be added later.
+
+Online play (phase 6) is still to come. The original 6-hole prototype is still playable in `prototype/index.html`.
 
 ## Run it on your computer
 
@@ -23,9 +28,9 @@ You need Python 3, which you already have. The game must be served by a web serv
 
 You need Node.js 18 or newer (from nodejs.org). In this folder, run:
 ```
-node --test tests/physics.test.mjs
+node --test tests/physics.test.mjs tests/rules.test.mjs
 ```
-The tests check every club's carry, roll on flat ground, rough and sand penalties, hooks and slices, wind, putt distance, holing a putt (plus lip-outs and misses), the break on a sloping green, water, trees, and that the same random seed always gives the same shot.
+The tests check every club's carry, roll on flat ground, rough and sand penalties, hooks and slices, wind, putt distance, holing a putt (plus lip-outs and misses), the break on a sloping green, water, trees, and that the same random seed always gives the same shot. The rules tests check the par and stroke indexes, stroke play, Stableford and match play scoring, the order of play and honours, gimmes and the double-par limit, the water, out-of-bounds and unplayable drops, and that every hole's tees, green and pins are in the right place.
 
 ## Put it on GitHub Pages
 
@@ -66,12 +71,54 @@ Every range shot is hit from your mat. Distances are in metres unless your brows
 
 In **Options** you can also set your name and shirt colour, play left-handed (which mirrors the swing and the golfer), switch to the old vertical swing (pull down, push up), set the graphics quality (low, medium or high), and pick which 14 clubs go in your bag. All 15 clubs are available; the default bag leaves out the 3 Iron.
 
+## Playing a round
+
+Choose **Play a round** on the title screen. Pick:
+- the holes: the full 18, the front 9 or the back 9
+- 1 to 4 players, each with a name, a colour and right- or left-handed
+- the tees: forward, middle or back
+- the scoring: stroke play, Stableford, or match play for 2 players
+- whether gimmes, wind and the double-par pick-up are on, and the units
+
+Each hole starts with a short flyover; click to skip it. Everyone tees off in order of honours (the lowest score on the last hole goes first). After that, whoever is furthest from the hole plays next. The camera follows whoever's turn it is, and their ball has a coloured beacon over it.
+
+| Action | Control |
+|---|---|
+| Walk / run | `W` `A` `S` `D` / hold `Shift` |
+| Look around | the mouse (click once so it takes the pointer, or drag) |
+| At your ball: step up behind it, then into the swing view | `F`, then `F` again |
+| Get in or out of your golf cart | `E` |
+| Drive the cart | `W` / `S` go and brake, `A` / `D` steer, `Shift` boost |
+| Call your cart to the cart path near you | `C` |
+| Go straight to your ball (fast travel) | `T` |
+| Rangefinder (locks onto the flag) | `V` |
+| Slope arrows on the green | `G` |
+| Unplayable lie (one-stroke penalty, drop within two club lengths) | `U` |
+| Scorecard | `Tab` |
+| Metres / yards | the **m / yd** button, top right |
+
+Carts can't go onto greens, tees or bunkers, or into water, and they're slower in the rough. Bridges carry the cart paths over the water.
+
+**Rules:**
+- **Water:** a one-stroke penalty, and you drop where the ball went in.
+- **Out of bounds (white stakes on hole 12):** stroke and distance, so you play again from where you were.
+- **Gimmes:** with them on, a ball that stops inside 4 ft (1.2 m) counts as holed, with one more putt added.
+- **Stroke limit:** with it on, you pick up at double par.
+
+A round in progress is saved in the browser: after a refresh, choose **Resume round** on the title screen.
+
+**The holes:**
+- **Front nine:** 1 First Light, 2 Bending Birches, 3 Duck Pond, 4 The Climb, 5 Temptation, 6 Lookout, 7 Willow Bend, 8 Mill Creek, 9 Homeward.
+- **Back nine:** 10 The Avenue, 11 Lily Pad, 12 Snake, 13 Headwind Hill, 14 Lakeside, 15 Sahara, 16 The Corner, 17 Peninsula, 18 Clubhouse Return.
+- **Clubhouse:** the clubhouse and its putting green sit by the 1st and 10th tees and behind the 9th and 18th greens.
+- **How the holes load:** each hole is its own area. The next one loads (with its flyover) when you move on, rather than the whole course being one huge map. That keeps it quick in a browser.
+
 ## Project layout
 
 ```
 index.html              page, HUD markup, import map for three.js
 src/style.css           HUD and menu styles
-src/main.js             starts the game and runs the driving range
+src/main.js             starts the game, the shared shot engine (aim, address, swing, flight) and the range
 src/physics.js          ball flight, bounce, roll, cup, trees, clubs (no rendering code; tested in Node)
 src/range.js            driving range layout, height and surface functions
 src/golfer.js           low-poly golfer, clubs and the swing pose
@@ -81,9 +128,15 @@ src/ui.js               HUD, carry card, swing meters, bag, dispersion map, menu
 src/audio.js            synthesised sounds
 src/settings.js         saved options
 src/units.js, bag.js    yards/metres, and the 14-club bag
-src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, ball and tracer, aim lines
+src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
+src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
+src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
+src/course/play.js      a round: turns, walking, carts, fast travel, rangefinder, saving
+src/course/ui.js        setup screen, scorecard, hole map, players panel
+src/cosmetics.js        every look: clothes, club heads, shafts, grips, bags, carts
+src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
-tests/                  physics tests
+tests/                  physics and rules tests
 prototype/              the original single-file prototype
 ```
 

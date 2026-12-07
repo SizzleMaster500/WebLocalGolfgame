@@ -1,4 +1,5 @@
-// main.js: starts the game and runs the driving range.
+// main.js: starts the game, runs the shot engine (aim, address, swing, flight) shared by the
+// driving range and the course, and runs the driving range. The course round is in course/play.js.
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
 import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX } from './physics.js';
@@ -18,6 +19,7 @@ import { CameraRig } from './camera.js';
 import * as UI from './ui.js';
 import * as SFX from './audio.js';
 import { M_TO_YD } from './units.js';
+import { createCourse } from './course/play.js';
 
 const $ = UI.$;
 const MAT_TOP = 0.095;
@@ -26,20 +28,25 @@ const MAT_BALL = { x: bayX(MY_BAY) + 0.42, z: -0.35 }; // where the ball sits on
 // ---------- build the world ----------
 const W = createWorld($('game'), settings.quality);
 const { scene, camera, renderer } = W;
-const world = buildRangeWorld();
+const rangeWorld = buildRangeWorld();
+let world = rangeWorld;   // the world being played: the range, or the current hole
 // the hitting mats sit on a deck: stand and tee up on top of it
 const groundAt = (x, z) => (world.surf(x, z) === 'mat' ? MAT_TOP : world.height(x, z));
 const groundWorld = { height: groundAt };
 
-buildHorizon(scene, { x: 0, z: -150 });
-scene.add(buildTerrain(world, { step: settings.quality === 'low' ? 1.5 : 1.0 }));
-buildVegetation(scene, world.scenery, world);
-const props = buildRangeProps(scene, world, settings.units);
-const grass = new GrassField(scene, world, W.quality);
-const golfer = new Golfer({ shirt: settings.color });
-golfer.setHanded(settings.handed);
-scene.add(golfer.root);
-const ball = new Ball(scene);
+// everything that belongs to the range lives under one group, hidden while a round is played
+const rangeRoot = new THREE.Group(); scene.add(rangeRoot);
+buildHorizon(rangeRoot, { x: 0, z: -150 });
+rangeRoot.add(buildTerrain(rangeWorld, { step: settings.quality === 'low' ? 1.5 : 1.0 }));
+buildVegetation(rangeRoot, rangeWorld.scenery, rangeWorld);
+const props = buildRangeProps(rangeRoot, rangeWorld, settings.units);
+const grass = new GrassField(rangeRoot, rangeWorld, W.quality);
+const rangeGolfer = new Golfer({ shirt: settings.color });
+rangeGolfer.setHanded(settings.handed);
+scene.add(rangeGolfer.root);
+const rangeBall = new Ball(scene);
+// the golfer and ball being played: on the course these switch with each player's turn
+let golfer = rangeGolfer, ball = rangeBall;
 const effects = new Effects(scene);
 const aim = new AimOverlay(scene);
 const rig = new CameraRig(camera);
@@ -60,7 +67,7 @@ const tracers = [];
 
 // balls from earlier shots stay where they stopped
 const oldBalls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }), 40);
-oldBalls.count = 0; oldBalls.frustumCulled = false; scene.add(oldBalls);
+oldBalls.count = 0; oldBalls.frustumCulled = false; rangeRoot.add(oldBalls);
 let oldBallIdx = 0;
 function addOldBall(p) {
   const m = new THREE.Matrix4().makeTranslation(p.x, p.y + 0.03, p.z);
@@ -76,6 +83,7 @@ const game = {
   wind: { x: 0, z: 0 },
   res: null, t: 0, fast: false, evIdx: 0, landed: false, restT: 0, followT: 0, followA: 0, topA: 0,
   shots: [], last: null, overview: false,
+  mode: 'range', handed: settings.handed, color: settings.color,
 };
 window.__game = game; // handy for debugging in the browser console
 window.__dbg = { golfer: null, rig: null };
@@ -88,6 +96,12 @@ function newWind() {
   else { const s = Math.random() * 4.5, a = Math.random() * Math.PI * 2; game.wind = { x: Math.sin(a) * s, z: -Math.cos(a) * s }; }
   grass.setWind(game.wind.x, game.wind.z);
   SFX.setWindLevel(Math.hypot(game.wind.x, game.wind.z));
+}
+
+// The point being played to: the cup on the course, the nearest target flag on the range
+function targetPoint() {
+  if (game.mode === 'course') return { x: world.cupX, z: world.cupZ, dist: Math.hypot(world.cupX - game.pos.x, world.cupZ - game.pos.z) };
+  const t = nearestTarget(); return t ? { x: t.t.flagX, z: t.t.flagZ, dist: t.dist } : { x: game.pos.x, z: game.pos.z - 100, dist: 100 };
 }
 
 function pickClub(dist, lie) {
@@ -117,7 +131,7 @@ function placeBall(x, z, lie, opts = {}) {
   game.lie = lie;
   const gy = lie === 'mat' ? MAT_TOP : world.height(x, z);
   game.pos.set(x, gy, z);
-  game.teed = lie === 'mat' && club().kind === 'wood';
+  game.teed = isTeed();
   ball.set(x, gy, z, gy); ball.teed = game.teed; ball.setVisible(true);
   golfer.root.visible = true;
   game.state = 'aim'; game.overview = false;
@@ -135,6 +149,8 @@ function nextBall(gesture) {
   UI.hideCarryCard();
   enterAddress(gesture);
 }
+// woods are teed up on the mat; on a tee box every club but the putter is
+function isTeed() { return (game.lie === 'mat' && club().kind === 'wood') || (game.lie === 'tee' && !club().putter); }
 function nearestTarget() {
   let best = null;
   for (const t of TARGETS) { const d = Math.hypot(t.flagX - game.pos.x, t.flagZ - game.pos.z); if (!best || d < best.dist) best = { t, dist: d }; }
@@ -142,7 +158,7 @@ function nearestTarget() {
 }
 function placeGolfer() {
   golfer.setClub(club());
-  golfer.setHanded(settings.handed);
+  golfer.setHanded(game.handed);
   golfer.place(game.pos, game.yaw, game.lie === 'mat' ? MAT_TOP : world.height(game.pos.x, game.pos.z));
   golfer.pose(0);
 }
@@ -151,7 +167,7 @@ function placeGolfer() {
 function setClub(i) {
   if (!(game.state === 'aim' || game.state === 'address') || swing.swinging) return;
   game.clubIdx = Math.max(0, Math.min(game.bag.length - 1, i));
-  game.teed = game.lie === 'mat' && club().kind === 'wood'; ball.teed = game.teed;
+  game.teed = isTeed(); ball.teed = game.teed;
   placeGolfer(); pathKey = '';
   refreshHUD(); SFX.playClick();
 }
@@ -161,7 +177,7 @@ const swing = new SwingInput(renderer.domElement, {
   mode: () => settings.swingInput,
   sens: () => settings.swingSens,
   style: () => settings.swingStyle,
-  handed: () => settings.handed,
+  handed: () => game.handed,
   onUpdate: s => swingUpdate(s),
   onStrike: r => strike(r),
   onPractice: r => practice(r),
@@ -235,13 +251,14 @@ function strike(r) {
   const seed = (Math.random() * 2 ** 31) | 0;
   game.res = simulateShot(world, start, c, r, game.yaw, game.lie, game.wind, mulberry32(seed));
   game.res.seed = seed; game.res.swing = r;
+  if (game.mode === 'course') course.onStrike(game.res);
   game.t = 0; game.fast = false; game.evIdx = 0; game.landed = false; game.restT = 0;
   game.followT = 0; game.followA = c.putter ? -Math.max(0.2, smoothAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
   game.state = 'flight';
   if (!c.putter) game.lastFull = c.id;
   SFX.playStrike(c.kind, r.power);
   // tracer for this shot, in the player's colour
-  const tr = new Tracer(scene, settings.color === '#ffffff' ? '#ffe066' : settings.color);
+  const tr = new Tracer(scene, game.color === '#ffffff' ? '#ffe066' : game.color);
   tracers.push(tr); while (tracers.length > 3) tracers.shift().dispose();
   game.tracer = tr;
   aim.hide();
@@ -300,6 +317,7 @@ function endShot() {
     carry: c.putter ? r.total : r.carry, apex: c.putter ? null : r.apex, total: r.total, side: c.putter ? fin.side : land.side,
     sub: `${c.name} · finished on ${surfName}${tree}${r.holed ? ' · IN THE HOLE!' : ''}`, putt: !!c.putter,
   });
+  if (game.mode === 'course') { course.onShotEnd(r); refreshHints(); return; }
   if (!c.putter) {
     game.shots.push({ carry: Math.max(0, land.along), side: land.side, total: Math.max(0, fin.along), tside: fin.side, color: settings.color, club: c.id });
     if (game.shots.length > 10) game.shots.shift();
@@ -319,18 +337,21 @@ function refreshHUD() {
   const c = club();
   UI.renderClub(c, game.lie, lieMul(c));
   UI.renderBag(game.bag, c.id, lieMul, id => { const i = game.bag.findIndex(x => x.id === id); if (i >= 0) setClub(i); });
+  if (game.mode === 'course') { course.refreshInfo(); }
+  else {
   const t = aimTarget();
   $('info').innerHTML = `<div class="t">Driving range &middot; Bay ${MY_BAY + 1}</div>
     <span class="dot" style="background:${settings.color}"></span> <b>${UI.esc(settings.name)}</b> &middot; ${game.shots.length ? game.shots.length + ' shot' + (game.shots.length > 1 ? 's' : '') + ' on the map' : 'unlimited balls'}<br>
     ${t ? `Aiming at the <b>${t.t.name.toLowerCase()} flag</b>: <b>${fmtDist(t.dist, { round: true })}</b>` : 'Aim with <b>&larr;</b> <b>&rarr;</b>'}`;
+  }
   $('lieInfo').innerHTML = `Lie: <b>${SURF[game.lie] ? SURF[game.lie].name : game.lie}</b>${lieMul(c) < 1 && !c.putter ? ` (&minus;${Math.round((1 - lieMul(c)) * 100)}% distance)` : ''}${game.teed ? ' &middot; teed up' : ''}`;
-  UI.setupSwingPanel(settings.handed, settings.swingStyle === 'vertical');
+  UI.setupSwingPanel(game.handed, settings.swingStyle === 'vertical');
   if (game.state === 'aim' || (game.state === 'address' && !swing.swinging)) UI.updateSwingPanel(null, swingIdleText(), { live: false, mode: game.state === 'aim' ? 'behind' : inputMode() });
   $('btnUnits').textContent = settings.units === 'metres' ? 'm' : 'yd';
   refreshHints();
 }
 function swingIdleText() {
-  const L = settings.handed === 'left', V = settings.swingStyle === 'vertical';
+  const L = game.handed === 'left', V = settings.swingStyle === 'vertical';
   const back = V ? 'DOWN' : L ? 'LEFT' : 'RIGHT', thru = V ? 'UP' : L ? 'RIGHT' : 'LEFT';
   if (game.state === 'aim') return 'Press F or click the ball to step up to it';
   const m = inputMode();
@@ -339,6 +360,7 @@ function swingIdleText() {
   return `Mouse ${back} then ${thru}: practice swing &middot; hold the button to hit`;
 }
 function refreshHints() {
+  if (game.mode === 'course' && course.hints()) return;
   const st = game.state, follow = ['T', settings.followBall ? 'Stop following' : 'Follow the ball'];
   if (st === 'aim') UI.setHints([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', game.overview ? 'Back' : 'Overview'], ['O', 'Options']]);
   else if (st === 'address') {
@@ -357,7 +379,7 @@ function drawDispersion() { UI.drawDispersion(game.shots, settings.units === 'me
 // ---------- planned club path (address view) ----------
 let pathKey = '', pathPts = [];
 function updatePlannedPath() {
-  const key = `${club().id}|${game.yaw.toFixed(3)}|${game.pos.x.toFixed(2)}|${game.pos.z.toFixed(2)}|${settings.handed}`;
+  const key = `${club().id}|${game.yaw.toFixed(3)}|${game.pos.x.toFixed(2)}|${game.pos.z.toFixed(2)}|${game.handed}`;
   if (key !== pathKey) {
     pathKey = key; pathPts = [];
     const v = new THREE.Vector3();
@@ -382,6 +404,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     // the browser uses Esc to give the mouse back: that press only steps back, it doesn't open the menu
     if ((swing.locked && game.state !== 'address') || performance.now() - swing.lostAt < 400) return;
+    if (game.mode === 'course' && course.escape()) return;
     if (UI.ovOpen() && game.state !== 'menu') UI.closeOv();
     else if (game.state === 'address') exitAddress();
     else if (game.state !== 'menu') showMenu();
@@ -389,6 +412,7 @@ window.addEventListener('keydown', e => {
   }
   if (UI.ovOpen()) return;
   if (game.state === 'menu') return;
+  if (game.mode === 'course' && course.keydown(e, k)) return;
   if (k === 'm') toggleMute();
   if (k === 'u') toggleUnits();
   if (k === 'o') { openOptions(); return; }
@@ -396,7 +420,7 @@ window.addEventListener('keydown', e => {
   if (k === 'f') {
     if (game.state === 'aim') enterAddress(true);
     else if (game.state === 'address') { if (!swing.swinging) exitAddress(); }
-    else nextBall(true);
+    else if (game.mode === 'range') nextBall(true);
     return;
   }
   if (k === 't') { setSetting('followBall', !settings.followBall); if (game.state === 'flight') rig.setMode(settings.followBall ? 'flight' : 'address'); refreshHints(); UI.toast(settings.followBall ? 'Camera follows the ball' : 'Camera stays with the golfer', 1200); }
@@ -407,10 +431,11 @@ window.addEventListener('keydown', e => {
   }
   if (game.state === 'aim' && k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
 });
-window.addEventListener('keyup', e => { keys[e.key] = false; keys.shift = e.shiftKey; });
+window.addEventListener('keyup', e => { keys[e.key] = false; keys.shift = e.shiftKey; if (game.mode === 'course') course.keyup(e, e.key.toLowerCase()); });
 window.addEventListener('mousedown', () => SFX.unlockAudio());
 // In the behind view, clicking on (or near) the ball steps up to it. Clicking anywhere else does nothing.
 renderer.domElement.addEventListener('mousedown', e => {
+  if (game.mode === 'course' && course.mousedown(e)) return;
   if (e.button !== 0 || game.state !== 'aim' || UI.ovOpen()) return;
   const p = game.pos.clone(); p.y += 0.03; p.project(camera);
   const r = renderer.domElement.getBoundingClientRect();
@@ -441,9 +466,9 @@ function applySoundSetting() { SFX.setMuted(!settings.sound); $('btnMute').inner
 onSettingsChange((k) => {
   if (k === 'units') { props.setUnits(settings.units); drawDispersion(); UI.refreshCarryCard(); }
   if (k === 'swingInput' && game.state === 'address') { exitAddress(); }
-  if (k === 'quality') { applyQuality(W, settings.quality); grass.setQuality(W.quality); }
-  if (k === 'handed') { golfer.setHanded(settings.handed); placeGolfer(); pathKey = ''; }
-  if (k === 'color') golfer.setColors(settings.color);
+  if (k === 'quality') { applyQuality(W, settings.quality); grass.setQuality(W.quality); if (course.active) course.setQuality(W.quality); }
+  if (k === 'handed') { rangeGolfer.setHanded(settings.handed); if (game.mode === 'range') { game.handed = settings.handed; placeGolfer(); pathKey = ''; } }
+  if (k === 'color') { rangeGolfer.setColors(settings.color); if (game.mode === 'range') game.color = settings.color; }
   if (k === 'bag') { const cur = club().id; game.bag = getBag(); const i = game.bag.findIndex(c => c.id === cur); game.clubIdx = i >= 0 ? i : 0; placeGolfer(); }
   if (k === 'sound') applySoundSetting();
   if (k === 'wind') newWind();
@@ -454,16 +479,29 @@ onSettingsChange((k) => {
 // ---------- menus ----------
 function showMenu() {
   exitAddress();
-  UI.showTitle({ range: startRange });
-  if (game.started) {
+  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound() });
+  if (game.mode === 'course' && course.active) {
+    const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the round <span>&#x25B6;</span>';
+    b.onclick = () => UI.closeOv();
+    const m = document.querySelector('#ovBox .menu'); m.insertBefore(b, m.firstChild);
+    $('mRange').classList.replace('primary', 'secondary');
+  } else if (game.started) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the range <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();
     const m = document.querySelector('#ovBox .menu'); m.insertBefore(b, m.firstChild);
     $('mRange').classList.replace('primary', 'secondary'); $('mRange').innerHTML = 'Restart the range <span>&#x21BB;</span>';
   }
 }
+// Switch the engine to another world (the range, or a hole), and to the golfer and ball being played
+function setWorld(w) { world = w; }
+function setActor(g, b, handed, color) { golfer = g; ball = b; game.handed = handed; game.color = color; pathKey = ''; }
+function showRange(on) { rangeRoot.visible = on; grass.setEnabled(on); rangeGolfer.root.visible = on; rangeBall.setVisible(on); $('dispersion').classList.toggle('hidden', !on); }
+
 function startRange() {
   UI.closeOv(); SFX.unlockAudio();
+  if (course.active) course.quit();
+  game.mode = 'range'; setWorld(rangeWorld); showRange(true);
+  setActor(rangeGolfer, rangeBall, settings.handed, settings.color);
   game.started = true;
   game.bag = getBag();
   game.clubIdx = game.bag.findIndex(c => c.id === '7i'); if (game.clubIdx < 0) game.clubIdx = 0;
@@ -489,8 +527,9 @@ function frame() {
   if ((game.state === 'aim' || (game.state === 'address' && !swing.swinging)) && !UI.ovOpen()) {
     const sp = (keys.Shift || keys.shift ? 0.08 : 0.5) * dt;
     let ch = 0;
-    if (keys.ArrowLeft || keys.a) ch -= sp;
-    if (keys.ArrowRight || keys.d) ch += sp;
+    const ad = game.mode === 'range'; // on the course A and D walk away from the ball instead
+    if (keys.ArrowLeft || (ad && keys.a)) ch -= sp;
+    if (keys.ArrowRight || (ad && keys.d)) ch += sp;
     if (ch) { game.yaw += ch; placeGolfer(); refreshHUD(); }
   }
   if (game.state === 'address') {
@@ -521,7 +560,7 @@ function frame() {
   // overlays on the ground while aiming
   if (game.state === 'aim' || game.state === 'address') {
     const c = club();
-    const len = c.putter ? Math.max(1, Math.min(PUTT_MAX, (nearestTarget() || { dist: 6 }).dist)) : carryAt(c, 1) * lieFactor(game.lie, c);
+    const len = c.putter ? Math.max(1, Math.min(PUTT_MAX, targetPoint().dist)) : carryAt(c, 1) * lieFactor(game.lie, c);
     if (rig.zoom > 0.5) aim.drawAim(groundWorld, game.pos, game.yaw, Math.min(len, 12), camera, { ring: false });
     else aim.drawAim(groundWorld, game.pos, game.yaw, len, camera, { ring: !c.putter });
     if (rig.zoom > 0.15) updatePlannedPath(); else aim.hide(['path']);
@@ -534,11 +573,14 @@ function frame() {
   const putt = isPutt();
   const vel = game.res && game.state === 'flight' ? (() => { const a = samplePath(game.res, game.t), b = samplePath(game.res, game.t + 0.05); return new THREE.Vector3(b[0] - a[0], 0, b[2] - a[2]); })() : null;
   const camBall = (game.state === 'flight' || game.state === 'rest') && rig.mode === 'flight' ? ball.pos : game.pos;
-  window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer; window.__dbg.cart = props.cart;
-  if (window.__camOverride) { const o = window.__camOverride; camera.position.set(...o.pos); camera.up.set(0, 1, 0); camera.lookAt(...o.look); } else rig.update(dt, {
-    world: { height: groundAt }, ball: camBall, yaw: game.yaw, handed: settings.handed, putt,
-    targetDist: (nearestTarget() || { dist: 6 }).dist, shot: game.res, flightT: game.t, ballVel: vel, landCamOn: true,
-    overviewDist: putt ? Math.min(40, (nearestTarget() || { dist: 20 }).dist * 1.6) : Math.max(120, carryAt(club(), 1)), time,
+  window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer; window.__dbg.cart = props.cart; window.__dbg.swingFull = swing.fullPx;
+  if (game.mode === 'course') course.frame(dt, time);
+  const tdist = targetPoint().dist;
+  if (window.__camOverride) { const o = window.__camOverride; camera.position.set(...o.pos); camera.up.set(0, 1, 0); camera.lookAt(...o.look); }
+  else if (!(game.mode === 'course' && course.camera(dt, time))) rig.update(dt, {
+    world: { height: groundAt }, ball: camBall, yaw: game.yaw, handed: game.handed, putt,
+    targetDist: tdist, shot: game.res, flightT: game.t, ballVel: vel, landCamOn: true,
+    overviewDist: putt ? Math.min(40, tdist * 1.6) : Math.max(120, Math.min(carryAt(club(), 1), tdist * 1.1)), time,
   });
   camera.getWorldDirection(camFwd);
   UI.updateWind(game.wind, Math.atan2(camFwd.x, -camFwd.z));
@@ -547,13 +589,22 @@ function frame() {
   for (let i = tracers.length - 1; i >= 0; i--) tracers[i].update(dt, camera);
   effects.update(dt, camera);
   ball.update(camera);
-  props.update(dt, time, game.wind);
-  grass.update(camera, time);
+  if (game.mode === 'range') { props.update(dt, time, game.wind); grass.update(camera, time); }
   SFX.tickAmbience(dt);
-  const focus = game.state === 'flight' || game.state === 'rest' ? ball.pos : game.pos;
+  const focus = (game.mode === 'course' && course.focus()) || (game.state === 'flight' || game.state === 'rest' ? ball.pos : game.pos);
   updateWorld(W, game.state === 'menu' ? new THREE.Vector3(0, 0, -30) : focus, time);
   renderer.render(scene, camera);
 }
+
+// ---------- the course ----------
+// What the course round (course/play.js) can use from the engine
+const course = createCourse({
+  scene, camera, renderer, W, rig, swing, aim, effects, tracers, game, keys, ballRing,
+  get world() { return world; }, setWorld, setActor, showRange, groundAt,
+  placeBall, placeGolfer, enterAddress, exitAddress, refreshHUD, refreshHints, pickClub, club, setClub, isPutt,
+  finishShotIfNeeded, showMenu, clearTracers() { while (tracers.length) tracers.shift().dispose(); },
+});
+window.__course = course;
 
 // ---------- start ----------
 applySoundSetting();

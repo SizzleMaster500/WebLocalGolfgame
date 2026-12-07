@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import { getNoiseTexture } from './textures.js';
 
-const SPLAT_RES = 0.5; // metres per surface-map texel
+const DEFAULT_SPLAT_RES = 0.5; // metres per surface-map texel
 
 // Packs surface weights: A = fairway/tee, green, sand, fringe; B = mat, dirt/water bed, stripe angle, out of bounds
-function buildSplat(world, b) {
+function buildSplat(world, b, SPLAT_RES = DEFAULT_SPLAT_RES) {
   const w = Math.ceil((b.maxX - b.minX) / SPLAT_RES), h = Math.ceil((b.maxZ - b.minZ) / SPLAT_RES);
   const A = new Uint8Array(w * h * 4), B = new Uint8Array(w * h * 4);
   for (let j = 0; j < h; j++) {
@@ -132,7 +132,7 @@ function gridGeometry(world, minX, maxX, minZ, maxZ, step, skip, sink) {
 // Builds the fine inner terrain (the play area) and a coarse outer skirt out to the hills.
 export function buildTerrain(world, opts = {}) {
   const b = world.bounds, step = opts.step || 1.0;
-  const splat = buildSplat(world, b);
+  const splat = buildSplat(world, b, opts.splatRes);
   const mat = createTerrainMaterial(splat, opts);
   const group = new THREE.Group();
   const inner = new THREE.Mesh(gridGeometry(world, b.minX, b.maxX, b.minZ, b.maxZ, step), mat);
@@ -148,5 +148,6 @@ export function buildTerrain(world, opts = {}) {
   outer.receiveShadow = true;
   group.add(outer);
   group.userData.splat = splat;
+  group.userData.dispose = () => { splat.A.dispose(); splat.B.dispose(); };
   return group;
 }

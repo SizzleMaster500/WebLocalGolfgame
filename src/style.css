@@ -120,3 +120,69 @@ button.secondary{background:#e3ebe5;color:var(--ink)}
 #practice.show{opacity:1}
 button.icon.units{font-size:14px;font-weight:900;letter-spacing:.02em}
 #swingPanel.mode-behind,#swingPanel.mode-flight{display:none}
+
+/* ---------- the course ---------- */
+#coursePanels{position:absolute;right:14px;bottom:64px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#playersPanel{padding:8px 12px;min-width:200px;font-size:13px}
+#playersPanel .pl{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:6px}
+#playersPanel .pl.turn{background:rgba(255,210,63,.22)}
+#playersPanel .pl .dot,.card .dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid rgba(255,255,255,.8);margin-right:2px}
+#playersPanel .pls{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
+#playersPanel .pln{color:var(--muted);font-size:12px;min-width:62px;text-align:right}
+#playersPanel .pl.match{justify-content:center;font-weight:800;color:var(--accent)}
+#holeMapPanel{padding:8px}
+#mapCanvas{display:block;border-radius:8px;width:200px;height:300px}
+#mapRead{font-size:12.5px;margin-top:6px;font-variant-numeric:tabular-nums}
+#mapRead .mr span{display:inline-block;min-width:70px;color:var(--muted)}
+#mapRead .small{color:var(--muted);font-size:11px}
+#holeBanner{position:absolute;top:90px;left:50%;transform:translate(-50%,-10px);text-align:center;background:var(--panel2);border-radius:16px;padding:14px 30px;opacity:0;transition:opacity .4s,transform .4s;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+#holeBanner.show{opacity:1;transform:translate(-50%,0)}
+#holeBanner .bn{font-size:15px;letter-spacing:.14em;font-weight:800;color:var(--accent);text-transform:uppercase}
+#holeBanner .bn small{margin-left:10px;color:var(--muted);font-size:12px;letter-spacing:.06em}
+#holeBanner .bt{font-size:30px;font-weight:900;line-height:1.15}
+#holeBanner .bs{font-size:15px;color:var(--muted)}
+#holeBanner .bk{margin-top:6px;font-size:12px;color:var(--muted)}
+#fade{position:fixed;inset:0;background:#0b1a12;opacity:0;pointer-events:none;transition:opacity .3s;z-index:5}
+#fade.on{opacity:1}
+#rangefinder{position:absolute;inset:0;pointer-events:none}
+#rfVignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 38%,rgba(0,0,0,.85) 70%)}
+#rfReticle{position:absolute;left:50%;top:50%;width:0;height:0}
+#rfReticle .ring{position:absolute;left:-36px;top:-36px;width:72px;height:72px;border:2px solid rgba(255,255,255,.9);border-radius:50%}
+#rfReticle .cross{position:absolute;left:-14px;top:-1px;width:28px;height:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
+#rfReticle .cross::after{content:"";position:absolute;left:13px;top:-13px;width:2px;height:28px;background:#fff}
+#rfReticle.lock .ring{border-color:#ffd23f;box-shadow:0 0 12px #ffd23f}
+#rfPanel{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);text-align:center;background:var(--panel2);border-radius:14px;padding:8px 22px}
+#rfRead{font-size:34px;font-weight:900;font-variant-numeric:tabular-nums}
+#rfRead span{font-size:14px;color:var(--accent);letter-spacing:.12em}
+#rfRead small{font-size:16px;color:var(--muted)}
+#rfSurf{font-size:12px;color:var(--muted)}
+/* setup screen */
+.pRows{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.pRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pRow .pNum{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:#11261b;border:2px solid #fff}
+.pRow input{width:140px}
+.swatches.small .swatch{width:20px;height:20px}
+/* scorecard */
+#ovBox.wide{max-width:min(1100px,96vw)}
+.cardWrap{display:flex;flex-direction:column;gap:10px;overflow-x:auto}
+table.card{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;background:#fff;border-radius:8px;overflow:hidden}
+table.card th,table.card td{border:1px solid #d9e2da;padding:3px 6px;text-align:center;min-width:28px}
+table.card th:first-child{text-align:left;min-width:110px;white-space:nowrap}
+table.card tr.hd th{background:#1d5a35;color:#fff}
+table.card tr.hd th.cur{background:#ffd23f;color:#11261b}
+table.card tr.par td,table.card tr.si td,table.card tr.len td{color:#4b6355}
+table.card tr.pts td{color:#4b6355;font-size:11px}
+table.card td.live{color:#b3261e;font-style:italic}
+table.card.tot{margin-top:10px}
+.sc{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px}
+.sc.birdie{border:2px solid #1f7a3a;border-radius:50%}
+.sc.eagle{border:4px double #1f7a3a;border-radius:50%}
+.sc.bogey{border:2px solid #b3261e}
+.sc.dbl{border:4px double #b3261e}
+.sc.pu{color:#888;text-decoration:line-through}
+.legend .sc{width:20px;height:20px;font-size:11px}
+.matchLine,.winner{font-size:17px;margin:10px 0}
+.winner{font-size:22px;background:#fff3cd;border-radius:10px;padding:10px 14px}
+.setupOpts{display:grid;grid-template-columns:1fr;gap:8px}
+.setupOpts label{display:flex;align-items:center;gap:12px}
+.setupOpts label>span:first-child{width:190px}

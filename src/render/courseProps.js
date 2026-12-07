@@ -1,0 +1,208 @@
+// courseProps.js: everything on a hole that isn't ground or trees: water, the flag and cup, tee
+// markers and the hole sign, the cart path (with bridges), white out-of-bounds stakes, the
+// clubhouse with its putting green, and a bench by the tee.
+import * as THREE from 'three';
+import { mulberry32 } from '../physics.js';
+import { Flag } from './rangeProps.js';
+import { signTexture } from './textures.js';
+import { TEE_COLORS } from '../course/holes.js';
+import { CUP_R } from '../physics.js';
+
+const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
+function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
+
+// ---------- water ----------
+let waterNormal = null;
+function waterNormalMap() { // a tileable ripple normal map made in code
+  if (waterNormal) return waterNormal;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S), rnd = mulberry32(31);
+  const waves = Array.from({ length: 7 }, () => ({ kx: Math.round((rnd() - 0.5) * 8), ky: Math.round((rnd() - 0.5) * 8) || 1, ph: rnd() * 6.28, a: 0.4 + rnd() * 0.6 }));
+  const hgt = (x, y) => waves.reduce((s, w) => s + w.a * Math.sin((w.kx * x + w.ky * y) / S * Math.PI * 2 + w.ph), 0);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = hgt(x + 1, y) - hgt(x - 1, y), dy = hgt(x, y + 1) - hgt(x, y - 1), l = Math.hypot(dx * 0.35, dy * 0.35, 1), i = (y * S + x) * 4;
+    img.data[i] = (-dx * 0.35 / l * 0.5 + 0.5) * 255; img.data[i + 1] = (-dy * 0.35 / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  waterNormal = new THREE.CanvasTexture(c); waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping; waterNormal.repeat.set(1 / 9, 1 / 9);
+  waterNormal.userData.keep = true;
+  return waterNormal;
+}
+function waterMaterial() {
+  return new THREE.MeshPhongMaterial({ color: 0x2f86a8, specular: 0xbfe6ff, shininess: 70, transparent: true, opacity: 0.88, normalMap: waterNormalMap(), normalScale: new THREE.Vector2(0.5, 0.5), depthWrite: false });
+}
+// water planes use world x/z as texture coordinates, so the ripples line up and tile
+function worldUV(geo) {
+  const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i); uv[i * 2 + 1] = p.getZ(i); }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+function buildWater(group, world) {
+  const mat = waterMaterial();
+  for (const w of world.ponds) {
+    const rx = (w.rx ?? w.r) + 2, rz = (w.rz ?? w.r) + 2, shape = new THREE.Shape();
+    shape.absellipse(0, 0, rx, rz, 0, Math.PI * 2, false, 0);
+    const geo = new THREE.ShapeGeometry(shape, 48).rotateX(-Math.PI / 2);
+    geo.rotateY(-(w.rot || 0)); geo.translate(w.x, w.level, w.z);
+    const m = new THREE.Mesh(worldUV(geo), mat); m.receiveShadow = true; m.renderOrder = 2; group.add(m);
+  }
+  for (const c of world.creeks) { // a ribbon following the creek, stepping down with it
+    const pos = [], idx = [];
+    const pts = []; for (let i = 0; i < c.pts.length - 1; i++) for (let k = 0; k < 8; k++) { const t = k / 8, a = c.pts[i], b = c.pts[i + 1]; pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, c.levels[i] + (c.levels[i + 1] - c.levels[i]) * t]); }
+    const e = c.pts[c.pts.length - 1]; pts.push([e[0], e[1], c.levels[c.levels.length - 1]]);
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, hw = c.w / 2 + 1.2;
+      pos.push(pts[i][0] + nx * hw, pts[i][2], pts[i][1] + nz * hw, pts[i][0] - nx * hw, pts[i][2], pts[i][1] - nz * hw);
+      if (i < pts.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(worldUV(geo), mat); m.renderOrder = 2; group.add(m);
+  }
+  return mat;
+}
+
+// ---------- cart path ----------
+function buildCartPath(group, world) {
+  const P = world.cartPath; if (!P || P.length < 2) return;
+  const curve = new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p.x, 0, p.z)), false, 'centripetal');
+  const pts = curve.getSpacedPoints(Math.ceil(curve.getLength() / 2));
+  const pos = [], uv = [], idx = [], hw = 1.25;
+  const bridges = [];
+  let run = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    const p = pts[i], w = world.waterAt(p.x, p.z);
+    const y = w ? w.level + 0.55 : Math.max(world.height(p.x + nx * hw, p.z + nz * hw), world.height(p.x - nx * hw, p.z - nz * hw), world.height(p.x, p.z)) + 0.05;
+    if (w) bridges.push({ x: p.x, z: p.z, y, nx, nz, dx: dx / l, dz: dz / l });
+    pos.push(p.x + nx * hw, y, p.z + nz * hw, p.x - nx * hw, y, p.z - nz * hw);
+    uv.push(0, run / 3, 1, run / 3); if (i > 0) run += pts[i].distanceTo(pts[i - 1]);
+    if (i < pts.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, lam(0xb7ad98, { polygonOffset: true, polygonOffsetFactor: -2 })); m.receiveShadow = true; group.add(m);
+  // wooden bridges where the path crosses water
+  const wood = lam(0x8a5d36);
+  for (let i = 0; i < bridges.length; i += 2) {
+    const b = bridges[i];
+    for (const s of [-1, 1]) { const r = box(0.08, 0.9, 0.08, wood, b.x + b.nx * 1.4 * s, b.y + 0.45, b.z + b.nz * 1.4 * s); group.add(r); }
+  }
+  if (bridges.length > 1) for (const s of [-1, 1]) {
+    for (let i = 0; i < bridges.length - 1; i++) {
+      const a = bridges[i], b = bridges[i + 1], A = new THREE.Vector3(a.x + a.nx * 1.4 * s, a.y + 0.85, a.z + a.nz * 1.4 * s), B = new THREE.Vector3(b.x + b.nx * 1.4 * s, b.y + 0.85, b.z + b.nz * 1.4 * s);
+      const d = B.clone().sub(A), rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, d.length()), wood);
+      rail.position.copy(A).addScaledVector(d, 0.5); rail.lookAt(B); group.add(rail);
+    }
+  }
+}
+
+// ---------- clubhouse ----------
+function buildClubhouse(group, world) {
+  const c = world.clubhouse; if (!c) return;
+  const g = new THREE.Group(); g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
+  const wall = lam(0xefe6d2), roof = lam(0x7a2e24), trim = lam(0xffffff), glass = lam(0x9ec9e0, { emissive: 0x1d3442 }), wood = lam(0x8a5d36);
+  g.add(box(22, 5, 12, wall, 0, 2.5, 0));
+  g.add(box(12, 3.8, 9, wall, 12, 1.9, 2));
+  // pitched roofs: a triangle pushed out along the length of each wing
+  const gable = (w, d, h, x, y, z) => {
+    const sh = new THREE.Shape(); sh.moveTo(-d / 2 - 0.4, 0); sh.lineTo(d / 2 + 0.4, 0); sh.lineTo(0, h); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: w + 0.8, bevelEnabled: false }).translate(0, 0, -(w + 0.8) / 2).rotateY(Math.PI / 2);
+    const r = new THREE.Mesh(geo, roof); r.position.set(x, y, z); r.castShadow = true; g.add(r);
+  };
+  gable(22, 12, 3.2, 0, 5, 0); gable(12, 9, 2.4, 12, 3.8, 2);
+  for (let i = -3; i <= 3; i++) g.add(box(1.6, 1.8, 0.12, glass, i * 3, 2.6, -6.05));
+  g.add(box(3, 3.2, 0.15, wood, 0, 1.6, -6.1));
+  g.add(box(24, 0.25, 4, trim, 0, 0.12, -8));                 // terrace
+  for (let i = -2; i <= 2; i++) { // tables and parasols
+    const x = i * 4.2;
+    g.add(box(1.2, 0.08, 1.2, trim, x, 0.95, -8.5)); g.add(box(0.1, 0.9, 0.1, trim, x, 0.5, -8.5));
+    const para = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.6, 8), lam(i % 2 ? 0x1f7a3a : 0xffffff)); para.position.set(x, 2.6, -8.5); para.castShadow = true; g.add(para);
+    g.add(box(0.05, 2.4, 0.05, trim, x, 1.4, -8.5));
+  }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.2), new THREE.MeshBasicMaterial({ map: signTexture(['FAIRWAY FRIENDS'], { w: 512, h: 96, bg: '#1d5a35', fg: '#ffffff', borderColor: '#f4f7f2' }) }));
+  sign.position.set(0, 4.2, -6.12); sign.rotation.y = Math.PI; g.add(sign);
+  const pole = box(0.12, 9, 0.12, trim, -13, 4.5, -9); g.add(pole);
+  const flag = new Flag(0x1f7a3a, 9); flag.group.position.set(-13, 0, -9); g.add(flag.group);
+  group.add(g);
+  return flag;
+}
+
+// ---------- the hole's flag, the cup and the tee area ----------
+export class HoleFlag {
+  constructor(group) {
+    this.flag = new Flag(0xffd23f, 2.3); group.add(this.flag.group);
+    this.cup = new THREE.Mesh(new THREE.CircleGeometry(CUP_R * 1.05, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x15180f }));
+    this.cup.renderOrder = 3; group.add(this.cup);
+    this.rim = new THREE.Mesh(new THREE.RingGeometry(CUP_R * 1.05, CUP_R * 1.35, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2f2ea, transparent: true, opacity: 0.6, depthWrite: false }));
+    this.rim.renderOrder = 3; group.add(this.rim);
+    this.pulled = false;
+  }
+  place(world) {
+    const x = world.cupX, z = world.cupZ, y = world.height(x, z);
+    this.flag.group.position.set(x, y, z); this.cup.position.set(x, y + 0.006, z); this.rim.position.set(x, y + 0.005, z);
+  }
+  // the flag is taken out while putting from close range
+  setPulled(on) { this.pulled = on; this.flag.group.visible = !on; }
+}
+
+function buildTees(group, world) {
+  const marker = new THREE.SphereGeometry(0.09, 10, 8);
+  for (const t of Object.values(world.tees)) {
+    const m = lam(TEE_COLORS[t.name]), c = Math.cos(t.yaw), s = Math.sin(t.yaw);
+    for (const side of [-1, 1]) {
+      const x = t.x + c * 2.8 * side + s * 1.5, z = t.z + s * 2.8 * side - c * 1.5;
+      const o = new THREE.Mesh(marker, m); o.position.set(x, world.height(x, z) + 0.12, z); o.castShadow = true; group.add(o);
+    }
+  }
+  // hole sign and a bench beside the middle tee
+  const t = world.tees.middle, c = Math.cos(t.yaw), s = Math.sin(t.yaw), side = -(world.def.cart || 1);
+  const sx = t.x + c * 7 * side, sz = t.z + s * 7 * side, sy = world.height(sx, sz);
+  const def = world.def;
+  const tex = signTexture([`HOLE ${def.n}`, `PAR ${def.par}`], { w: 256, h: 256, bg: '#1d5a35', fg: '#ffffff', borderColor: '#f4f7f2' });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ map: tex }));
+  board.position.set(sx, sy + 1.35, sz); board.rotation.y = -t.yaw + Math.PI * 0; group.add(board);
+  const back = board.clone(); back.rotation.y = -t.yaw + Math.PI; back.position.addScaledVector(new THREE.Vector3(Math.sin(t.yaw), 0, -Math.cos(t.yaw)), 0.03); group.add(back);
+  group.add(box(0.08, 1.3, 0.08, lam(0x5a3d24), sx, sy + 0.65, sz));
+  const bx = sx + Math.sin(t.yaw) * 3, bz = sz - Math.cos(t.yaw) * 3, by = world.height(bx, bz);
+  const bench = new THREE.Group(); bench.position.set(bx, by, bz); bench.rotation.y = -t.yaw + Math.PI / 2;
+  const wood = lam(0x8a5d36);
+  bench.add(box(1.6, 0.07, 0.45, wood, 0, 0.45, 0)); bench.add(box(1.6, 0.35, 0.06, wood, 0, 0.72, 0.2));
+  for (const x of [-0.7, 0.7]) bench.add(box(0.07, 0.45, 0.4, lam(0x2b2f33), x, 0.22, 0));
+  group.add(bench);
+}
+
+function buildStakes(group, world) {
+  if (!world.obStakes.length) return;
+  const geo = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), m = lam(0xffffff);
+  for (const s of world.obStakes) { const o = new THREE.Mesh(geo, m); o.position.set(s.x, s.y + 0.5, s.z); o.castShadow = true; group.add(o); }
+}
+
+function buildPuttingGreenFlags(group, world, flags) {
+  const pg = world.puttingGreen; if (!pg) return;
+  for (const [dx, dz] of pg.flags) {
+    const f = new Flag(0xe8412c, 1.0); const x = pg.x + dx, z = pg.z + dz;
+    f.group.position.set(x, world.height(x, z), z); f.group.scale.setScalar(0.8); group.add(f.group); flags.push(f);
+  }
+}
+
+export function buildCourseProps(scene, world) {
+  const group = new THREE.Group();
+  const flags = [];
+  const waterMat = buildWater(group, world);
+  buildCartPath(group, world);
+  buildTees(group, world);
+  buildStakes(group, world);
+  const clubFlag = buildClubhouse(group, world); if (clubFlag) flags.push(clubFlag);
+  buildPuttingGreenFlags(group, world, flags);
+  const hole = new HoleFlag(group); hole.place(world);
+  scene.add(group);
+  return {
+    group, hole, flags,
+    update(dt, time, wind) {
+      hole.flag.update(time, wind);
+      for (const f of flags) f.update(time, wind);
+      if (waterMat.normalMap) waterMat.normalMap.offset.set(time * 0.004, time * 0.0025);
+    },
+  };
+}
