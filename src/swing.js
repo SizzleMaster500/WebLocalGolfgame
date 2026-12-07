@@ -121,18 +121,25 @@ export class SwingInput {
 
   step(dd) {
     const s = this.s, now = performance.now();
+    s.y = (s.y || 0) + dd;
     if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
     if (s.phase === 'idle' && s.b > START_PX) {
-      Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0 });
+      Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0, y: 0, track: [[s.b, 0]] });
     }
     if (s.phase === 'back') {
       if (s.b > s.max) { s.max = s.b; s.tTop = now; }
+      // remember the path the hand took on the way back
+      if (s.b > s.track[s.track.length - 1][0] + 2) s.track.push([s.b, s.y]);
       if (s.max > MIN_SWING_PX && s.b < s.max - TURN_PX) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
       else if (s.b < START_PX * 0.5) { s.phase = 'idle'; } // a waggle, not a swing
     } else if (s.phase === 'down') {
       if (s.b > s.max) { s.phase = 'back'; s.max = s.b; s.tTop = now; }
       else {
-        s.d = Math.max(-this.accPx * 1.5, Math.min(this.accPx * 1.5, s.d + dd));
+        // The face is read from how far the hand strays from the path it took on the way back.
+        // A mouse moved sideways naturally follows a slight arc; coming back along the same arc is
+        // straight, so that natural curve doesn't turn every shot into a draw.
+        const off = s.y - this.backPathY(s.b);
+        s.d = Math.max(-this.accPx * 1.5, Math.min(this.accPx * 1.5, off));
         s.drifts.push(s.d);
         s.acc = this.accFrom(s.d, s.drifts);
         if (s.b <= 0) return this.impact(now);
@@ -140,6 +147,13 @@ export class SwingInput {
     }
     s.raw = s.max / this.fullPx;
     this.emit();
+  }
+  // height of the backswing path at backswing position b (the track is in rising b)
+  backPathY(b) {
+    const t = this.s.track; if (!t || !t.length) return 0;
+    if (b <= t[0][0]) return t[0][1];
+    for (let i = 1; i < t.length; i++) if (b <= t[i][0]) { const a = t[i - 1], c = t[i], k = (b - a[0]) / (c[0] - a[0] || 1); return a[1] + (c[1] - a[1]) * k; }
+    return t[t.length - 1][1];
   }
 
   accFrom(d, list) {

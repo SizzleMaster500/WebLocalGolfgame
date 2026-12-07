@@ -153,8 +153,14 @@ function landBall(b, H, shot) {
   if (vn >= 0) { b.y += 0.002; b.ev = null; return; }
   if (hasCup(H) && Math.hypot(b.x - H.cupX, b.z - H.cupZ) < CUP_R * 1.2 && -vn < 9) { b.holed = true; b.mode = 'rest'; b.x = H.cupX; b.z = H.cupZ; b.ev = 'holed'; return; }
   let fi = sf.fi; if (!b.bounces) fi = Math.min(0.92, fi + shot.spin * (s === 'green' ? 1.3 : 1));
-  const tx = (b.vx - vn * n[0]) * (1 - fi), ty = (b.vy - vn * n[1]) * (1 - fi), tz = (b.vz - vn * n[2]) * (1 - fi), out = -vn * sf.e;
+  const firm = s === 'green' || s === 'fairway' || s === 'fringe' || s === 'tee';
+  // backspin bites: on the first bounce on a firm surface the ball checks up, or even spins back
+  const bite = !b.bounces && firm && shot.spinCtl > 0 ? shot.spinCtl * shot.spin * 0.75 : 0;
+  const keep = Math.max(-0.1, 1 - fi - bite); // a little spin-back at most, not a boomerang
+  const tx = (b.vx - vn * n[0]) * keep, ty = (b.vy - vn * n[1]) * keep, tz = (b.vz - vn * n[2]) * keep, out = -vn * sf.e;
   b.vx = tx + out * n[0]; b.vy = ty + out * n[1]; b.vz = tz + out * n[2];
+  // topspin: the ball keeps running after it lands
+  if (!b.bounces && shot.spinCtl < 0 && firm) { const k = 1 - shot.spinCtl * 0.35; b.vx *= k; b.vz *= k; }
   b.bounces = (b.bounces || 0) + 1;
   b.y = H.height(b.x, b.z) + 0.002;
   if (out < 1.0 || b.bounces > 8) b.mode = 'roll';
@@ -197,9 +203,10 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
 
 // Sets the ball moving and returns the shot record. acc is the final accuracy error
 // (negative pulls/hooks left, positive pushes/slices right), already including any random error.
-export function launchBall(b, club, power, acc, yaw, lie) {
+// spinCtl: the player's spin choice, -1 (full topspin) .. 0 (normal) .. +1 (full backspin)
+export function launchBall(b, club, power, acc, yaw, lie, spinCtl = 0) {
   const sf = SURF[lie] || SURF.fairway;
-  const shot = { club: club.id, sx: b.x, sy: b.y, sz: b.z, carry: null, cl: club.cl || 0, curve: 0, spin: 0, power, acc, yaw, lie };
+  const shot = { club: club.id, sx: b.x, sy: b.y, sz: b.z, carry: null, cl: club.cl || 0, curve: 0, spin: 0, spinCtl: 0, power, acc, yaw, lie };
   if (club.putter) {
     const a = SURF.green.mu * G, v = Math.sqrt(2 * a * PUTT_MAX * power), y2 = yaw + acc * 0.05;
     b.vx = v * Math.sin(y2); b.vz = -v * Math.cos(y2); b.vy = 0; b.mode = 'roll';
@@ -208,6 +215,10 @@ export function launchBall(b, club, power, acc, yaw, lie) {
     const v0 = club.v0 * power * pf, y2 = yaw + acc * 0.07, la = (club.launch + (lie === 'sand' ? 3 : 0)) * Math.PI / 180;
     shot.curve = acc * club.curve; shot.spin = club.launch / 45 * 0.85 * (lie === 'rough' ? 0.4 : 1);
     if (lie === 'rough') shot.cl *= 0.75;
+    // Backspin climbs a little higher and grips on landing (and can zip back); topspin flies lower
+    // and runs out. Out of the rough or a bunker you can't put much on it.
+    const sc = Math.max(-1, Math.min(1, spinCtl)) * (lie === 'rough' || lie === 'sand' ? 0.35 : 1);
+    shot.spinCtl = sc; shot.cl *= 1 + 0.22 * sc; shot.spin *= 1 + 0.45 * sc;
     const vh = v0 * Math.cos(la); b.vx = vh * Math.sin(y2); b.vz = -vh * Math.cos(y2); b.vy = v0 * Math.sin(la); b.mode = 'air';
   }
   b.t = 0; b.bounces = 0; b.water = false; b.holed = false; b.lip = false; b.inTree = null; b.treeHits = 0;
@@ -236,7 +247,7 @@ export function finalAccuracy(swing, club, lie, rng = Math.random) {
 export function simulateShot(H, start, club, swing, yaw, lie, wind, rng = Math.random) {
   const acc = finalAccuracy(swing, club, lie, rng);
   const b = { x: start.x, y: start.y, z: start.z, mode: 'rest' };
-  const shot = launchBall(b, club, swing.power, acc, yaw, lie);
+  const shot = launchBall(b, club, swing.power, acc, yaw, lie, swing.spin || 0);
   const samples = [[0, b.x, b.y, b.z]], events = [];
   let apex = b.y, n = 0;
   while (b.mode !== 'rest' && n < 240 * 45) {

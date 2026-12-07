@@ -19,7 +19,10 @@ export function ellipseDist(e, x, z) {
 function polyInfo(pts, cum, x, z) {
   let best = 1e9, bs = 0, side = 1, seg = 0;
   for (let i = 0; i < pts.length - 1; i++) {
-    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, L2 = dx * dx + dz * dz;
+    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+    // quick reject: this segment's box is further away than the best so far
+    if ((x < Math.min(ax, bx) - best || x > Math.max(ax, bx) + best || z < Math.min(az, bz) - best || z > Math.max(az, bz) + best) && best < 1e8 && i !== 0 && i !== pts.length - 2) continue;
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
     let t = ((x - ax) * dx + (z - az) * dz) / L2;
     const tc = t < 0 ? 0 : t > 1 ? 1 : t;
     const d = Math.hypot(x - ax - tc * dx, z - az - tc * dz);
@@ -51,8 +54,25 @@ function profile(points, s) {
   return points[points.length - 1][1];
 }
 
+// Rounds off the corners of a centre line (Chaikin's method), keeping the tee and green ends,
+// so doglegs are smooth curves rather than sharp corners.
+function roundCorners(path, iterations = 2) {
+  let p = path;
+  for (let k = 0; k < iterations; k++) {
+    const out = [p[0]];
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1];
+      if (i > 0) out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      if (i < p.length - 2) out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    out.push(p[p.length - 1]);
+    p = out;
+  }
+  return p;
+}
+
 export function buildHoleWorld(def, opts = {}) {
-  const pts = def.path, cum = cumulative(pts), L = cum[cum.length - 1];
+  const pts = roundCorners(def.path), cum = cumulative(pts), L = cum[cum.length - 1];
   const rnd = mulberry32(1000 + def.n * 7919);
   const p = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
   const fw = def.fw, rough = def.rough ?? DEFAULT_ROUGH;

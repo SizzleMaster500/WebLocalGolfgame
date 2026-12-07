@@ -87,6 +87,7 @@ const game = {
   res: null, t: 0, fast: false, evIdx: 0, landed: false, restT: 0, followT: 0, followA: 0, topA: 0,
   shots: [], last: null, overview: false,
   mode: 'range', handed: settings.handed, color: settings.color,
+  spin: 0, // -1 topspin .. +1 backspin, set with Q / E at the ball (Q more backspin, E more topspin)
 };
 window.__game = game; // handy for debugging in the browser console
 window.__dbg = { golfer: null, rig: null };
@@ -229,6 +230,7 @@ function exitAddress() {
 function practice(r) {
   const c = club();
   const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
+  r.spin = c.putter ? 0 : game.spin;
   const res = simulateShot(world, start, c, r, game.yaw, game.lie, { x: 0, z: 0 }, mulberry32(7));
   const fx = Math.sin(game.yaw), fz = -Math.cos(game.yaw);
   const L = res.land || res.end, side = (L.x - start.x) * -fz + (L.z - start.z) * fx;
@@ -252,8 +254,10 @@ function strike(r) {
   const c = club();
   const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
   const seed = (Math.random() * 2 ** 31) | 0;
+  r.spin = c.putter ? 0 : game.spin;
   game.res = simulateShot(world, start, c, r, game.yaw, game.lie, game.wind, mulberry32(seed));
   game.res.seed = seed; game.res.swing = r;
+  game.res.spin = r.spin;
   if (game.mode === 'course') course.onStrike(game.res);
   game.t = 0; game.fast = false; game.evIdx = 0; game.landed = false; game.restT = 0;
   game.followT = 0; game.followA = c.putter ? -Math.max(0.2, smoothAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
@@ -270,7 +274,8 @@ function strike(r) {
   if (!game.camDelay) { rig.setMode(settings.followBall ? 'flight' : 'address'); rig.zoomTarget = 0; }
   rig.landCam = null;
   UI.updateSwingPanel(null, '', { live: false, mode: 'flight' });
-  UI.showCarryCard({ carry: null, apex: null, total: null, side: null, sub: `${c.name}${r.over ? ' · overswing' : ''}${tempoNote(r)}`, putt: c.putter });
+  UI.showCarryCard({ carry: null, apex: null, total: null, side: null, sub: `${c.name}${r.over ? ' · overswing' : ''}${tempoNote(r)}${r.spin > 0 ? ' · backspin' : r.spin < 0 ? ' · topspin' : ''}`, putt: c.putter });
+  setSpin(0);
   refreshHints();
 }
 function tempoNote(r) {
@@ -371,7 +376,7 @@ function refreshHints() {
     if (swing.swinging) UI.setHints(m === 'click' ? [['Release', ' Cancel']] : [['Hold', ' button: hit it'], ['Release', ' Cancel the shot']]);
     else if (m === 'waiting') UI.setHints([['Click', 'Take hold of the club'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
     else if (m === 'click') UI.setHints([['Drag', ' Swing'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
-    else UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F Esc', ' Step back']]);
+    else UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['Q E', ' Spin'], ['F Esc', ' Step back']]);
   }
   else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], follow, ['F', 'Next ball']]);
   else if (st === 'rest') UI.setHints([['F', 'Next ball'], follow]);
@@ -432,6 +437,7 @@ window.addEventListener('keydown', e => {
     if (e.key === 'ArrowUp' || k === 'w') { e.preventDefault(); setClub(game.clubIdx - 1); }
     if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); setClub(game.clubIdx + 1); }
   }
+  if ((game.state === 'aim' || game.state === 'address') && (k === 'q' || k === 'e') && !swing.swinging) { setSpin(game.spin + (k === 'q' ? 0.5 : -0.5)); }
   if (game.state === 'aim' && k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
 });
 // Letters are stored lower-case: with Shift held a key comes up as 'W', and it must still release 'w'
@@ -463,6 +469,13 @@ $('btnMute').onclick = toggleMute;
 $('btnOptions').onclick = openOptions;
 $('btnMenu').onclick = showMenu;
 $('btnUnits').onclick = toggleUnits;
+// Spin for the next shot: shown as a dot on a ball (up = backspin, down = topspin)
+function setSpin(v) {
+  game.spin = Math.max(-1, Math.min(1, v));
+  $('spinDot').style.transform = `translateY(${-game.spin * 11}px)`;
+  $('spinTxt').textContent = game.spin === 0 ? 'Q / E spin' : game.spin > 0 ? (game.spin > 0.5 ? 'max back' : 'backspin') : (game.spin < -0.5 ? 'max top' : 'topspin');
+  if (club().putter && game.spin) UI.toast('No spin on a putt', 900);
+}
 function toggleMute() { setSetting('sound', !settings.sound); }
 function toggleUnits() { setSetting('units', settings.units === 'metres' ? 'yards' : 'metres'); UI.toast(`Distances in <b>${settings.units}</b>`, 1100); }
 function openOptions() { exitAddress(); UI.showOptions(() => { UI.closeOv(); }); }
@@ -616,6 +629,7 @@ window.__course = course;
 
 // ---------- start ----------
 applySoundSetting();
+setSpin(0);
 $('fps').classList.toggle('hidden', !settings.showFps);
 golfer.setClub(game.bag[0]);
 placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });

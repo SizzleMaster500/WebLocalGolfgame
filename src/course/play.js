@@ -108,6 +108,7 @@ export function createCourse(E) {
     E.clearTracers();
   }
   function quit() {
+    SFX.setCartSound(0, false);
     teardownHole(); disposePlayers();
     C.active = false; C.world = null; game.mode = 'range';
     $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden');
@@ -241,6 +242,8 @@ export function createCourse(E) {
 
   function onStrike(res) {
     const p = curP();
+    // a tee shot can be taken again (a mulligan): remember how things were before it
+    C.mull = !p.hs.teedOff ? { pid: p.id, hs: Object.assign({}, p.hs), hole: C.world.n } : (C.mull && C.mull.pid === p.id ? null : C.mull);
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
     if (C.shots.length > 40) C.shots.shift();
     p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie }; // for stroke and distance
@@ -281,8 +284,9 @@ export function createCourse(E) {
     const best = C.best[p.id] || (C.best[p.id] = {});
     if (res.club === 'D' && (!best.drive || res.total > best.drive.res.total)) best.drive = { hole: W.n, res };
     if (res.holed && (!best.putt || res.total > best.putt.res.total)) best.putt = { hole: W.n, res };
+    if (C.mull && C.mull.pid === p.id && mulligansLeft(p) > 0) msg += ` <span class="small">&middot; <b>R</b> for a mulligan (${mulligansLeft(p) === Infinity ? 'unlimited' : mulligansLeft(p) + ' left'})</span>`;
     UI.toast(msg, 3200);
-    C.wait = hs.done ? 2.8 : 2.2;
+    C.wait = hs.done ? 2.8 : C.mull && C.mull.pid === p.id && mulligansLeft(p) > 0 ? 3.2 : 2.2;
     save(); renderPlayers(); E.refreshHUD();
   }
 
@@ -345,6 +349,28 @@ export function createCourse(E) {
       goToBall(p);
       f.classList.remove('on');
     }, 320);
+  }
+
+  // ---------- mulligans ----------
+  function mulligansLeft(p) {
+    const m = C.R.setup.mulligans || 'off'; if (m === 'off') return 0; if (m === 'any') return Infinity;
+    const used = C.R.players[p.id].mulligans || {}, nine = C.world.n <= 9 ? 'out' : 'in';
+    return used[nine] ? 0 : 1;
+  }
+  function mulligan() {
+    const M = C.mull; if (!M || M.hole !== C.world.n) return false;
+    const p = C.P[M.pid];
+    if (mulligansLeft(p) <= 0) { UI.toast('No mulligans left on this nine', 1500); return true; }
+    if (game.state === 'flight' || game.state === 'address') return true;
+    const rp = C.R.players[p.id], nine = C.world.n <= 9 ? 'out' : 'in';
+    rp.mulligans = rp.mulligans || {}; rp.mulligans[nine] = (rp.mulligans[nine] || 0) + 1;
+    p.hs = Object.assign({}, M.hs); C.mull = null; C.wait = 0;
+    if (p.inCart) leaveCart(p);
+    E.finishShotIfNeeded(); p.ball.setVisible(false); UI.hideCarryCard();
+    C.cur = -1; beginTurn(p.id);
+    UI.toast(`<b>Mulligan!</b> ${UI.esc(p.name)} hits again from the tee, no penalty.`, 2400);
+    save(); renderPlayers();
+    return true;
   }
 
   // ---------- unplayable ----------
@@ -464,7 +490,9 @@ export function createCourse(E) {
       if (W.surf(nx, nz) !== 'water' && nx > b.minX + 3 && nx < b.maxX - 3 && nz > b.minZ + 3 && nz < b.maxZ - 3) { p.x = nx; p.z = nz; }
       else if (!C.waterToast || performance.now() - C.waterToast > 2500) { C.waterToast = performance.now(); UI.toast(W.surf(nx, nz) === 'water' ? "You can't walk on water" : 'That is the edge of the course', 1200); }
       const want = Math.atan2(fx, -fz); let dh = want - p.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.heading += dh * Math.min(1, dt * 10);
+      const before = Math.floor(p.walkPhase / Math.PI);
       p.walkPhase += sp * (run ? 2.0 : 3.4);
+      if (Math.floor(p.walkPhase / Math.PI) !== before) SFX.playStep(W.surf(p.x, p.z), run); // a footstep each stride
     }
     const g = p.golfer;
     g.root.position.set(p.x, E.visualGround(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
@@ -490,9 +518,11 @@ export function createCourse(E) {
         { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4) });
       if (msg && (!C.cartToast || performance.now() - C.cartToast > 2000)) { C.cartToast = performance.now(); UI.toast(msg, 1400); }
       p.x = p.cart.x; p.z = p.cart.z;
+      SFX.setCartSound(p.cart.speed, true);
       if (performance.now() - C.lastLook > 1500) { let d = p.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
     for (const q of C.P) if (q.cart.auto) { q.cart.update(dt, {}); }
+    if (game.state !== 'cart') SFX.setCartSound(p && p.cart.auto ? p.cart.speed * 0.6 : 0, !!(p && p.cart.auto));
     // idle golfers sway a little; the beacon over your ball while you're away from it
     if (p) {
       const away = (game.state === 'walk' || game.state === 'cart') && !p.hs.done;
@@ -568,7 +598,7 @@ export function createCourse(E) {
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
     else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...(game.lie === 'green' ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : []), ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
-    else if (st === 'rest') H([['Space', 'Next player'], ['Tab', 'Scorecard']]);
+    else if (st === 'rest') H([['Space', 'Next player'], ...(C.mull && C.mull.pid === C.cur && mulligansLeft(curP()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
     else if (st === 'between') H([['Tab', 'Scorecard']]);
     else return false; // address and flight use the engine's hints
     void p;
@@ -580,6 +610,7 @@ export function createCourse(E) {
     if (!C.active) return false;
     const st = game.state, p = curP();
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
+    if (k === 'r' && C.mull && st !== 'address' && st !== 'flight' && st !== 'between') { if (mulligan()) return true; }
     if (st === 'flyover') { endFlyover(); return true; }
     if (st === 'rangefinder') {
       if (k === 'v') { closeRangefinder(); return true; }

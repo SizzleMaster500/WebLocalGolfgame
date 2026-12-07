@@ -132,3 +132,13 @@ test('the same random seed gives the same shot (needed for online replays)', () 
   const mid = samplePath(a, a.duration / 2);
   assert.equal(mid.length, 3);
 });
+
+test('spin: backspin stops shorter, topspin runs further, from about the same carry', () => {
+  const W = flatWorld('green');
+  const shot = spin => simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('PW'), { power: 0.9, acc: 0, tempo: 2, spin }, 0, 'fairway', { x: 0, z: 0 }, mulberry32(5));
+  const back = shot(1), none = shot(0), top = shot(-1);
+  assert.ok(back.total < none.total - 1, `backspin ${back.total.toFixed(1)} vs ${none.total.toFixed(1)}`);
+  assert.ok(top.total > none.total + 1, `topspin ${top.total.toFixed(1)} vs ${none.total.toFixed(1)}`);
+  assert.ok(Math.abs(back.carry - none.carry) < none.carry * 0.15 && Math.abs(top.carry - none.carry) < none.carry * 0.15, 'carry stays close');
+  assert.ok(back.apex > top.apex, 'backspin flies higher');
+});

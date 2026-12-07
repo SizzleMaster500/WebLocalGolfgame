@@ -87,29 +87,95 @@ export function playCup() {
 }
 export function playClick() { if (!ensure() || muted) return; tone('sine', 1500, 1500, ctx.currentTime, 0.001, 0.05, 0.03); }
 
-// Birdsong and wind that gets louder as the wind gets stronger
+// ---------- ambience: gusting wind and birdsong ----------
+let windFilter = null, windBase = 0.004, windTarget = 0.004, gustT = 0, windSpeed = 0;
 function startAmbience() {
   if (ambOn || !ctx) return; ambOn = true;
   const n = noise(); n.loop = true;
-  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
-  windGain = ctx.createGain(); windGain.gain.value = 0.02;
-  n.connect(f); f.connect(windGain); windGain.connect(master); n.start();
+  windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 380; windFilter.Q.value = 0.6;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+  windGain = ctx.createGain(); windGain.gain.value = 0;
+  n.connect(windFilter); windFilter.connect(lp); lp.connect(windGain); windGain.connect(master); n.start();
 }
-export function setWindLevel(speed) {
+// The wind is quiet most of the time and comes in gusts; stronger wind, stronger and more frequent gusts
+export function setWindLevel(speed) { windSpeed = speed; windBase = 0.002 + Math.min(1, speed / 9) * 0.012; }
+
+function tickWind(dt) {
   if (!windGain) return;
-  windGain.gain.setTargetAtTime(0.012 + Math.min(1, speed / 9) * 0.09, ctx.currentTime, 0.5);
+  gustT -= dt;
+  if (gustT <= 0) {
+    const k = Math.min(1, windSpeed / 9);
+    gustT = 2.5 + Math.random() * (7 - 4 * k);
+    windTarget = windBase * (Math.random() < 0.45 + 0.4 * k ? 2.2 + Math.random() * 2.5 * (0.4 + k) : 1);
+    windFilter.frequency.setTargetAtTime(300 + Math.random() * 300 + k * 250, ctx.currentTime, 1.2);
+  }
+  windGain.gain.setTargetAtTime(Math.min(0.09, windTarget), ctx.currentTime, 0.9);
+  if (Math.random() < dt * 0.4) windTarget = windBase; // gusts die away again
 }
+
+// One bird phrase. Three kinds: a quick descending "tsee-tsee", a fast trill, and a two-note whistle.
+// Notes glide and warble a little, and everything goes through a soft filter so they sound further off.
+function birdPhrase() {
+  const t0 = ctx.currentTime + 0.02, kind = Math.random();
+  const out = ctx.createGain(); out.gain.value = 0.018 + Math.random() * 0.022;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  out.connect(lp); if (pan) { pan.pan.value = Math.random() * 1.8 - 0.9; lp.connect(pan); pan.connect(master); } else lp.connect(master);
+  const note = (at, f0, f1, len, vib = 0) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + len);
+    if (vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 30 + Math.random() * 25; lg.gain.value = vib; l.connect(lg); lg.connect(o.frequency); l.start(at); l.stop(at + len + 0.02); }
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(1, at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + len + 0.02);
+  };
+  if (kind < 0.4) { // descending chirps
+    const f = 3800 + Math.random() * 1500, n = 2 + (Math.random() * 3 | 0);
+    for (let i = 0; i < n; i++) note(t0 + i * 0.16, f * (1 - i * 0.04), f * 0.72, 0.09, 60);
+  } else if (kind < 0.7) { // trill
+    const f = 4200 + Math.random() * 1200, n = 6 + (Math.random() * 8 | 0);
+    for (let i = 0; i < n; i++) note(t0 + i * 0.055, f, f * 0.93, 0.04);
+  } else { // "tea-cher" two-note whistle, repeated
+    const hi = 3200 + Math.random() * 800, lo = hi * 0.78, r = 2 + (Math.random() * 2 | 0);
+    for (let i = 0; i < r; i++) { note(t0 + i * 0.34, hi, hi * 1.02, 0.12, 25); note(t0 + i * 0.34 + 0.14, lo, lo * 0.97, 0.14, 25); }
+  }
+}
+
 export function tickAmbience(dt) {
   if (!ctx || muted || !ambOn) return;
+  tickWind(dt);
   birdTimer -= dt;
   if (birdTimer > 0) return;
-  birdTimer = 1.5 + Math.random() * 5;
-  const t = ctx.currentTime + 0.02, base = 2600 + Math.random() * 2200, n = 2 + Math.floor(Math.random() * 4);
-  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null, g = ctx.createGain();
-  g.gain.value = 0.05 + Math.random() * 0.05;
-  if (pan) { pan.pan.value = Math.random() * 1.6 - 0.8; g.connect(pan); pan.connect(master); } else g.connect(master);
-  for (let i = 0; i < n; i++) {
-    const s = t + i * (0.09 + Math.random() * 0.06);
-    tone('sine', base * (1 + Math.random() * 0.2), base * (0.75 + Math.random() * 0.5), s, 0.005, 0.5, 0.06 + Math.random() * 0.05, g);
+  birdTimer = 3 + Math.random() * 9;
+  birdPhrase();
+  if (Math.random() < 0.3) setTimeout(() => { if (!muted) birdPhrase(); }, 600 + Math.random() * 1500); // another bird answers
+}
+
+// ---------- golf cart: an electric hum that rises with speed, and tyre rumble ----------
+let cart = null;
+export function setCartSound(speed, on) {
+  if (!ensure() || !ambOn) return;
+  if (!cart) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 0;
+    const rn = noise(); rn.loop = true; const rf = ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 220; const rg = ctx.createGain(); rg.gain.value = 0;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(master); rn.connect(rf); rf.connect(rg); rg.connect(master);
+    o.start(); o2.start(); rn.start();
+    cart = { o, o2, f, g, rg };
   }
+  const v = Math.min(1, Math.abs(speed) / 18), t = ctx.currentTime;
+  cart.o.frequency.setTargetAtTime(70 + v * 150, t, 0.15); cart.o2.frequency.setTargetAtTime(140 + v * 300, t, 0.15);
+  cart.f.frequency.setTargetAtTime(300 + v * 900, t, 0.2);
+  cart.g.gain.setTargetAtTime(on && !muted ? 0.012 + v * 0.035 : 0, t, 0.2);
+  cart.rg.gain.setTargetAtTime(on && !muted ? v * 0.08 : 0, t, 0.2);
+}
+
+// ---------- footsteps ----------
+export function playStep(surf = 'rough', run = false) {
+  if (!ensure() || muted) return;
+  const t = ctx.currentTime + 0.003, v = run ? 0.09 : 0.06;
+  if (surf === 'path') { burst('bandpass', 1800, 1.5, t, 0.002, v * 0.9, 0.05); tone('sine', 140, 90, t, 0.002, v * 0.5, 0.04); return; }
+  if (surf === 'sand') { burst('bandpass', 1200, 0.7, t, 0.01, v * 1.2, 0.14); return; }
+  // grass: a soft brush and a dull thud
+  burst('bandpass', 2400 + Math.random() * 1200, 0.9, t, 0.004, v * (surf === 'rough' ? 1 : 0.7), 0.07 + (surf === 'rough' ? 0.04 : 0));
+  tone('sine', 90, 60, t, 0.002, v * 0.6, 0.05);
 }
