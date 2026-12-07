@@ -4,6 +4,7 @@
 // the rough, and can drive itself along the cart path when called (C).
 import * as THREE from 'three';
 import { buildBag } from '../golfer.js';
+import { cartHits, cartBox } from '../course/collide.js';
 
 const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
 function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
@@ -103,8 +104,10 @@ export class GolfCart {
     const ahead = W.surf(px, pz);
     const onPath = opts.onPath && opts.onPath(px, pz);
     const tree = W.trees && W.trees.find(t => Math.abs(t.x - px) < 0.9 && Math.abs(t.z - pz) < 0.9);
-    if ((!this.auto && !onPath && BLOCKED[ahead]) || tree) {
-      msg = tree ? 'Bump! A tree.' : BLOCKED[ahead];
+    // golfers and other carts (opts.obstacles, from course/collide.js)
+    const hit = opts.obstacles && Math.abs(this.speed) > 0.05 ? cartHits(cartBox(nx, nz, ny), opts.obstacles) : null;
+    if ((!this.auto && !onPath && BLOCKED[ahead]) || tree || hit) {
+      msg = tree ? 'Bump! A tree.' : hit ? (hit.name ? `Watch out for ${hit.name}!` : 'Bump!') : BLOCKED[ahead];
       this.speed = -this.speed * 0.25; this.blockedT = 0.3;
     } else { this.x = nx; this.z = nz; this.yaw = ny; }
     this.sync(dt);

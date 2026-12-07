@@ -219,7 +219,7 @@ export function buildHoleWorld(def, opts = {}) {
     if (gd < 0) return 'green';
     if (puttingGreen && ellipseDist(puttingGreen, x, z) < 0) return 'green';
     if (waterAt(x, z)) return 'water';
-    if (gd < 1.8) return 'fringe';
+    if (gd < 1.2) return 'fringe'; // the collar: a band about 1.2 m wide
     for (const b of bunkers) if (ellipseDist(b, x, z) < 0) return 'sand';
     for (const t of teeList) if (teeDist(t, x, z) < 0) return 'tee';
     if (pathDist && pathDist(x, z) < PATH_HW) return 'path';
@@ -227,7 +227,6 @@ export function buildHoleWorld(def, opts = {}) {
     const I = info(x, z);
     if (obSide && I.side === obSide && I.d > obOffset && I.s > 0 && I.s < L + 10) return 'ob';
     if (I.d < fwHalf(I.s) && I.s >= def.fwStart && I.s <= L - G.r * 0.4) return 'fairway';
-    if (gd < 6) return 'fringe';
     return 'rough';
   }
   // mowing stripes run along the hole

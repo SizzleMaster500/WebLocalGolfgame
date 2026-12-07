@@ -12,7 +12,7 @@ export function buildHoleView(scene, world, quality, qualityName) {
   scene.add(root);
   const b = world.bounds;
   buildHorizon(root, { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }, 7 + world.n);
-  const terrain = buildTerrain(world, { step: qualityName === 'low' ? 1.6 : 1.15, splatRes: 0.6, stripeWidth: 6, matColor: [0.42, 0.40, 0.35] });
+  const terrain = buildTerrain(world, { step: qualityName === 'low' ? 1.6 : 1.15, splatRes: 0.6, stripeWidth: 6, matColor: [0.42, 0.40, 0.35], greenStripes: !!world.def.greenStripes });
   root.add(terrain);
   world.meshHeight = terrain.userData.meshHeight;
   buildVegetation(root, world.scenery, world);

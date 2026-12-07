@@ -169,6 +169,19 @@ export function setCartSound(speed, on) {
   cart.rg.gain.setTargetAtTime(on && !muted ? v * 0.08 : 0, t, 0.2);
 }
 
+// A soft bump (the cart hitting something)
+export function playBump() {
+  if (!ensure() || muted) return;
+  const t = ctx.currentTime + 0.003;
+  tone('sine', 110, 60, t, 0.003, 0.35, 0.12); burst('lowpass', 500, 0.7, t, 0.002, 0.25, 0.08);
+}
+// "Your turn": a short, friendly two-note chime
+export function playTurn() {
+  if (!ensure() || muted) return;
+  const t = ctx.currentTime + 0.01;
+  tone('sine', 660, 660, t, 0.005, 0.18, 0.18); tone('sine', 990, 990, t + 0.14, 0.005, 0.18, 0.28);
+}
+
 // ---------- footsteps ----------
 export function playStep(surf = 'rough', run = false) {
   if (!ensure() || muted) return;

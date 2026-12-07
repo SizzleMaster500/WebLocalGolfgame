@@ -123,7 +123,7 @@ export function createLobby(course, back) {
   }
 
   return {
-    showMenu: menu,
+    showMenu: () => { leave(); menu(); }, // a fresh start every time (after leaving a game too)
     // opened from a link with #join=CODE: go straight to the join form
     openFromLink() { const c = codeFromLink(); if (c) { joinForm(c); return true; } return false; },
   };

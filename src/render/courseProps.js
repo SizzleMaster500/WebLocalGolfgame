@@ -148,18 +148,35 @@ function buildClubhouse(group, world) {
 }
 
 // ---------- the hole's flag, the cup and the tee area ----------
+// The inside of the cup, seen from above: a dark hole whose sides catch a little light near the
+// top and fall away to black, with the bottom of the liner just visible, so it reads as deep.
+let cupTex = null;
+function cupTexture() {
+  if (cupTex) return cupTex;
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(S * 0.46, S * 0.44, 0, S / 2, S / 2, S / 2);
+  grd.addColorStop(0, '#050604'); grd.addColorStop(0.55, '#0c0e0a'); grd.addColorStop(0.82, '#2b2f27'); grd.addColorStop(0.97, '#4a4f45'); grd.addColorStop(1, '#4a4f45');
+  g.fillStyle = grd; g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(220,224,214,0.35)'; g.lineWidth = 2; g.beginPath(); g.arc(S / 2 + 2, S / 2 + 3, S * 0.24, 0, 7); g.stroke(); // the liner's bottom ring, deep down
+  cupTex = new THREE.CanvasTexture(c); cupTex.colorSpace = THREE.SRGBColorSpace; cupTex.userData.keep = true;
+  return cupTex;
+}
+
 export class HoleFlag {
   constructor(group) {
     this.flag = new Flag(0xffd23f, 2.3); group.add(this.flag.group);
-    this.cup = new THREE.Mesh(new THREE.CircleGeometry(CUP_R * 1.05, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x15180f }));
+    this.flag.group.traverse(o => { if (o.isMesh) o.castShadow = true; }); // the flagstick's shadow falls on the green
+    this.cup = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cupTexture(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.cup.renderOrder = 3; group.add(this.cup);
-    this.rim = new THREE.Mesh(new THREE.RingGeometry(CUP_R * 1.05, CUP_R * 1.35, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2f2ea, transparent: true, opacity: 0.6, depthWrite: false }));
+    // the white liner showing round the rim
+    this.rim = new THREE.Mesh(new THREE.RingGeometry(CUP_R, CUP_R * 1.14, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf6f6f0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.rim.renderOrder = 3; group.add(this.rim);
     this.pulled = false;
   }
   place(world) {
-    const x = world.cupX, z = world.cupZ, y = world.height(x, z);
-    this.flag.group.position.set(x, y, z); this.cup.position.set(x, y + 0.006, z); this.rim.position.set(x, y + 0.005, z);
+    const x = world.cupX, z = world.cupZ, h = (a, b) => Math.max(world.height(a, b), world.meshHeight ? world.meshHeight(a, b) : -1e9);
+    const y = h(x, z);
+    this.flag.group.position.set(x, y, z); this.cup.position.set(x, y + 0.004, z); this.rim.position.set(x, y + 0.004, z);
   }
   // the flag is taken out while putting from close range
   setPulled(on) { this.pulled = on; this.flag.group.visible = !on; }

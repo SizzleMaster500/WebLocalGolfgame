@@ -30,8 +30,9 @@ You need Python 3, which you already have. The game must be served by a web serv
 
 You need Node.js 18 or newer (from nodejs.org). In this folder, run:
 ```
-node --test tests/physics.test.mjs tests/rules.test.mjs
+node --test
 ```
+(Node finds every `tests/*.test.mjs` file by itself.)
 The tests check every club's carry, roll on flat ground, rough and sand penalties, hooks and slices, wind, putt distance, holing a putt (plus lip-outs and misses), the break on a sloping green, water, trees, and that the same random seed always gives the same shot. The rules tests check the par and stroke indexes, stroke play, Stableford and match play scoring, the order of play and honours, gimmes and the double-par limit, the water, out-of-bounds and unplayable drops, and that every hole's tees, green and pins are in the right place.
 
 ## Put it on GitHub Pages
@@ -103,7 +104,7 @@ Each hole starts with a short flyover; click to skip it. Everyone tees off in or
 | Scorecard | `Tab` |
 | Metres / yards | the **m / yd** button, top right |
 
-Carts can't go onto greens, tees or bunkers, or into water, and they're slower in the rough. Bridges carry the cart paths over the water.
+Carts can't go onto greens, tees or bunkers, or into water, and they're slower in the rough. Golfers and carts bump into each other instead of passing through: you slide round a cart, golfers or tree trunks when walking, and a cart stops with a bump (and a "Watch out!") if it meets a golfer or another cart. Online, the other players count too. Bridges carry the cart paths over the water.
 
 **Cart paths:** a ball that stops on a cart path gets **free relief**. It's dropped at the nearest spot off the path, no nearer the hole.
 
@@ -131,7 +132,9 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 4. Press **Tee off**.
 
 During the round:
-- **Turns:** everyone plays their own golfer on their own computer. When it's someone else's turn you watch them walk, drive, swing and putt.
+- **Turns:** only the hitting is turn-based. You always control your own golfer: while someone else is hitting you can walk, run, drive your cart to your ball, use the rangefinder or check the scorecard. `F` at your ball just says who you're waiting for. When your turn comes, a **Your turn** banner and a chime tell you.
+- **Watching:** press `Y`, or click the hitter's name in the players panel, to watch them; `Y` again comes back to your golfer. With **Watch other players' shots** on (in Options; on by default), the camera follows their ball until it stops, then comes back to you by itself.
+- **Leaving:** **Leave game** is in the `Esc` menu and on the scorecard. A guest who leaves picks up on the remaining holes, and the host can end the game for everyone. Afterwards **Play online** can host or join a new game straight away, without reloading the page. At the end of a round the host can **Play again with the same players**. Online rounds aren't saved for **Resume round**, which is only for rounds on one computer.
 - **Name tags and emotes:** names float over every player. Keys `1` to `6` send an emote to everyone: 👋 Hi!, 👏 Nice shot!, 😂 Haha, 😮 Wow!, 🔥 On fire! or 😬 Unlucky.
 - **Riding along:** walk up to a friend's cart and press `E` to hop in as a passenger. You ride along when they drive, and `E` gets you out.
 - **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. If a friend leaves, they pick up on the remaining holes. If the host leaves, the round ends.
@@ -159,6 +162,7 @@ src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
 src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
 src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
+src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
 src/course/play.js      a round: turns, walking, carts, fast travel, rangefinder, saving
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/cosmetics.js        every look: clothes, club heads, shafts, grips, bags, carts
@@ -167,7 +171,7 @@ src/net/lobby.js        online screens: host a game, the link, joining, the lobb
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
-tests/                  physics and rules tests
+tests/                  physics, rules, swing and collision tests
 prototype/              the original single-file prototype
 ```
 

@@ -160,7 +160,7 @@ export function renderPlayers(R, P, cur, order, holeN) {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
     const now = p.hs.done ? (p.hs.picked ? 'picked up' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
     const score = R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
-    return `<div class="pl ${id === cur ? 'turn' : ''}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
+    return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
   }).join('') + (R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
   void holeN;
 }

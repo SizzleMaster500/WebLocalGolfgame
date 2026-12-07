@@ -14,6 +14,7 @@
 //   trees     extra clumps [x, z, radius, count]; treeDensity scales the tree lines
 //   cart      which side the cart path runs on (-1 left, 1 right)
 //   club      'tee' / 'green': where the clubhouse and putting green sit for this hole
+//   greenStripes  true for faint 1 m mowing stripes on the green (default: an even, clean cut)
 
 export const COURSE_NAME = 'Fairway Friends Golf Club';
 

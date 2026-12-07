@@ -181,6 +181,7 @@ function setClub(i) {
 const swing = new SwingInput(renderer.domElement, {
   mode: () => settings.swingInput,
   sens: () => settings.swingSens,
+  isPutt: () => isPutt(),
   style: () => settings.swingStyle,
   handed: () => game.handed,
   onUpdate: s => swingUpdate(s),
@@ -514,6 +515,11 @@ function showMenu() {
     b.onclick = () => UI.closeOv();
     const m = document.querySelector('#ovBox .menu'); m.insertBefore(b, m.firstChild);
     $('mRange').classList.replace('primary', 'secondary');
+    if (course.online) { // online: a way out, and nothing else that would silently leave the game
+      const l = document.createElement('button'); l.className = 'secondary'; l.innerHTML = 'Leave game';
+      l.onclick = () => course.leaveOnline(); m.insertBefore(l, b.nextSibling);
+      for (const id of ['mRange', 'mCourse', 'mOnline', 'mResume']) if ($(id)) $(id).style.display = 'none';
+    }
   } else if (game.started) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the range <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();

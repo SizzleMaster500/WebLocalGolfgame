@@ -38,6 +38,7 @@ export function createTerrainMaterial(splat, opts = {}) {
     uSplatOrigin: { value: splat.origin }, uSplatSize: { value: splat.size },
     uNoise: { value: getNoiseTexture() },
     uStripeW: { value: opts.stripeWidth || 5.5 },
+    uGreenStripes: { value: opts.greenStripes ? 1 : 0 },
     uMatColor: { value: new THREE.Color().setRGB(...(opts.matColor || [0.22, 0.50, 0.20])) }, // shader colour (linear)
   };
   mat.userData.uniforms = uniforms;
@@ -54,6 +55,7 @@ uniform sampler2D uSplatA, uSplatB, uNoise;
 uniform vec2 uSplatOrigin, uSplatSize;
 uniform float uStripeW;
 uniform vec3 uMatColor;
+uniform float uGreenStripes;
 float bands(float v, float w) {
   // soft-edged 0/1 bands of width w, anti-aliased with screen derivatives
   float f = v / w;
@@ -66,7 +68,9 @@ vec2 suv = (vWPos.xz - uSplatOrigin) / uSplatSize;
 float inside = step(0.0, suv.x) * step(suv.x, 1.0) * step(0.0, suv.y) * step(suv.y, 1.0);
 vec4 sa = texture2D(uSplatA, suv) * inside;
 vec4 sb = texture2D(uSplatB, suv) * inside;
-float wFair = sa.r, wGreen = sa.g, wSand = sa.b, wFringe = sa.a, wMat = sb.r, wDirt = sb.g, wOb = sb.a;
+float wFair = sa.r, wGreen = sa.g, wSand = sa.b, wMat = sb.r, wDirt = sb.g, wOb = sb.a;
+// the collar fades softly into the green; where it meets the rough (no green close by), its edge is crisp
+float wFringe = mix(smoothstep(0.08, 0.75, sa.a), sa.a, step(0.02, sa.g));
 float wRough = max(0.0, 1.0 - (wFair + wGreen + wSand + wFringe + wMat + wDirt + wOb));
 vec2 xz = vWPos.xz;
 vec4 nF = texture2D(uNoise, xz * 0.37);   // fine grain
@@ -75,18 +79,16 @@ vec4 nL = texture2D(uNoise, xz * 0.012);  // large patches
 float ang = sb.b * 3.14159265;
 vec2 sd = vec2(cos(ang), sin(ang)), sp = vec2(-sd.y, sd.x);
 float st = bands(dot(xz, sd), uStripeW);
-float gc = abs(bands(dot(xz, sd), 3.0) - bands(dot(xz, sp), 3.0));
 // fairway: mown stripes
 vec3 cFair = mix(vec3(0.30, 0.56, 0.16), vec3(0.42, 0.70, 0.22), st);
 cFair *= 0.9 + 0.2 * nF.r; cFair *= 0.92 + 0.16 * nL.g;
-// green: close-mown checkerboard with a fine velvet grain, a touch darker and richer than the fairway
-vec4 nG = texture2D(uNoise, xz * 1.6);
-float gc2 = abs(bands(dot(xz, sd), 2.4) - bands(dot(xz, sp), 2.4));
-vec3 cGreen = mix(vec3(0.27, 0.56, 0.17), vec3(0.35, 0.66, 0.21), gc2);
-cGreen *= 0.95 + 0.07 * nG.r + 0.04 * nF.g;
-cGreen = mix(cGreen, cGreen * vec3(1.06, 1.04, 0.9), smoothstep(0.55, 0.8, nL.r) * 0.5); // soft patches of sun-bleached grass
-// fringe / collar: a darker, slightly longer band around the green
-vec3 cFringe = vec3(0.22, 0.47, 0.13) * (0.88 + 0.2 * nF.r) * (0.95 + 0.05 * bands(dot(xz, sp), 0.9));
+// green: one even, rich colour with a very fine, low-contrast grain: short, dense, freshly cut
+// grass close up, a smooth flat colour from far away. Optional faint 1 m stripes in one direction.
+vec4 nG = texture2D(uNoise, xz * 2.3);
+vec3 cGreen = vec3(0.29, 0.59, 0.18) * (0.975 + 0.045 * nG.r);
+cGreen *= 1.0 + uGreenStripes * 0.035 * (bands(dot(xz, sd), 1.0) * 2.0 - 1.0);
+// fringe / collar: a band of slightly longer grass round the green, darker and a little more yellow
+vec3 cFringe = vec3(0.27, 0.47, 0.12) * (0.92 + 0.14 * nF.r);
 // rough: deep green with dry tan patches
 vec3 cRough = mix(vec3(0.17, 0.38, 0.10), vec3(0.25, 0.47, 0.12), nM.g);
 cRough = mix(cRough, vec3(0.55, 0.52, 0.27), smoothstep(0.58, 0.8, nL.b) * 0.55);
@@ -106,7 +108,7 @@ col *= 1.0 - 0.28 * smoothstep(0.0, 0.35, wSand) * smoothstep(0.95, 0.55, wSand)
 diffuseColor.rgb *= col;
 `);
   };
-  mat.customProgramCacheKey = () => 'terrain-splat-v4';
+  mat.customProgramCacheKey = () => 'terrain-splat-v5';
   return mat;
 }
 

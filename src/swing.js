@@ -18,6 +18,9 @@ const START_PX = 6;     // movement back from the ball before a swing starts
 const MIN_SWING_PX = 12; // smaller than this is a waggle, not a swing (small, so short putts work)
 // Live club sensitivity: how much more mouse travel a full swing needs than with click-to-swing
 export const SENS = { low: 2.2, medium: 1.6, high: 1.0 };
+// The putter needs this much more mouse travel for its full 30 m than a full swing, so a 1-3 m
+// putt is a calm, readable movement rather than a twitch.
+export const PUTT_TRAVEL = 1.4;
 
 export class SwingInput {
   // opts: { mode(), style(), handed(), onUpdate(s), onStrike(res), onPractice(res), onCancel(),
@@ -39,7 +42,7 @@ export class SwingInput {
   get vertical() { return this.opts.style() === 'vertical'; }
   get sign() { return this.opts.handed() === 'left' ? -1 : 1; }
   // pixels of backswing for 100% power
-  get fullPx() { return this.basePx * this.sens; }
+  get fullPx() { return this.basePx * this.sens * (this.opts.isPutt && this.opts.isPutt() ? PUTT_TRAVEL : 1); }
   get basePx() { return this.vertical ? Math.max(150, Math.min(300, window.innerHeight * 0.32)) : Math.max(170, Math.min(340, window.innerWidth * 0.22)); }
   // the live club reads raw mouse movement, which is quicker than the on-screen pointer: scale it down
   get sens() { return this.clickMode ? 1 : (SENS[this.opts.sens ? this.opts.sens() : 'medium'] || 1.6); }
@@ -180,15 +183,11 @@ export class SwingInput {
   cancel() { if (this.swinging) { this.reset(); this.opts.onCancel(); this.emit(); } }
   emit() { this.opts.onUpdate(this.s, this); }
 
-  // Golfer swing angle for the club's current position (see golfer.js)
+  // Golfer swing angle for the club's current position (see golfer.js). One smooth function of
+  // where the mouse is now (b), the same in every phase, so the club never sticks or jumps.
   alpha(putt) {
-    const s = this.s, full = this.fullPx;
-    if (s.b < 0) return -Math.min(putt ? 0.9 : 2.6, (-s.b) / full * (putt ? 1.0 : 2.6));
-    if (s.phase === 'back' || s.phase === 'down') {
-      const raw = Math.min(1.3, s.max / full);
-      const top = putt ? 0.12 + raw * 0.5 : Math.min(2.7, raw * 2.35);
-      return top * Math.max(0, s.b) / Math.max(1, s.max);
-    }
-    return Math.min(putt ? 0.15 : 0.3, s.b / full * 2.35); // little waggle before the swing starts
+    const u = this.s.b / this.fullPx;
+    if (putt) return Math.max(-1, Math.min(1.3, u)) * 0.6;
+    return Math.max(-2.6, Math.min(2.7, u * 2.35));
   }
 }

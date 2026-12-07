@@ -25,6 +25,7 @@ import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import { dotTexture } from '../render/textures.js';
+import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
 const WALK = 2.4, RUN = 5.2;             // m/s (the cart is much quicker: 13 m/s, 18 with boost)
@@ -84,6 +85,34 @@ export function createCourse(E) {
   const myPlayer = () => (C.net ? C.P.find(mine) : curP());
   const send = (t, m, relay) => { if (C.net) C.net.send(t, m, relay); };
   const allHs = () => C.P.map(p => p.hs);
+  // Online, everyone always controls their own golfer; only hitting is turn-based. ctlP() is the
+  // golfer this computer moves (yours online; whoever's turn it is on one computer). myTurn() says
+  // whether that golfer is the one hitting. moveState() is what your own golfer is doing: while
+  // someone else's ball is in the air the game is in 'flight', but you can keep walking or driving.
+  const ctlP = () => (C.net ? myPlayer() : curP());
+  const myTurn = () => !C.net || !curP() || mine(curP()); // before the first turn of a hole, nobody else is hitting
+  const moveState = () => (C.net && !myTurn() && ['flight', 'rest', 'between'].includes(game.state) ? (C.myMode || 'walk') : game.state);
+  function setMyMode(m) {
+    C.myMode = m;
+    if (!(C.net && !myTurn() && ['flight', 'rest'].includes(game.state))) game.state = m;
+    if (['walk', 'cart', 'ride'].includes(m)) E.rig.setMode('follow');
+    E.refreshHints();
+  }
+  // Everything my golfer or cart can bump into: tree trunks, other golfers (not ones sitting in a
+  // cart or standing at their ball to hit), and the carts. Other players are fixed obstacles.
+  function obstacles(me, forCart) {
+    const circles = [], boxes = [], W = C.world, mx = forCart ? me.cart.x : me.x, mz = forCart ? me.cart.z : me.z;
+    if (!forCart) for (const t of W.trees) if (Math.abs(t.x - mx) < NEAR && Math.abs(t.z - mz) < NEAR) circles.push({ x: t.x, z: t.z, r: TRUNK_R });
+    for (const q of C.P) {
+      if (C.R.players[q.id] && C.R.players[q.id].left) continue;
+      if (q !== me && !q.inCart && q.ride == null) {
+        const atBall = mine(q) ? (C.cur === q.id && myTurn() && (game.state === 'aim' || game.state === 'address')) : (q.net && (q.net.st === 'aim' || q.net.st === 'address'));
+        if (!atBall) circles.push({ x: q.golfer.root.position.x, z: q.golfer.root.position.z, r: GOLFER_R, name: q.name });
+      }
+      if (!(forCart && q === me) && !(q === me && me.inCart)) boxes.push(Object.assign(cartBox(q.cart.x, q.cart.z, q.cart.yaw), { name: q.inCart && q !== me ? q.name : null }));
+    }
+    return { circles, boxes };
+  }
   const holeNums = () => CU.HOLE_SETS[C.R.setup.holes];
   const holeDef = () => HOLES[holeNums()[C.R.holeIdx] - 1];
 
@@ -140,12 +169,34 @@ export function createCourse(E) {
     net.on('emote', m => showEmote(m.pid, m.e));
     net.on('left', m => { if (!net.isHost) markLeft(m.pid); });
     net.on('peer-left', (m, from) => { if (!net.isHost || !C.R) return; C.R.players.forEach((rp, i) => { if (rp.owner === from && !rp.left) { markLeft(i); send('left', { pid: i }); } }); });
-    net.on('host-left', () => {
+    const hostGone = why => {
       if (!C.active && !C.R) return;
-      quit(); UI.ov('<h2>The host left the game</h2><p>The round has ended because the host closed it.</p><p><button class="primary" id="hlBack">Back to the menu</button></p>');
-      $('hlBack').onclick = () => { if (C.onExit) C.onExit(); else E.showMenu(); };
-    });
+      const exit = C.onExit; quit();
+      UI.ov(`<h2>${why}</h2><p>The round is over. You can host or join another game from <b>Play online</b>.</p><p><button class="primary" id="hlBack">Back to the menu</button></p>`);
+      $('hlBack').onclick = () => { if (exit) exit(); else E.showMenu(); };
+    };
+    net.on('ended', () => hostGone('The host ended the game'));
+    net.on('host-left', () => hostGone('The host left the game'));
   }
+  // Leave the online game (from the menu or the scorecard). The host can end it for everyone.
+  function confirmBox(title, text, yes, onYes) {
+    UI.ov(`<h2>${title}</h2><p>${text}</p><p style="display:flex;gap:10px;margin-top:14px"><button class="primary" id="cfYes">${yes}</button><button class="secondary" id="cfNo">Cancel</button></p>`);
+    $('cfYes').onclick = onYes; $('cfNo').onclick = () => UI.closeOv();
+  }
+  function leaveOnline() {
+    if (!C.net) return;
+    const exit = C.onExit;
+    const done = () => { quit(); if (exit) exit(); else E.showMenu(); };
+    if (C.net.isHost) confirmBox('End the game for everyone?', 'You are the host: leaving ends the round for all players.', 'End the game', () => { send('ended', {}); setTimeout(done, 150); });
+    else confirmBox('Leave the game?', 'The others carry on without you (you pick up on the remaining holes).', 'Leave game', done);
+  }
+  // The host starts the same players on a new round (they're still connected)
+  function playAgain() {
+    if (!C.net || !C.net.isHost || !C.R) return;
+    const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner })) });
+    const net = C.net; C.mull = null; startOnline(setup, net);
+  }
+
   function applyTurn(m) {
     C.pendingTurn = null;
     if (C.fly) { C.fly = null; CU.hideBanner(); }
@@ -176,6 +227,7 @@ export function createCourse(E) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
     if (C.cur !== m.pid) { C.cur = m.pid; E.setActor(p.golfer, p.ball, p.handed, p.color); }
     noteStrike(p, m.res);
+    if (C.rf) closeRangefinder();
     game.lie = p.hs.lie; game.yaw = m.res.yaw;
     p.golfer.setClub(clubById(m.res.club) || E.club());
     E.startFlight(m.res);
@@ -228,8 +280,10 @@ export function createCourse(E) {
   function quit() {
     SFX.setCartSound(0, false);
     teardownHole(); disposePlayers();
-    if (C.net) { C.net.close(); C.net = null; }
-    C.active = false; C.world = null; game.mode = 'range';
+    if (C.net) { C.net.close(); C.net = null; }   // destroys the PeerJS peer and every connection
+    C.pendingSync = C.pendingTurn = null; C.watch = false; C.myMode = null; C.onExit = null;
+    if ((location.hash || '').startsWith('#join')) history.replaceState(null, '', location.pathname + location.search);
+    C.active = false; C.world = null; C.R = null; game.mode = 'range';
     $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden');
   }
 
@@ -261,8 +315,8 @@ export function createCourse(E) {
       p.golfer.root.visible = !C.R.players[i].left;
       const a = cp[Math.min(cp.length - 1, ci + i)], b = cp[Math.min(cp.length - 1, ci + i + 1)];
       if (hs) p.cart.place(world, hs.cart.x, hs.cart.z, hs.cart.yaw); else p.cart.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)) || tee.yaw);
-      // everyone starts the hole standing beside their cart
-      const e = p.cart.exitPoint();
+      // everyone starts the hole in a group beside and behind the tee box, never on the hitting spot
+      const e = teeWaitSpot(i);
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
       p.ball.setVisible(!!(hs && hs.teedOff && !hs.done));
@@ -315,26 +369,35 @@ export function createCourse(E) {
     if (C.net && C.net.isHost && !fromHost) send('turn', { pid: id, hs: allHs(), order: C.order, players: C.R.players.map(rp => ({ mulligans: rp.mulligans, left: rp.left })) });
     const prev = C.cur; C.cur = id;
     const p = curP(), W = C.world;
-    // the others stand (or sit in their carts) where they are
-    for (const q of C.P) if (q !== p) { if (mine(q) || !q.net) standGolfer(q); q.beacon.visible = false; }
+    // the others stand (or sit in their carts) where they are; online, my own golfer carries on as it was
+    const me = ctlP();
+    for (const q of C.P) if (q !== p && !(C.net && q === me) && (mine(q) || !q.net)) standGolfer(q);
+    for (const q of C.P) q.beacon.visible = false;
     E.setActor(p.golfer, p.ball, p.handed, p.color);
     UI.hideCarryCard(); E.aim.clearClubTracer(); E.aim.hide();
-    if (!mine(p)) { // someone else's turn (online): watch them
-      game.state = 'spectate'; game.lie = p.hs.lie;
-      game.pos.set(p.hs.bx, E.visualGround(p.hs.bx, p.hs.bz), p.hs.bz); game.yaw = Math.atan2(W.cupX - p.hs.bx, -(W.cupZ - p.hs.bz));
+    if (!mine(p)) { // someone else's turn (online): I keep moving my own golfer; I just can't hit yet
+      game.lie = p.hs.lie;
+      if (game.state === 'aim' || game.state === 'address') E.exitAddress();
+      const mode = game.state === 'rangefinder' ? 'rangefinder' : me && me.inCart ? 'cart' : me && me.ride != null ? 'ride' : 'walk';
+      if (mode !== 'rangefinder') setMyMode(mode);
       p.ball.setVisible(!p.hs.done && p.hs.teedOff); if (p.hs.teedOff && !p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); }
-      C.camYaw = p.heading;
-      UI.toast(`<b>${UI.esc(p.name)}</b> to play &middot; ${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin`, 2400);
+      UI.toast(`<b>${UI.esc(p.name)}</b> to play &middot; ${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin. <b>Y</b> to watch.`, 2600);
       E.refreshHUD(); renderPlayers();
       return;
     }
+    C.watch = false;
+    if (game.state === 'rangefinder') closeRangefinder();
+    if (C.net && prev !== id) { // online: make it obvious that it's your turn now
+      CU.showBanner(`<div class="bt">Your turn</div><div class="bs">${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin</div>`, 2400);
+      SFX.playTurn();
+    }
     if (p.ride != null && p.hs.teedOff && Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz) > NEAR_BALL && !C.R.setup.autoTravel) {
-      game.state = 'ride'; E.rig.setMode('follow');
+      setMyMode('ride');
       UI.toast(`Your turn: you're riding with <b>${UI.esc(C.P[p.ride].name)}</b>. <b>E</b> to get out, <b>T</b> to go to your ball.`, 3600);
       E.refreshHUD(); renderPlayers(); return;
     }
     const pin = Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz);
-    const who = C.P.length > 1 ? `<b>${UI.esc(p.name)}</b> to play &middot; ` : '';
+    const who = C.P.length > 1 && !C.net ? `<b>${UI.esc(p.name)}</b> to play &middot; ` : ''; // online you get the "Your turn" banner instead
     const cap = t => (who ? t : t.charAt(0).toUpperCase() + t.slice(1));
     if (!p.hs.teedOff) {
       if (p.inCart) leaveCart(p);
@@ -345,8 +408,7 @@ export function createCourse(E) {
       goToBall(p);
       UI.toast(`${who}${ORD[Math.min(11, p.hs.strokes)]} shot &middot; ${fmtDist(pin, { round: true })} to the pin`, 2400);
     } else {
-      game.state = p.inCart ? 'cart' : 'walk';
-      E.rig.setMode('follow');
+      setMyMode(p.inCart ? 'cart' : 'walk');
       C.camYaw = Math.atan2(p.hs.bx - p.x, -(p.hs.bz - p.z));
       UI.toast(`${who}${cap('your ball is')} <b>${fmtDist(Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz), { round: true })}</b> away. Walk (W A S D), drive your cart (<b>E</b>), or press <b>T</b> to go there.`, 4200);
     }
@@ -468,30 +530,31 @@ export function createCourse(E) {
     const R = C.R, n = holeNums()[R.holeIdx - 1];
     E.exitAddress(); game.state = 'between'; E.refreshHints();
     const host = isHost();
-    const btns = last ? [{ label: 'Back to the menu', onClick: () => { const ex = C.onExit; quit(); if (ex) ex(); else E.showMenu(); } }]
-      : host ? [{ label: `Hole ${holeNums()[R.holeIdx]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); startHole(false); } }]
-        : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }];
+    const leave = { label: 'Leave game', onClick: leaveOnline };
+    const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave])
+      : host ? [{ label: `Hole ${holeNums()[R.holeIdx]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); startHole(false); } }, leave]
+        : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave];
     CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
-    if (!host && !last) $('scB0').disabled = true;
+    if (!host) $('scB0').disabled = true;
     if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup(); }
   }
 
   // ---------- riding in someone else's cart ----------
   function enterRide(p, q) {
     p.ride = q.id; q.cart.setPassenger(p.golfer, E.scene);
-    if (mine(p) && C.cur === p.id) { game.state = 'ride'; E.rig.setMode('follow'); E.refreshHints(); UI.toast(`Riding with <b>${UI.esc(q.name)}</b>. <b>E</b> to get out.`, 2200); }
+    if (mine(p) && p === ctlP()) { setMyMode('ride'); UI.toast(`Riding with <b>${UI.esc(q.name)}</b>. <b>E</b> to get out.`, 2200); }
   }
   function leaveRide(p) {
     const q = C.P[p.ride]; if (!q) { p.ride = null; return; }
     const e = q.cart.passengerExit(); q.cart.setPassenger(null, E.scene); p.ride = null;
     p.x = e.x; p.z = e.z; p.heading = q.cart.yaw; standGolfer(p);
-    if (game.state === 'ride') { game.state = 'walk'; E.refreshHints(); }
+    if (p === ctlP() && moveState() === 'ride') setMyMode('walk');
   }
 
   // ---------- carts ----------
   function enterCart(p) {
     p.inCart = true; p.cart.setDriver(p.golfer, E.scene);
-    game.state = 'cart'; C.camYaw = p.cart.yaw; E.refreshHints();
+    C.camYaw = p.cart.yaw; setMyMode('cart');
   }
   function leaveCart(p) {
     if (!p.inCart) return;
@@ -499,7 +562,7 @@ export function createCourse(E) {
     p.cart.setDriver(null, E.scene); p.inCart = false; p.cart.speed = 0;
     p.x = e.x; p.z = e.z; p.heading = p.cart.yaw;
     standGolfer(p);
-    if (game.state === 'cart') game.state = 'walk';
+    if (p === ctlP() && moveState() === 'cart') setMyMode('walk');
     E.refreshHints();
   }
   // park the cart somewhere it's allowed, a few metres from the ball
@@ -529,6 +592,46 @@ export function createCourse(E) {
       goToBall(p);
       f.classList.remove('on');
     }, 320);
+  }
+
+  // T while someone else is hitting: go and wait at a free spot near your ball (you can't hit yet).
+  // Never onto anyone's ball or golfer, and never inside a cart.
+  function travelNearBall(p) {
+    if (!p || !p.hs || p.hs.done) return;
+    const W = C.world, hs = p.hs, h = curP(), f = $('fade');
+    const at = hs.teedOff ? { x: hs.bx, z: hs.bz } : teeWaitSpot(p.id);
+    f.classList.add('on');
+    setTimeout(() => {
+      if (p.ride != null) leaveRide(p);
+      const toCup = Math.atan2(W.cupX - at.x, -(W.cupZ - at.z));
+      if (p.inCart) moveCartNear(p);
+      else {
+        const avoid = C.P.filter(q => q.hs && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz }));
+        if (h) avoid.push({ x: h.golfer.root.position.x, z: h.golfer.root.position.z });
+        const spot = hs.teedOff ? freeSpot(at.x, at.z, obstacles(p, false), { minR: 2.5, avoid, avoidR: 2, prefer: toCup + Math.PI * 0.75, ok: (x, z) => W.surf(x, z) !== 'water' })
+          : at;
+        p.x = spot.x; p.z = spot.z; p.heading = toCup; standGolfer(p); setMyMode('walk');
+      }
+      f.classList.remove('on');
+      UI.toast(`Waiting by your ball for <b>${UI.esc(h ? h.name : '')}</b> to play`, 1800);
+    }, 300);
+  }
+  // After hitting: off the tee, back to your waiting spot beside it; elsewhere, a step away from any
+  // ball someone still has to play, so nobody stands on another player's spot.
+  function stepAside(p) {
+    const W = C.world, last = C.shots[C.shots.length - 1];
+    if (last && last.res && last.res.lie === 'tee' && C.P.some(q => q !== p && q.hs && !q.hs.teedOff)) { const s2 = teeWaitSpot(p.id); p.x = s2.x; p.z = s2.z; return; }
+    const balls = C.P.filter(q => q !== p && q.hs && !q.hs.done && q.hs.teedOff).map(q => ({ x: q.hs.bx, z: q.hs.bz }));
+    if (balls.some(b => Math.hypot(b.x - p.x, b.z - p.z) < 2)) {
+      const s2 = freeSpot(p.x, p.z, obstacles(p, false), { minR: 1.5, maxR: 6, avoid: balls, avoidR: 2.2, ok: (x, z) => W.surf(x, z) !== 'water' });
+      p.x = s2.x; p.z = s2.z;
+    }
+  }
+  // where a player waits at the start of a hole: in a group beside and behind the tee box
+  function teeWaitSpot(i) {
+    const W = C.world, t = W.tees[C.R.setup.tee], f = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, r = { x: -f.z, z: f.x };
+    const side = W.def.cart || 1, back = t.hl * 0.4 + 1.5 + Math.floor(i / 2) * 2, out = t.hw + 2 + (i % 2) * 2;
+    return { x: t.x - f.x * back + r.x * out * side, z: t.z - f.z * back + r.z * out * side };
   }
 
   // ---------- mulligans ----------
@@ -620,7 +723,8 @@ export function createCourse(E) {
 
   // ---------- rangefinder ----------
   function openRangefinder() {
-    const p = curP(); if (!p) return;
+    const p = ctlP(); if (!p) return;
+    if (['flight', 'rest'].includes(game.state)) { UI.toast('After the shot', 900); return; } // a ball is in the air
     const from = rfOrigin();
     C.rf = { back: game.state, yaw: Math.atan2(C.world.cupX - from.x, -(C.world.cupZ - from.z)), pitch: -0.02, cx: 0, cy: 0 };
     if (game.state === 'address') E.exitAddress();
@@ -636,8 +740,8 @@ export function createCourse(E) {
     E.refreshHints();
   }
   function rfOrigin() {
-    const p = curP();
-    if (game.state === 'aim' || game.state === 'address' || (C.rf && (C.rf.back === 'aim' || C.rf.back === 'address'))) return { x: game.pos.x, z: game.pos.z };
+    const p = ctlP();
+    if (myTurn() && (game.state === 'aim' || game.state === 'address' || (C.rf && (C.rf.back === 'aim' || C.rf.back === 'address')))) return { x: game.pos.x, z: game.pos.z };
     if (p.inCart) return { x: p.cart.x, z: p.cart.z };
     return { x: p.x, z: p.z };
   }
@@ -671,7 +775,11 @@ export function createCourse(E) {
     p.moving = l > 0; p.running = !!run;
     if (l > 0) {
       const sp = (run ? RUN : WALK) * dt, nx = p.x + fx / l * sp, nz = p.z + fz / l * sp, b = W.bounds;
-      if (W.surf(nx, nz) !== 'water' && nx > b.minX + 3 && nx < b.maxX - 3 && nz > b.minZ + 3 && nz < b.maxZ - 3) { p.x = nx; p.z = nz; }
+      if (W.surf(nx, nz) !== 'water' && nx > b.minX + 3 && nx < b.maxX - 3 && nz > b.minZ + 3 && nz < b.maxZ - 3) {
+        // can't walk through carts, other golfers or tree trunks: slide along them instead
+        const q = resolveWalker(nx, nz, obstacles(p, false));
+        if (W.surf(q.x, q.z) !== 'water') { p.x = q.x; p.z = q.z; }
+      }
       else if (!C.waterToast || performance.now() - C.waterToast > 2500) { C.waterToast = performance.now(); UI.toast(W.surf(nx, nz) === 'water' ? "You can't walk on water" : 'That is the edge of the course', 1200); }
       const want = Math.atan2(fx, -fz); let dh = want - p.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.heading += dh * Math.min(1, dt * 10);
       const before = Math.floor(p.walkPhase / Math.PI);
@@ -692,7 +800,8 @@ export function createCourse(E) {
   // ---------- online: sending my golfer, showing the others ----------
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
-    return { pid: p.id, st: C.cur === p.id ? game.state : 'idle', x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: C.cur === p.id && game.state === 'walk' && p.moving ? (p.running ? 2 : 1) : 0,
+    const mv = C.cur === p.id && myTurn() ? game.state : moveState();
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0,
       inCart: p.inCart, ride: p.ride, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -700,7 +809,7 @@ export function createCourse(E) {
     const me = myPlayer();
     C.presT -= dt;
     if (me && C.presT <= 0) {
-      C.presT = 0.1;
+      C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
       const m = presence(me), key = JSON.stringify(m);
       if (key !== C.lastPres || (C.presIdle = (C.presIdle || 0) + 1) > 10) { C.lastPres = key; C.presIdle = 0; send('presence', m, true); }
     }
@@ -717,8 +826,10 @@ export function createCourse(E) {
       else if (n.st === 'aim' || n.st === 'address') {
         if (n.club) q.golfer.setClub(clubById(n.club));
         q.golfer.place({ x: q.hs.bx, z: q.hs.bz }, n.yaw, E.visualGround(q.hs.bx, q.hs.bz));
-        q.golfer.pose(n.a);
-        if (C.cur === q.id && game.state === 'spectate') { game.yaw = n.yaw; game.pos.set(q.hs.bx, E.visualGround(q.hs.bx, q.hs.bz), q.hs.bz); }
+        // their swing angle arrives 10-20 times a second: ease towards it so the swing looks smooth
+        q.alphaSm = q.alphaSm == null ? n.a : q.alphaSm + (n.a - q.alphaSm) * Math.min(1, dt * 18);
+        q.golfer.pose(q.alphaSm);
+        if (C.watch && C.cur === q.id && !myTurn() && game.state !== 'flight' && game.state !== 'rest') { game.yaw = n.yaw; game.pos.set(q.hs.bx, E.visualGround(q.hs.bx, q.hs.bz), q.hs.bz); } // watch mode: only the camera goes there
       } else if (n.st !== 'flight' && n.st !== 'rest') {
         q.x += (n.x - q.x) * k; q.z += (n.z - q.z) * k; q.heading = n.h;
         const g = q.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
@@ -745,34 +856,38 @@ export function createCourse(E) {
     const p = curP(), W = C.world;
     C.view.update(dt, time, game.wind, E.camera);
     if (C.fly) { C.fly.t += dt; if (C.fly.t >= C.fly.dur) endFlyover(); }
-    if (p && game.state === 'walk') walkFrame(dt, p);
-    if (p && game.state === 'cart') {
-      const K = E.keys;
-      const msg = p.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), boost: K.Shift || K.shift },
-        { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4) });
-      if (msg && (!C.cartToast || performance.now() - C.cartToast > 2000)) { C.cartToast = performance.now(); UI.toast(msg, 1400); }
-      p.x = p.cart.x; p.z = p.cart.z;
-      SFX.setCartSound(p.cart.speed, true);
-      if (performance.now() - C.lastLook > 1500) { let d = p.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
+    const me = ctlP(), mv = moveState();
+    if (me && mv === 'walk' && !UI.ovOpen()) walkFrame(dt, me);
+    if (me && mv === 'cart') {
+      const K = UI.ovOpen() ? {} : E.keys;
+      const msg = me.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), boost: K.Shift || K.shift },
+        { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4), obstacles: obstacles(me, true) });
+      if (msg && (!C.cartToast || performance.now() - C.cartToast > 2500)) { C.cartToast = performance.now(); UI.toast(msg, 1400); SFX.playBump(); }
+      me.x = me.cart.x; me.z = me.cart.z;
+      SFX.setCartSound(me.cart.speed, true);
+      if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
     for (const q of C.P) if (q.cart.auto) { q.cart.update(dt, {}); }
-    if (game.state !== 'cart') SFX.setCartSound(p && p.cart.auto ? p.cart.speed * 0.6 : 0, !!(p && p.cart.auto));
-    // idle golfers sway a little; the beacon over your ball while you're away from it
-    if (p) {
-      const away = (game.state === 'walk' || game.state === 'cart') && !p.hs.done;
-      p.beacon.visible = away; if (away) p.beacon.position.set(p.hs.bx, W.height(p.hs.bx, p.hs.bz) + 3.5, p.hs.bz);
+    if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
+    // the beacon over your own ball while you're away from it
+    if (me) {
+      const away = (mv === 'walk' || mv === 'cart' || mv === 'ride') && me.hs && me.hs.teedOff && !me.hs.done;
+      me.beacon.visible = away; if (away) me.beacon.position.set(me.hs.bx, W.height(me.hs.bx, me.hs.bz) + 3.5, me.hs.bz);
     }
     // after a shot: wait a moment, then whoever is next
     if (game.state === 'rest' && C.wait > 0) {
       C.wait -= dt;
       if (C.wait <= 0) {
-        if (p) { p.golfer.pose(0); p.ball.setVisible(!p.hs.done); if (!p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); } standGolfer(p); }
+        if (p) {
+          p.golfer.pose(0); p.ball.setVisible(!p.hs.done); if (!p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); }
+          if (mine(p)) stepAside(p); // out of the way of whoever plays next (their presence tells the others)
+          standGolfer(p);
+        }
         if (C.pendingTurn) applyTurn(C.pendingTurn); else nextTurn();
       }
     }
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
     if (C.net) { netFrame(dt); }
-    const me = myPlayer();
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
     for (const q of C.P) if (q.emoteJump > 0) { q.emoteJump -= dt; if (!q.inCart && q.ride == null && game.state !== 'address' && (q !== p || game.state !== 'aim')) q.golfer.root.position.y = E.visualGround(q.golfer.root.position.x, q.golfer.root.position.z) + Math.max(0, Math.sin(q.emoteJump / 0.6 * Math.PI * 2)) * 0.12; }
     updateTags();
@@ -782,31 +897,45 @@ export function createCourse(E) {
   function camera(dt, time) {
     const p = curP(), W = C.world;
     if (!C.active || !W) return false;
+    const me = ctlP(), mv = moveState(), other = C.net && !myTurn();
     let follow = null;
     if (game.state === 'flyover' && C.fly) follow = flyCamera();
     else if (game.state === 'rangefinder' && C.rf) follow = rangefinderFrame();
-    else if (game.state === 'walk' && p) follow = followCamera({ x: p.x, y: W.height(p.x, p.z), z: p.z }, 4.6, 1.2, 7);
-    else if (game.state === 'cart' && p) follow = followCamera({ x: p.cart.x, y: W.height(p.cart.x, p.cart.z), z: p.cart.z }, 7.5, 1.8, 5);
-    else if (game.state === 'ride' && p && C.P[p.ride]) { const c = C.P[p.ride].cart; follow = followCamera({ x: c.x, y: W.height(c.x, c.z), z: c.z }, 7.5, 1.8, 5); }
-    else if (game.state === 'spectate' && p) {
+    else if (game.state === 'between' && p) follow = followCamera({ x: W.cupX, y: W.height(W.cupX, W.cupZ), z: W.cupZ }, 14, 4, 1.5);
+    else if (other && (C.watch || (settings.watchShots && (game.state === 'flight' || (game.state === 'rest' && game.restT < 1.6))))) {
+      // watching the player who is hitting: their shot in the air, or them at their ball
+      if (game.state === 'flight' || game.state === 'rest') return false;
       const n = p.net;
       if (n && (n.st === 'aim' || n.st === 'address')) { if (E.rig.mode !== 'address') { E.rig.setMode('address'); E.rig.zoomTarget = 0; } return false; }
       const tx = p.inCart ? p.cart.x : p.x, tz = p.inCart ? p.cart.z : p.z, want = p.inCart ? p.cart.yaw : p.heading;
-      let d = want - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 1.5);
+      let d = want - C.watchYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.watchYaw += d * Math.min(1, dt * 1.5);
+      const keep = C.camYaw; C.camYaw = C.watchYaw;
       follow = followCamera({ x: tx, y: W.height(tx, tz), z: tz }, p.inCart ? 7.5 : 5, p.inCart ? 1.8 : 1.3, 4);
+      C.camYaw = keep;
     }
-    else if (game.state === 'between' && p) follow = followCamera({ x: W.cupX, y: W.height(W.cupX, W.cupZ), z: W.cupZ }, 14, 4, 1.5);
+    else if (me && mv === 'walk' && (other || game.state === 'walk')) follow = followCamera({ x: me.x, y: W.height(me.x, me.z), z: me.z }, 4.6, 1.2, 7);
+    else if (me && mv === 'cart' && (other || game.state === 'cart')) follow = followCamera({ x: me.cart.x, y: W.height(me.cart.x, me.cart.z), z: me.cart.z }, 7.5, 1.8, 5);
+    else if (me && mv === 'ride' && C.P[me.ride] && (other || game.state === 'ride')) { const c = C.P[me.ride].cart; follow = followCamera({ x: c.x, y: W.height(c.x, c.z), z: c.z }, 7.5, 1.8, 5); }
     if (!follow) return false;
     if (E.rig.mode !== 'follow') E.rig.setMode('follow');
     E.rig.update(dt, { world: { height: W.height }, follow, time });
     return true;
   }
+  // Y (or clicking their name): watch the player who is hitting, then Y again to come back
+  function toggleWatch() {
+    if (!C.net || myTurn()) return;
+    C.watch = !C.watch; C.watchYaw = curP().heading;
+    UI.toast(C.watch ? `Watching <b>${UI.esc(curP().name)}</b>. <b>Y</b> to come back.` : 'Back to your own golfer', 1600);
+    E.refreshHints();
+  }
   function focus() {
     const p = curP();
     if (!C.active || !p) return null;
-    if (game.state === 'walk') return new THREE.Vector3(p.x, 0, p.z);
-    if (game.state === 'cart') return new THREE.Vector3(p.cart.x, 0, p.cart.z);
-    if (game.state === 'ride' || game.state === 'spectate') return new THREE.Vector3(p.inCart ? p.cart.x : p.x, 0, p.inCart ? p.cart.z : p.z);
+    const me = ctlP() || p, mv = moveState();
+    if (C.watch && C.net && !myTurn()) return new THREE.Vector3(p.inCart ? p.cart.x : p.x, 0, p.inCart ? p.cart.z : p.z);
+    if (['flight', 'rest'].includes(game.state) && (!C.net || myTurn() || settings.watchShots)) return null; // the ball
+    if (mv === 'walk' || mv === 'ride') return new THREE.Vector3(me.x, 0, me.z);
+    if (mv === 'cart') return new THREE.Vector3(me.cart.x, 0, me.cart.z);
     if (game.state === 'flyover' && C.fly) { const q = C.world.pointOn(C.fly.t / C.fly.dur * C.world.L); return new THREE.Vector3(q.x, 0, q.z); }
     return null;
   }
@@ -841,6 +970,14 @@ export function createCourse(E) {
     if (!C.active) return false;
     const st = game.state, p = curP();
     const H = UI.setHints;
+    const other = C.net && !myTurn(), mv = moveState();
+    if (other && st !== 'flyover' && st !== 'between' && st !== 'rangefinder') {
+      const nm = UI.esc(curP().name), watch = ['Y', C.watch ? 'Stop watching' : `Watch ${nm}`];
+      if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
+      else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
+      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
+      return true;
+    }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
     else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
@@ -859,13 +996,16 @@ export function createCourse(E) {
   // ---------- input ----------
   function keydown(e, k) {
     if (!C.active) return false;
-    const st = game.state, p = curP();
+    const other = C.net && !myTurn();          // online, and someone else is hitting
+    const st = other && ['flight', 'rest'].includes(game.state) ? moveState() : game.state;
+    const p = ctlP();                          // the golfer these keys move: always your own online
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
     if (/^[1-6]$/.test(k) && (C.net || C.P.length > 1) && st !== 'address') { emote(+k - 1); return true; }
-    if (st === 'spectate') return !['m', 'u', 'o', 'h', 'escape'].includes(k); // watching someone else: only menus, mute and units
+    if (k === 'y' && other) { toggleWatch(); return true; }
+    if (other && k === ' ' && game.state === 'flight') return false; // fast-forward their ball on my screen
     if (st === 'ride') {
       if (k === 'e') { leaveRide(p); return true; }
-      if (k === 't') { fastTravel(); return true; }
+      if (k === 't') { if (other) travelNearBall(p); else fastTravel(); return true; }
       return true;
     }
     if (k === 'r' && C.mull && C.P[C.mull.pid] && mine(C.P[C.mull.pid]) && st !== 'address' && st !== 'flight' && st !== 'between') { if (mulligan()) return true; }
@@ -876,7 +1016,7 @@ export function createCourse(E) {
     }
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); if (C.wait > 0) C.wait = 0.01; return true; }
     if (!p) return false;
-    if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { fastTravel(); return true; }
+    if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
     if (k === 'v' && (st === 'walk' || st === 'cart' || st === 'aim')) { openRangefinder(); return true; }
     if (k === 'g' && (st === 'aim' || st === 'address')) { if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('The slope grid is for the green', 1200); return true; }
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
@@ -891,19 +1031,25 @@ export function createCourse(E) {
         return true;
       }
       if (k === 'c') { callCart(p); return true; }
-      if (k === 'f') { const d = Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz); if (d < NEAR_BALL) goToBall(p); else UI.toast(`Walk to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true; }
+      if (k === 'f') {
+        if (other) { UI.toast(`Waiting for <b>${UI.esc(curP().name)}</b> to play`, 1600); return true; }
+        const d = Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz); if (d < NEAR_BALL) goToBall(p); else UI.toast(`Walk to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true;
+      }
       return ['w', 'a', 's', 'd'].includes(k);
     }
     if (st === 'cart') {
       if (k === 'e') { if (Math.abs(p.cart.speed) < 2) leaveCart(p); else UI.toast('Slow down first', 900); return true; }
-      if (k === 'f') { const d = Math.hypot(p.cart.x - p.hs.bx, p.cart.z - p.hs.bz); if (d < 9) goToBall(p); else UI.toast(`Drive to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true; }
+      if (k === 'f') {
+        if (other) { UI.toast(`Waiting for <b>${UI.esc(curP().name)}</b> to play`, 1600); return true; }
+        const d = Math.hypot(p.cart.x - p.hs.bx, p.cart.z - p.hs.bz); if (d < 9) goToBall(p); else UI.toast(`Drive to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true;
+      }
       return ['w', 'a', 's', 'd', 'c'].includes(k);
     }
     if (st === 'aim' && ['w', 'a', 's', 'd'].includes(k)) {
       // walk away from the ball
       p.x = game.pos.x - Math.cos(game.yaw) * (p.handed === 'left' ? -1.2 : 1.2); p.z = game.pos.z - Math.sin(game.yaw) * (p.handed === 'left' ? -1.2 : 1.2);
       E.aim.clearClubTracer(); E.aim.hide();
-      p.heading = game.yaw; C.camYaw = game.yaw; game.state = 'walk'; E.rig.setMode('follow'); C.slopeOn = false; updateSlope(); E.refreshHints();
+      p.heading = game.yaw; C.camYaw = game.yaw; setMyMode('walk'); C.slopeOn = false; updateSlope();
       return true;
     }
     return false;
@@ -919,12 +1065,12 @@ export function createCourse(E) {
   function toggleCard() {
     if (UI.ovOpen()) { if ($('ovBox').classList.contains('wide') && game.state !== 'between') { UI.closeOv(); $('ovBox').classList.remove('wide'); } return; }
     const live = {}; for (const p of C.P) if (p.hs && p.hs.strokes) live[p.name] = p.hs.strokes;
-    CU.showScorecard(C.R, C.world.n, live, 'Scorecard', [{ label: 'Close (Tab)', onClick: () => { UI.closeOv(); $('ovBox').classList.remove('wide'); } }]);
+    CU.showScorecard(C.R, C.world.n, live, 'Scorecard', [{ label: 'Close (Tab)', onClick: () => { UI.closeOv(); $('ovBox').classList.remove('wide'); } }].concat(C.net ? [{ label: 'Leave game', onClick: leaveOnline }] : []));
   }
   function mousedown(e) {
     if (!C.active) return false;
     if (game.state === 'flyover') { endFlyover(); return true; }
-    if (['walk', 'cart', 'ride', 'spectate', 'rangefinder'].includes(game.state)) {
+    if (['walk', 'cart', 'ride', 'rangefinder'].includes(moveState())) {
       // click to let the mouse look around (pointer lock), or drag
       if (document.pointerLockElement !== E.renderer.domElement) {
         try { const pr = E.renderer.domElement.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch (err) { /* drag instead */ }
@@ -935,6 +1081,8 @@ export function createCourse(E) {
     return false;
   }
   window.addEventListener('mouseup', () => { C.drag = null; });
+  // clicking the player who is hitting, in the players panel, watches them (online)
+  $('playersPanel').addEventListener('click', e => { const el = e.target.closest('.pl'); if (el && C.active && C.net && +el.dataset.id === C.cur) toggleWatch(); });
   window.addEventListener('mousemove', e => {
     if (!C.active) return;
     const locked = document.pointerLockElement === E.renderer.domElement;
@@ -943,7 +1091,7 @@ export function createCourse(E) {
       else { const r = E.renderer.domElement.getBoundingClientRect(); C.rf.cx = e.clientX - r.left - r.width / 2; C.rf.cy = e.clientY - r.top - r.height / 2; }
       return;
     }
-    if (!['walk', 'cart', 'ride', 'spectate'].includes(game.state)) return;
+    if (!['walk', 'cart', 'ride'].includes(moveState())) return;
     if (!locked && !C.drag) return;
     C.camYaw += (e.movementX || 0) * 0.0035; C.camPitch = Math.max(-0.1, Math.min(1.1, C.camPitch + (e.movementY || 0) * 0.003));
     C.lastLook = performance.now();
@@ -960,12 +1108,12 @@ export function createCourse(E) {
     get state() { return C; },
     showSetup(back) { CU.showCourseSetup(s => start(s), back); },
     savedRound() {
-      const R = loadSaved(); if (!R || !R.setup) return null;
+      const R = loadSaved(); if (!R || !R.setup || R.online) return null; // only rounds on this computer can be resumed
       const n = CU.HOLE_SETS[R.setup.holes][Math.min(R.holeIdx, CU.HOLE_SETS[R.setup.holes].length - 1)];
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
-    startOnline, joinOnline, get online() { return !!C.net; },
+    startOnline, joinOnline, leaveOnline, get online() { return !!C.net; },
     start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
