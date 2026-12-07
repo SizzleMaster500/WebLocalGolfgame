@@ -568,6 +568,7 @@ function showMenu() {
     if (course.online) { // online: a way out, and nothing else that would silently leave the game
       const l = document.createElement('button'); l.className = 'secondary'; l.innerHTML = 'Leave game';
       l.onclick = () => course.leaveOnline(); m.insertBefore(l, b.nextSibling);
+      if (course.hosting) { const f = document.createElement('button'); f.className = 'secondary'; f.innerHTML = 'Fix game'; f.title = 'Sends the game to everyone again'; f.onclick = () => course.fixGame(); m.insertBefore(f, l.nextSibling); }
       for (const id of ['mRange', 'mCourse', 'mOnline', 'mResume']) if ($(id)) $(id).style.display = 'none';
     }
   } else if (game.started) {

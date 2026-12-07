@@ -40,8 +40,16 @@ const friendly = e => {
   return t;
 };
 
+// Two connections between each guest and the host:
+//  - the reliable one, in order, for the game itself (the round state, shots, requests);
+//  - a "fast" one (unordered) for presence only: positions, poses, carts. Presence that arrives late
+//    is simply dropped (each carries a timestamp), so it never queues up in front of a turn.
 export class Net {
-  constructor() { this.handlers = {}; this.conns = new Map(); this.isHost = false; this.id = null; this.peer = null; this.hostConn = null; }
+  constructor() {
+    this.handlers = {}; this.conns = new Map(); this.fast = new Map(); this.isHost = false; this.id = null; this.peer = null;
+    this.hostConn = null; this.hostFast = null; this.log = []; // the last messages, for the debug panel (F9)
+  }
+  note(dir, t) { if (t === 'presence') return; this.log.push([Date.now(), dir, t]); if (this.log.length > 10) this.log.shift(); }
   on(type, fn) { (this.handlers[type] || (this.handlers[type] = [])).push(fn); }
   emit(type, msg, from) { for (const fn of this.handlers[type] || []) { try { fn(msg, from); } catch (e) { console.error(e); } } }
 
@@ -58,6 +66,12 @@ export class Net {
     });
   }
   accept(conn) {
+    if (conn.label === 'fast') { // a guest's presence channel
+      conn.on('open', () => this.fast.set(conn.peer, conn));
+      conn.on('data', d => this.receive(d, conn.peer, true));
+      conn.on('close', () => this.fast.delete(conn.peer));
+      return;
+    }
     conn.on('open', () => { this.conns.set(conn.peer, conn); this.emit('peer-open', {}, conn.peer); });
     conn.on('data', d => this.receive(d, conn.peer));
     conn.on('close', () => { if (this.conns.delete(conn.peer)) this.emit('peer-left', {}, conn.peer); });
@@ -74,7 +88,12 @@ export class Net {
         this.id = id;
         const conn = peer.connect(PREFIX + code, { reliable: true }); this.hostConn = conn;
         const t = setTimeout(() => { if (!done) { done = true; rej(new Error('The host did not answer. Is the game still open on their computer?')); } }, 15000);
-        conn.on('open', () => { if (!done) { done = true; clearTimeout(t); res(id); } });
+        conn.on('open', () => {
+          if (!done) { done = true; clearTimeout(t); res(id); }
+          // the presence channel, opened once the game channel works
+          const f = peer.connect(PREFIX + code, { reliable: false, label: 'fast' }); this.hostFast = f;
+          f.on('data', d => this.receive(d, f.peer, true));
+        });
         conn.on('data', d => this.receive(d, conn.peer));
         conn.on('close', () => this.emit('host-left', {}));
       });
@@ -82,20 +101,29 @@ export class Net {
       peer.on('error', e => { if (!done) { done = true; rej(new Error(friendly(e))); } else this.emit('error', { message: friendly(e) }); });
     });
   }
-  receive(d, from) {
+  receive(d, from, fast = false) {
     let m = d; if (typeof d === 'string') { try { m = JSON.parse(d); } catch (e) { return; } }
     if (!m || typeof m.t !== 'string') return;
-    // the host passes a guest's message on to everyone else
-    if (this.isHost && m.relay) for (const [pid, c] of this.conns) if (pid !== from && c.open) c.send(typeof d === 'string' ? d : JSON.stringify(m));
-    m.from = from;
+    // the host passes a guest's message on to everyone else, once, on the same kind of channel
+    if (this.isHost && m.relay) {
+      const s = typeof d === 'string' ? d : JSON.stringify(m);
+      for (const [pid, c] of this.conns) if (pid !== from) { const f = fast && this.fast.get(pid); const ch = f && f.open ? f : c; if (ch.open) ch.send(s); }
+    }
+    m.from = from; this.note('in', m.t);
     this.emit(m.t, m, from);
   }
   // Send to everyone. A guest's message goes to the host, which passes it on when relay is set.
   send(t, msg = {}, relay = false) {
-    const s = JSON.stringify(Object.assign({}, msg, { t, relay }));
+    const s = JSON.stringify(Object.assign({}, msg, { t, relay })); this.note('out', t);
     if (this.isHost) { for (const c of this.conns.values()) if (c.open) c.send(s); }
     else if (this.hostConn && this.hostConn.open) this.hostConn.send(s);
   }
-  sendTo(peerId, t, msg = {}) { const c = this.conns.get(peerId); if (c && c.open) c.send(JSON.stringify(Object.assign({}, msg, { t }))); }
-  close() { try { if (this.peer) this.peer.destroy(); } catch (e) { /* ignore */ } this.conns.clear(); this.hostConn = null; }
+  // Presence: on the fast channel (falls back to the game channel until that's open)
+  sendFast(t, msg = {}, relay = false) {
+    const s = JSON.stringify(Object.assign({}, msg, { t, relay }));
+    if (this.isHost) { for (const [pid, c] of this.conns) { const f = this.fast.get(pid); const ch = f && f.open ? f : c; if (ch.open) ch.send(s); } }
+    else { const ch = this.hostFast && this.hostFast.open ? this.hostFast : this.hostConn; if (ch && ch.open) ch.send(s); }
+  }
+  sendTo(peerId, t, msg = {}) { const c = this.conns.get(peerId); this.note('out', t); if (c && c.open) c.send(JSON.stringify(Object.assign({}, msg, { t }))); }
+  close() { try { if (this.peer) this.peer.destroy(); } catch (e) { /* ignore */ } this.conns.clear(); this.fast.clear(); this.hostConn = null; this.hostFast = null; }
 }

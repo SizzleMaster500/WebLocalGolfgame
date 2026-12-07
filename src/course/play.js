@@ -5,15 +5,20 @@
 // travel, the rules (penalties, gimmes, picking up), the scorecard, the hole map, the
 // rangefinder, the slope grid on the greens, and saving the round so a refresh resumes it.
 //
-// Online (see net/): every computer runs the round, but each player only controls their own golfer.
-// The host's computer decides whose turn it is and applies the rules after each shot, and tells
-// everyone ("turn", "sync", "holeEnd"); the player who swings sends the finished shot ("shot");
-// while it's your turn your position and swing are sent ten times a second ("presence").
+// The rules of the round live in one place, roundState.js: the hole state C.H (whose turn, every
+// ball, the phase, a sequence number). Only the host changes it, on timers, never waiting for an
+// animation, so the game keeps going even when the host's tab is in the background. After every
+// change the host sends all of it to everyone ("state"), and again every 2 s as a heartbeat.
+// Every computer, the host's too, just shows the newest state it has (present()): whose turn,
+// where the balls are, the scores. Animations (a shot's flight) play on top and never hold it back.
+// Guests ask ("req": ready, mulligan, unplayable) and send their shots; the host decides.
+// Each golfer's position and swing go on a separate, fast channel ("presence").
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist, unitLabel, toUnits } from '../units.js';
 import { carryAt, mulberry32, clubById } from '../physics.js';
 import { HOLES, TEE_NAMES } from './holes.js';
+import * as RS from './roundState.js';
 import { buildHoleWorld } from './hole.js';
 import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals } from './rules.js';
 import { buildHoleView } from '../render/holeView.js';
@@ -46,7 +51,8 @@ export function createCourse(E) {
     active: false, R: null, P: [], cur: -1, order: [], world: null, view: null, map: null,
     camYaw: 0, camPitch: 0.32, fly: null, wait: 0, slope: null, slopeOn: false, rf: null, lastLook: 0,
     shots: [], best: {},  // kept for replays: the last shots and the best ones of the round
-    net: null, pendingSync: null, pendingTurn: null, presT: 0,
+    net: null, presT: 0,
+    H: null, shown: {}, replay: null, lastStateAt: 0, // the hole state (roundState.js), what this screen has shown of it, the shot being replayed
   };
   const game = E.game;
   let mapT = 0;
@@ -54,9 +60,9 @@ export function createCourse(E) {
   // ---------- save / resume ----------
   function save() {
     if (!C.R || C.R.online) return; // online rounds aren't resumed from this browser
-    C.R.hole = C.world ? {
-      wind: game.wind, order: C.order,
-      players: C.P.map(p => Object.assign({}, p.hs, { x: p.x, z: p.z, heading: p.heading, inCart: p.inCart, cart: { x: p.cart.x, z: p.cart.z, yaw: p.cart.yaw } })),
+    C.R.hole = C.world && C.H ? {
+      H: C.H, wind: game.wind,
+      players: C.P.map(p => ({ x: p.x, z: p.z, heading: p.heading, inCart: p.inCart, cart: { x: p.cart.x, z: p.cart.z, yaw: p.cart.yaw } })),
     } : null;
     C.P.forEach(p => { const rp = C.R.players[p.id]; if (rp) { rp.buzz = +(p.buzz || 0).toFixed(3); rp.beers = p.beers || 0; } }); // beer, saved with the round
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(C.R)); } catch (e) { /* ignore */ }
@@ -140,8 +146,9 @@ export function createCourse(E) {
   function start(setup) {
     UI.closeOv();
     const rnd = Math.random;
-    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false, knock: settings.cartKnock !== false,
+    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, card: {}, picked: {} })), hole: null };
+    C.H = null; C.shown = {};
     begin();
     startHole(false);
   }
@@ -151,8 +158,9 @@ export function createCourse(E) {
     attachNet(net);
     if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
     UI.closeOv();
-    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false,
+    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, card: {}, picked: {} })), hole: null };
+    C.H = null; C.shown = {};
     send('start', { R: C.R });
     begin(); startHole(false);
   }
@@ -161,28 +169,33 @@ export function createCourse(E) {
   function attachNet(net) {
     if (C.net === net) return;
     C.net = net;
-    net.on('start', m => { if (net.isHost) return; C.R = m.R; UI.closeOv(); begin(); });
-    net.on('hole', m => { if (net.isHost || !C.R) return; C.R = m.R || C.R; C.R.holeIdx = m.holeIdx; UI.closeOv(); startHole(false, { wind: m.wind }); });
-    net.on('turn', m => {
-      if (net.isHost || !C.world) return;
-      if (game.state === 'flight' || C.fly || C.wait > 0) { C.pendingTurn = m; if (C.wait > 0) C.wait = Math.min(C.wait, 0.4); return; } // after the shot / flyover finishes
-      applyTurn(m);
-    });
+    net.on('start', m => { if (net.isHost) return; C.R = m.R; C.H = null; C.shown = {}; C.lastStateAt = Date.now(); UI.closeOv(); begin(); });
+    net.on('state', m => receiveState(m));
+    net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: C.R }); });
     net.on('presence', m => applyPresence(m));
-    net.on('shot', m => remoteShot(m));
-    net.on('sync', m => { if (net.isHost) return; if (game.state === 'flight') C.pendingSync = m; else applySync(m); });
-    net.on('holeEnd', m => { if (net.isHost) return; C.R = m.R; showHoleEnd(!!m.last); });
-    net.on('action', (m, from) => {
-      if (!net.isHost) return;
-      const p = C.P[m.pid]; if (!p || C.R.players[p.id].owner !== from) return;
-      if (m.a === 'unplayable') unplayable(p);
-      if (m.a === 'mulligan') mulligan();
+    net.on('shot', (m, from) => {
+      if (net.isHost && C.H && C.world) { // the host checks the shot and applies the rules
+        const rp = C.R.players[m.pid];
+        if (rp && rp.owner === from && RS.applyShot(C.H, C.R, C.world, m.pid, m.res, Date.now())) commit();
+      }
+      remoteShot(m);
     });
+    // a guest asks; the host checks it's really theirs, then decides
+    net.on('req', (m, from) => {
+      if (!net.isHost || !C.H || !C.world) return;
+      const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
+      const now = Date.now();
+      if ((m.a === 'ready' && RS.markReady(C.H, m.pid)) || (m.a === 'mulligan' && RS.applyMulligan(C.H, C.R, C.world, m.pid, now)) || (m.a === 'unplayable' && RS.applyUnplayable(C.H, C.R, C.world, m.pid, now))) commit();
+      hostTick();
+    });
+    net.on('hostAway', m => { C.hostAway = !!m.away; updateNetNote(); });
+    net.on('rebuild', () => rebuild());
+    net.on('ping', (m, from) => { if (net.isHost) net.sendTo(from, 'pong', { ts: m.ts }); });
+    net.on('pong', m => { C.ping = Date.now() - m.ts; });
     net.on('emote', m => showEmote(m.pid, m.e));
     net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
     net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
-    net.on('left', m => { if (!net.isHost) markLeft(m.pid); });
-    net.on('peer-left', (m, from) => { if (!net.isHost || !C.R) return; C.R.players.forEach((rp, i) => { if (rp.owner === from && !rp.left) { markLeft(i); send('left', { pid: i }); } }); });
+    net.on('peer-left', (m, from) => { if (!net.isHost || !C.R || !C.H) return; let ch = false; C.R.players.forEach((rp, i) => { if (rp.owner === from && RS.setLeft(C.H, C.R, C.world, i, Date.now())) ch = true; }); if (ch) commit(); });
     const hostGone = why => {
       if (!C.active && !C.R) return;
       const exit = C.onExit; quit();
@@ -208,38 +221,16 @@ export function createCourse(E) {
   function playAgain() {
     if (!C.net || !C.net.isHost || !C.R) return;
     const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner })) });
-    const net = C.net; C.mull = null; startOnline(setup, net);
+    const net = C.net; startOnline(setup, net);
   }
 
-  function applyTurn(m) {
-    C.pendingTurn = null;
-    if (C.fly) { C.fly = null; CU.hideBanner(); }
-    m.hs.forEach((h, i) => { if (C.P[i]) C.P[i].hs = h; });
-    C.order = m.order; if (m.players) m.players.forEach((rp, i) => Object.assign(C.R.players[i], rp));
-    beginTurn(m.pid, true);
-  }
-  function applySync(m) {
-    C.pendingSync = null;
-    m.hs.forEach((h, i) => { if (C.P[i]) C.P[i].hs = h; });
-    if (m.players) m.players.forEach((rp, i) => Object.assign(C.R.players[i], rp));
-    C.mull = m.mull ? { pid: m.mull, hole: C.world.n } : null;
-    const p = C.P[m.mull];
-    UI.toast(m.msg + (p && mine(p) && mulligansLeft(p) > 0 ? ' <span class="small">&middot; <b>R</b> for a mulligan</span>' : ''), 3200); C.wait = m.wait || 2.2;
-    renderPlayers(); E.refreshHUD();
-  }
-  // a player has left the online game: they pick up on every hole from now on
-  function markLeft(pid) {
-    const rp = C.R.players[pid], q = C.P[pid]; if (!rp || rp.left) return;
-    rp.left = true; UI.toast(`<b>${UI.esc(rp.name)}</b> left the game`, 2600);
-    if (q && q.hs && !q.hs.done) { q.hs.done = true; q.hs.picked = true; q.hs.strokes = strokeLimit(C.world.def.par, true); q.ball.setVisible(false); }
-    if (q) { q.golfer.root.visible = false; q.tag.style.display = 'none'; }
-    renderPlayers();
-    if (isHost() && C.cur === pid && game.state !== 'flight') nextTurn();
-  }
   // a shot hit on another computer: play it back here
+  // (the replay is only a picture: whose turn it is comes from the state, never from here)
   function remoteShot(m) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
-    if (C.cur !== m.pid) { C.cur = m.pid; E.setActor(p.golfer, p.ball, p.handed, p.color); }
+    if (game.state === 'aim' || game.state === 'address') E.exitAddress();
+    E.setActor(p.golfer, p.ball, p.handed, p.color);
+    C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + (C.H && C.H.shot && C.H.shot.pid === p.id && C.H.phase === 'shotInFlight' ? 0 : 1), t0: performance.now(), dur: m.res.duration || 6 };
     noteStrike(p, m.res);
     if (C.rf) closeRangefinder();
     game.lie = p.hs.lie; game.yaw = m.res.yaw;
@@ -508,12 +499,14 @@ export function createCourse(E) {
     SFX.setCartSound(0, false);
     teardownHole(); disposePlayers();
     if (C.net) { C.net.close(); C.net = null; }   // destroys the PeerJS peer and every connection
-    C.pendingSync = C.pendingTurn = null; C.watch = false; C.myMode = null; C.onExit = null;
+    C.H = null; C.shown = {}; C.replay = null; C.watch = false; C.myMode = null; C.onExit = null; C.hostAway = false; C.watchdog = 0; updateNetNote();
     if ((location.hash || '').startsWith('#join')) history.replaceState(null, '', location.pathname + location.search);
     C.active = false; C.world = null; C.R = null; game.mode = 'range'; game.drunk = null; E.swing.drunk = 0; updateBeerHud(null);
     $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden'); $('info').classList.remove('course');
   }
 
+  // Load a hole and set the scene. The host (or a single computer) also starts the hole state;
+  // a guest passes the state it was sent (opts.H) and just shows it.
   function startHole(restore, opts = {}) {
     teardownHole();
     UI.closeOv();
@@ -523,22 +516,26 @@ export function createCourse(E) {
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
     clearCans(); setupBeerCart(world);
     C.map.setHole(world);
-    const H = restore ? C.R.hole : null;
+    const H = restore && C.R.hole && C.R.hole.H ? C.R.hole : null;
     // wind for this hole; the hardest hole plays into a stiff breeze
     if (H) game.wind = H.wind;
-    else if (opts.wind) game.wind = opts.wind; // online: the host decides the wind
+    else if (opts.H) game.wind = opts.H.wind; // online: the host decides the wind
     else if (!C.R.setup.wind) game.wind = { x: 0, z: 0 };
     else if (def.wind === 'into') { const t = world.tees.middle, g = world.green, d = Math.hypot(g.x - t.x, g.z - t.z), s = 4 + Math.random() * 2; game.wind = { x: -(g.x - t.x) / d * s, z: -(g.z - t.z) / d * s }; }
     else { const s = Math.random() * 5, a = Math.random() * Math.PI * 2; game.wind = { x: Math.sin(a) * s, z: -Math.cos(a) * s }; }
     C.view.grass.setWind(game.wind.x, game.wind.z); SFX.setWindLevel(Math.hypot(game.wind.x, game.wind.z));
     const tee = world.tees[C.R.setup.tee];
-    C.order = H ? H.order : teeOrder(C.R.order, C.R.lastScores);
+    // the hole state: from the save, from the host, or new (host)
+    if (opts.H) C.H = opts.H;
+    else if (H) C.H = H.H;
+    else C.H = RS.newHole(C.R, world, { seq: C.H ? C.H.seq : 0, wind: game.wind, now: Date.now() });
+    C.shown = { holeIdx: C.R.holeIdx };
+    C.order = C.H.order;
     // carts parked by the cart path near the tee, golfers waiting beside the tee box
     const cp = world.cartPath, ci = nearestIdx(cp, tee.x, tee.z);
     C.P.forEach((p, i) => {
-      const hs = H ? H.players[i] : null;
-      p.hs = hs ? { strokes: hs.strokes, bx: hs.bx, bz: hs.bz, lie: hs.lie, teedOff: hs.teedOff, done: hs.done, picked: hs.picked, prev: hs.prev } : { strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: false, done: false, picked: false };
-      if (C.R.players[i].left) Object.assign(p.hs, { done: true, picked: true, teedOff: true, strokes: def.par * 2 });
+      const hs = H ? Object.assign({}, C.H.hs[i], H.players[i]) : null;
+      p.hs = Object.assign({}, C.H.hs[i]);
       p.cart.setDriver(null, E.scene); p.cart.setPassenger(null, E.scene); p.inCart = false; p.ride = null; p.net = null;
       p.golfer.root.visible = !C.R.players[i].left;
       const a = cp[Math.min(cp.length - 1, ci + i)], b = cp[Math.min(cp.length - 1, ci + i + 1)];
@@ -547,17 +544,17 @@ export function createCourse(E) {
       const e = teeWaitSpot(i);
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
-      p.ball.setVisible(!!(hs && hs.teedOff && !hs.done));
-      if (p.ball.mesh.visible) { const y = E.visualGround(hs.bx, hs.bz); p.ball.set(hs.bx, y, hs.bz, y); }
       if (hs && hs.inCart) { p.inCart = true; p.cart.setDriver(p.golfer, E.scene); } else standGolfer(p);
     });
-    C.slopeOn = false; C.cur = -1;
+    C.slopeOn = false; C.cur = -1; C.replay = null;
+    renderBalls();
     E.refreshHUD();
     const n = C.R.holeIdx + 1, total = holeNums().length;
     const banner = `<div class="bn">Hole ${def.n}<small>${n} of ${total}</small></div><div class="bt">${def.name}</div><div class="bs">Par ${def.par} &middot; ${fmtDist(world.length(C.R.setup.tee), { round: true })} &middot; Stroke index ${def.si}</div>`;
-    if (C.net && C.net.isHost) send('hole', { holeIdx: C.R.holeIdx, wind: game.wind, R: C.R });
-    if (H) { CU.showBanner(banner, 2500); nextTurn(); }
+    if (H) CU.showBanner(banner, 2500);
     else { CU.showBanner(banner + '<div class="bk">Click or press any key to skip the flyover</div>'); startFlyover(); }
+    if (isHost() && !opts.H) commit(); // everyone gets the new hole (the turn shows here after the flyover)
+    else present();
     save();
   }
   function nearestIdx(pts, x, z) { let bi = 0, bd = 1e9; pts.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; bi = i; } }); return bi; }
@@ -573,7 +570,7 @@ export function createCourse(E) {
     if (!C.fly) return;
     C.fly = null; CU.hideBanner();
     setTimeout(() => CU.showBanner($('holeBanner').innerHTML.replace(/<div class="bk">.*<\/div>/, ''), 1), 0);
-    nextTurn();
+    present();
   }
   function flyCamera() {
     const W = C.world, f = C.fly, k = f.t / f.dur, e = k * k * (3 - 2 * k), s = e * W.L;
@@ -585,17 +582,196 @@ export function createCourse(E) {
     return { pos, look, k: 3, snap: f.t === 0 };
   }
 
-  // ---------- turns ----------
-  function hsList() { return C.P.map(p => ({ id: p.id, done: p.hs.done, teedOff: p.hs.teedOff, x: p.hs.bx, z: p.hs.bz })); }
-  function nextTurn() {
-    if (!isHost()) { if (C.pendingTurn) applyTurn(C.pendingTurn); return; } // online guests wait for the host's call
-    const id = nextToPlay(hsList(), C.order, { x: C.world.cupX, z: C.world.cupZ });
-    if (id == null) { holeComplete(); return; }
-    beginTurn(id);
+  // ---------- the round state: the host changes it, everyone shows it ----------
+  // Host: after every change, save it, send all of it to everyone, and show it here too.
+  function commit() {
+    if (!C.H) return;
+    C.lastSent = Date.now();
+    save();
+    if (C.net && C.net.isHost) send('state', { H: C.H, R: C.R });
+    present();
   }
-  function beginTurn(id, fromHost) {
-    if (C.net && C.net.isHost && !fromHost) send('turn', { pid: id, hs: allHs(), order: C.order, players: C.R.players.map(rp => ({ mulligans: rp.mulligans, left: rp.left })) });
-    const prev = C.cur; C.cur = id;
+  // Host: the clock. Moves the game on when the time's up (after a shot, at the end of a hole),
+  // and sends the state every 2 s as a heartbeat. Runs on a timer, not the render loop, so it keeps
+  // going in a background tab (browsers slow timers there to about once a second, which is fine).
+  function hostTick() {
+    if (!C.active || !C.H || !C.world || !isHost()) return;
+    const now = Date.now(), r = RS.tick(C.H, C.R, C.world, now);
+    if (r === 'turn') commit();
+    else if (r === 'nextHole') nextHole();
+    else if (C.net && now - (C.lastSent || 0) > 2000) { C.lastSent = now; send('state', { H: C.H, R: C.R }); }
+  }
+  setInterval(hostTick, 250);
+  // Host: on to the next hole (everyone ready, or the wait is over)
+  function nextHole() {
+    const R = C.R; if (!C.H || C.H.phase !== 'holeEnd') return;
+    R.holeIdx++; R.hole = null;
+    startHole(false);
+  }
+  // Guest: a state from the host. Keep it only if it's newer than what we have.
+  function receiveState(m) {
+    if (!C.net || C.net.isHost || !m.H || !m.R) return;
+    C.lastStateAt = Date.now();
+    if (C.watchdog) { C.watchdog = 0; updateNetNote(); }
+    if (!RS.isNewer(m.H, C.H) || !C.active) return;
+    const holeChanged = !C.H || m.H.holeIdx !== C.shown.holeIdx || !C.world;
+    // keep this computer's own idea of its beer and such; take everything else from the host
+    C.R = Object.assign(m.R, { hole: null });
+    if (holeChanged) { C.R.holeIdx = m.H.holeIdx; startHole(false, { H: m.H }); return; }
+    C.H = m.H;
+    present();
+  }
+  // Every computer: show the newest state. Safe to call any time, as often as you like: it only
+  // does what's new. A new turn waits while this screen is still replaying a shot or the flyover.
+  function present(force) {
+    const H = C.H; if (!C.active || !H || !C.world || H.holeIdx !== C.shown.holeIdx) return;
+    const fresh = force || C.shown.seq !== H.seq; C.shown.seq = H.seq;
+    // every player's ball, lie and strokes, the scores
+    C.order = H.order;
+    if (fresh) C.P.forEach((p, i) => {
+      const keep = p.hs && p.hs.prev && !H.hs[i].prev ? { prev: p.hs.prev } : {};
+      p.hs = Object.assign({}, H.hs[i], keep);
+      const rp = C.R.players[i];
+      p.golfer.root.visible = !rp.left;
+      if (rp.left) p.tag.style.display = 'none';
+    });
+    if (fresh) renderBalls();
+    let did = fresh;
+    // the result of the last shot (or a mulligan, an unplayable): once this screen's replay is over
+    // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)
+    const replaying = game.state === 'flight' && C.replay && performance.now() - C.replay.t0 < C.replay.dur * 1000 + 1000;
+    if (H.msgNo && H.msgNo !== C.shown.msgNo && !(replaying && C.replay.no === H.msgNo)) {
+      C.shown.msgNo = H.msgNo; showResult(H); did = true;
+    }
+    // whose turn: shown once per turn (turnNo), when this screen is free to show it
+    const busy = C.fly || replaying || (game.state === 'rest' && performance.now() < (C.restUntil || 0));
+    if ((H.phase === 'playing' || H.phase === 'teeing') && H.cur >= 0) {
+      const key = `${H.holeIdx}:${H.turnNo}`;
+      if (key !== C.shown.turnKey && (!busy || force)) { C.shown.turnKey = key; endReplay(); C.cur = -1; beginTurn(H.cur); did = true; }
+    } else if (H.phase === 'playing' && H.cur < 0 && C.shown.waitKey !== H.seq && !busy) {
+      C.shown.waitKey = H.seq;
+      const who = C.R.players.filter((rp, i) => rp.away && !H.hs[i].done).map(rp => rp.name);
+      if (who.length) UI.toast(`Waiting for <b>${UI.esc(who.join(', '))}</b> to reconnect&hellip;`, 3000);
+    }
+    if ((H.phase === 'holeEnd' || H.phase === 'roundEnd') && C.shown.endKey !== H.holeIdx && !busy) {
+      C.shown.endKey = H.holeIdx; endReplay(); showHoleEnd(H.phase === 'roundEnd'); did = true;
+    }
+    if (H.phase === 'holeEnd' && C.shown.endKey === H.holeIdx && fresh) updateHoleEndWait();
+    if (did) { renderPlayers(); E.refreshHUD(); }
+  }
+  // is there something new in the state this screen hasn't shown yet?
+  function pendingPresent() {
+    const H = C.H; if (!H) return false;
+    return H.msgNo !== C.shown.msgNo || ((H.phase === 'playing' || H.phase === 'teeing') && H.cur >= 0 && `${H.holeIdx}:${H.turnNo}` !== C.shown.turnKey)
+      || ((H.phase === 'holeEnd' || H.phase === 'roundEnd') && C.shown.endKey !== H.holeIdx);
+  }
+  // ---------- connection: notes for guests, the watchdog, catching up, the debug panel (F9) ----------
+  const netNote = document.createElement('div'); netNote.id = 'netNote'; document.body.appendChild(netNote);
+  function updateNetNote() {
+    let t = '';
+    if (C.net && !C.net.isHost && C.active) {
+      if (C.watchdog === 2) t = 'Lost touch with the host&hellip;';
+      else if (C.watchdog === 1) t = 'Reconnecting&hellip;';
+      else if (C.hostAway) t = 'The host is away (their game is in the background). The game carries on.';
+    }
+    netNote.innerHTML = t; netNote.classList.toggle('on', !!t);
+  }
+  // Guest: no state for 6 s? Ask for it again. Nothing for 15 s? Offer a way out.
+  setInterval(() => {
+    if (!C.active || !C.net || C.net.isHost || !C.R) return;
+    const now = Date.now(), since = now - (C.lastStateAt || now);
+    if (since > 15000) { if (C.watchdog !== 2) { C.watchdog = 2; updateNetNote(); lostHost(); } }
+    else if (since > 6000 && !C.watchdog) { C.watchdog = 1; updateNetNote(); }
+    if (since > 6000 && (!C.lastAsk || now - C.lastAsk > 3000)) { C.lastAsk = now; send('stateRequest', {}); }
+  }, 1000);
+  function lostHost() {
+    if (UI.ovOpen()) return;
+    UI.ov(`<h2>Lost touch with the host</h2><p>Nothing has come from the host for a while. You can keep waiting, or go back to the menu.</p>
+      <p style="display:flex;gap:10px"><button class="primary" id="lhWait">Keep waiting</button><button class="secondary" id="lhMenu">Back to menu</button></p>`);
+    $('lhWait').onclick = () => { UI.closeOv(); C.lastStateAt = Date.now() - 6000; };
+    $('lhMenu').onclick = () => { const exit = C.onExit; quit(); if (exit) exit(); else E.showMenu(); };
+  }
+  // A tab coming back from the background: tell the others, catch up straight away
+  document.addEventListener('visibilitychange', () => {
+    if (!C.active) return;
+    if (C.net && C.net.isHost) send('hostAway', { away: document.hidden });
+    if (!document.hidden) { hostTick(); catchUp(); }
+  });
+  // skip whatever this screen was still animating if the game has moved on meanwhile
+  function catchUp() {
+    const H = C.H; if (!H) return;
+    if (C.fly && H.turnNo > 1) endFlyover();
+    if (game.state === 'flight' && C.replay && !(H.phase === 'shotInFlight' && H.shotNo === C.replay.no)) { C.restUntil = 0; endReplay(); }
+    present();
+  }
+  // Guest: rebuild everything from the state (the host's "Fix game")
+  function rebuild() {
+    if (!C.H) return;
+    if (C.H.holeIdx !== C.shown.holeIdx || !C.world) { C.R.holeIdx = C.H.holeIdx; startHole(false, { H: C.H }); return; }
+    C.shown = { holeIdx: C.shown.holeIdx }; C.replay = null; C.restUntil = 0;
+    if (game.state === 'flight') E.finishShotIfNeeded();
+    present(true);
+  }
+  // Host: the safety net in the menu. Sends the state again and has everyone rebuild from it.
+  function fixGame() {
+    if (!C.net || !C.net.isHost || !C.H) return;
+    C.H.seq++; send('state', { H: C.H, R: C.R }); send('rebuild', {});
+    rebuild(); UI.closeOv(); UI.toast('Sent the game to everyone again', 1800);
+  }
+  // the network debug panel (F9): who I am, the state, ping, the last messages
+  const dbgEl = document.createElement('pre'); dbgEl.id = 'netDebug'; document.body.appendChild(dbgEl);
+  function toggleDebug() { dbgEl.classList.toggle('on'); }
+  setInterval(() => {
+    if (!dbgEl.classList.contains('on')) return;
+    const H = C.H, n = C.net, now = Date.now();
+    if (n && !n.isHost && (!C.pingAt || now - C.pingAt > 2000)) { C.pingAt = now; send('ping', { ts: now }); }
+    const who = H && H.cur >= 0 && C.R ? C.R.players[H.cur].name : '-';
+    dbgEl.textContent = [
+      `me: ${n ? n.id : 'local'} (${!n ? 'one computer' : n.isHost ? 'host' : 'guest'})`,
+      `seq ${H ? H.seq : '-'}  hole ${H ? H.n : '-'}  phase ${H ? H.phase : '-'}  turn ${who}  shown ${C.cur >= 0 && C.P[C.cur] ? C.P[C.cur].name : '-'}`,
+      n && !n.isHost ? `ping ${C.ping != null ? C.ping + ' ms' : '...'}  last state ${C.lastStateAt ? ((now - C.lastStateAt) / 1000).toFixed(1) + ' s ago' : '-'}` : n ? `guests ${n.conns.size} (fast ${n.fast.size})` : '',
+      ...(n ? n.log.slice().reverse().map(([t, d, ty]) => `${((now - t) / 1000).toFixed(1).padStart(5)} s  ${d === 'in' ? '<-' : '->'} ${ty}`) : []),
+    ].join('\n');
+  }, 250);
+  // the message after a shot, in this player's units; and the automatic celebrate or facepalm
+  function showResult(H) {
+    const p = H.shot ? C.P[H.shot.pid] : null;
+    let msg = H.msg.startsWith('@dist:') ? `${fmtDist(+H.msg.slice(6), { round: true })} to the pin` : H.msg;
+    if (p && H.mull && H.mull.pid === p.id && mine(p) && RS.mulligansLeft(C.R, C.world, p.id) > 0 && H.phase === 'shotInFlight') {
+      const n = RS.mulligansLeft(C.R, C.world, p.id); msg += ` <span class="small">&middot; <b>R</b> for a mulligan (${n === Infinity ? 'unlimited' : n + ' left'})</span>`;
+    }
+    UI.toast(msg, 3200);
+    if (p && H.msgNo === H.shotNo && H.shot) {
+      if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
+      if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
+    }
+  }
+  // Every ball comes from the state: drawn where it lies unless that player has holed out or
+  // picked up, or hasn't teed off yet. The one in the air on this screen is drawn by the replay.
+  function renderBalls() {
+    if (!C.H || !C.world) return;
+    C.P.forEach((p, i) => {
+      if (C.replay && C.replay.pid === i && game.state === 'flight') return;
+      if (C.cur === i && mine(p) && (game.state === 'aim' || game.state === 'address')) return; // the ball I'm about to hit
+      const h = C.H.hs[i], show = h.teedOff && !h.done;
+      p.ball.setVisible(show);
+      if (show) { const y = E.visualGround(h.bx, h.bz); p.ball.set(h.bx, y, h.bz, y); }
+    });
+  }
+  // the replay of the last shot on this screen is over: tidy up the golfer who hit it
+  function endReplay() {
+    const r = C.replay; if (!r) return;
+    C.replay = null;
+    const p = C.P[r.pid]; if (!p) return;
+    if (game.state === 'flight') E.finishShotIfNeeded();
+    p.golfer.pose(0);
+    if (mine(p)) stepAside(p); // out of the way of whoever plays next (their presence tells the others)
+    standGolfer(p);
+    renderBalls();
+  }
+  // show a new turn on this screen (present() calls it once per turn)
+  function beginTurn(id) {
+    const prev = C.prevTurn; C.cur = id; C.prevTurn = id;
     const p = curP(), W = C.world;
     // the others stand (or sit in their carts) where they are; online, my own golfer carries on as it was
     const me = ctlP();
@@ -673,106 +849,75 @@ export function createCourse(E) {
     E.refreshHUD();
   }
 
+  // I hit the ball. The host applies the rules straight away; a guest sends the shot to the host
+  // (and to everyone, who replay it). It counts once the host's state says so.
   function onStrike(res) {
     const p = curP();
     noteStrike(p, res);
-    send('shot', { pid: p.id, res }, true);
+    C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + 1, t0: performance.now(), dur: res.duration || 6 };
+    if (isHost()) {
+      if (C.net) send('shot', { pid: p.id, res });
+      // on one computer, the replay on this screen ends the pause; online it's the host's clock
+      if (RS.applyShot(C.H, C.R, C.world, p.id, res, Date.now(), { local: !C.net })) commit();
+    } else send('shot', { pid: p.id, res }, true);
   }
   function noteStrike(p, res) {
-    // a tee shot can be taken again (a mulligan): remember how things were before it
-    C.mull = !p.hs.teedOff ? { pid: p.id, hs: Object.assign({}, p.hs), hole: C.world.n } : (C.mull && C.mull.pid === p.id ? null : C.mull);
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
     if (C.shots.length > 40) C.shots.shift();
-    p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie }; // for stroke and distance
+    if (p.hs) p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie };
     if (C.slope) C.slope.obj.visible = false;
   }
-
+  // The replay of a shot finished on this screen. Nothing about the game depends on this, except on
+  // a single computer, where the pause after the shot starts now (there's nobody else to wait for).
   function onShotEnd(res) {
-    const p = curP();
-    if (!isHost()) { // online guest: the host applies the rules and sends the result
-      p.x = p.golfer.root.position.x; p.z = p.golfer.root.position.z; p.heading = res.yaw;
-      if (C.pendingSync) applySync(C.pendingSync);
-      return;
-    }
-    const hs = p.hs, W = C.world, def = W.def;
-    hs.strokes += 1; hs.teedOff = true;
-    let msg = '', pen = 0;
-    // where the golfer stands now: where they played from, facing the shot
-    p.x = p.golfer.root.position.x; p.z = p.golfer.root.position.z;
-    p.heading = res.yaw;
-    if (res.holed) {
-      hs.done = true; hs.bx = W.cupX; hs.bz = W.cupZ;
-      msg = `<b>${scoreName(hs.strokes, def.par)}</b> ${UI.esc(p.name)} holes out in ${hs.strokes}.`;
-      if (hs.strokes <= def.par - 1) { SFX.playCup(); emoteFor(p, 5); } // birdie or better: celebrate
-    } else if (res.water) {
-      pen = 1; const d = waterDrop(W, res); hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie;
-      msg = 'Splash! <b>One-stroke penalty</b>: drop where it went in.'; emoteFor(p, 6);
-    } else if (isOutOfBounds(res)) {
-      pen = 1; hs.bx = hs.prev.x; hs.bz = hs.prev.z; hs.lie = hs.prev.lie;
-      msg = '<b>Out of bounds</b>: stroke and distance. Play again from where you were.'; emoteFor(p, 6);
-    } else {
-      hs.bx = res.end.x; hs.bz = res.end.z; hs.lie = res.surf;
-      if (hs.lie === 'path') { // free relief from the cart path
-        const d = cartPathRelief(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ });
-        if (d) { hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie; msg = '<b>Free relief</b> from the cart path: dropped beside it, no nearer the hole.'; }
-      }
-    }
-    hs.strokes += pen;
-    const cupD = Math.hypot(hs.bx - W.cupX, hs.bz - W.cupZ);
-    if (!hs.done && hs.lie === 'green' && isGimme(cupD, C.R.setup.gimmes)) { hs.strokes += 1; hs.done = true; msg = `Gimme! <b>${UI.esc(p.name)}</b> is in for ${hs.strokes} (${scoreName(hs.strokes, def.par).toLowerCase()}).`; }
-    const lim = strokeLimit(def.par, C.R.setup.maxDouble);
-    if (!hs.done && hs.strokes >= lim) { hs.strokes = lim; hs.done = true; hs.picked = true; msg = `${UI.esc(p.name)} picks up at double par (${lim}).`; }
-    if (!hs.done && !msg) msg = `${fmtDist(cupD, { round: true })} to the pin`;
-    // the best shots of the round, for a replay later
-    const best = C.best[p.id] || (C.best[p.id] = {});
-    if (res.club === 'D' && (!best.drive || res.total > best.drive.res.total)) best.drive = { hole: W.n, res };
-    if (res.holed && (!best.putt || res.total > best.putt.res.total)) best.putt = { hole: W.n, res };
-    const baseMsg = msg;
-    if (mine(p) && C.mull && C.mull.pid === p.id && mulligansLeft(p) > 0) msg += ` <span class="small">&middot; <b>R</b> for a mulligan (${mulligansLeft(p) === Infinity ? 'unlimited' : mulligansLeft(p) + ' left'})</span>`;
-    UI.toast(msg, 3200);
-    C.wait = hs.done ? 2.8 : C.mull && C.mull.pid === p.id && mulligansLeft(p) > 0 ? 3.2 : 2.2;
-    send('sync', { hs: allHs(), msg: baseMsg, wait: C.wait, mull: C.mull ? C.mull.pid : null, players: C.R.players.map(rp => ({ mulligans: rp.mulligans, left: rp.left })) });
-    save(); renderPlayers(); E.refreshHUD();
-  }
-
-  function holeComplete() {
-    const W = C.world, def = W.def, R = C.R;
-    R.lastScores = {};
-    for (const p of C.P) { R.players[p.id].card[def.n] = p.hs.strokes; if (p.hs.picked) R.players[p.id].picked[def.n] = true; R.lastScores[p.id] = p.hs.strokes; }
-    R.order = C.order; R.holeIdx++; R.hole = null;
-    const last = R.holeIdx >= holeNums().length;
-    E.exitAddress(); game.state = 'between'; E.refreshHints();
-    send('holeEnd', { R, last });
-    if (C.net) { showHoleEnd(last); return; }
-    if (last) {
-      clearSave();
-      CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
-      const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]);
-      SFX.playCup();
-    } else {
-      try { localStorage.setItem(SAVE_KEY, JSON.stringify(R)); } catch (e) { /* ignore */ }
-      CU.showScorecard(R, def.n, null, `After hole ${def.n}`, [{ label: `Hole ${holeNums()[R.holeIdx]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); startHole(false); } }, { label: 'Menu', onClick: () => E.showMenu() }]);
+    const r = C.replay, p = r ? C.P[r.pid] : curP();
+    if (p && mine(p)) { p.x = p.golfer.root.position.x; p.z = p.golfer.root.position.z; p.heading = res.yaw; }
+    const H = C.H;
+    C.restUntil = performance.now() + (H && H.shot ? Math.min(H.shot.pause, 2600) : 1500);
+    if (!C.net && H && H.phase === 'shotInFlight') C.localResolveAt = performance.now() + (H.shot ? H.shot.pause : 2200);
+    present();
+    // best shots of the round, for a replay later
+    if (p) {
+      const best = C.best[p.id] || (C.best[p.id] = {});
+      if (res.club === 'D' && (!best.drive || res.total > best.drive.res.total)) best.drive = { hole: C.world.n, res };
+      if (res.holed && (!best.putt || res.total > best.putt.res.total)) best.putt = { hole: C.world.n, res };
     }
   }
 
-  // The scorecard between holes in an online round (the host moves everyone on)
+  // The scorecard at the end of a hole. Online, "Next hole" says you're ready; the host moves
+  // everyone on when all are ready, or after 20 s. On one computer, the button just goes on.
   // fun stats for the end of the round
   function funStats(R) {
     const hit = R.players.filter(p => p.ranOver).map(p => `${UI.esc(p.name)} ${p.ranOver}`);
     return hit.length ? `<br><small>Pedestrians hit: ${hit.join(', ')}</small>` : '';
   }
   function showHoleEnd(last) {
-    const R = C.R, n = holeNums()[R.holeIdx - 1];
+    const R = C.R, n = holeNums()[R.holeIdx], H = C.H;
     E.exitAddress(); game.state = 'between'; E.refreshHints();
-    const host = isHost();
-    const leave = { label: 'Leave game', onClick: leaveOnline };
-    const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave])
-      : host ? [{ label: `Hole ${holeNums()[R.holeIdx]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); startHole(false); } }, leave]
-        : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave];
-    CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
-    if (!host) $('scB0').disabled = true;
+    if (last && isHost()) { if (!C.net) clearSave(); else save(); }
+    if (!C.net) {
+      if (last) CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
+      else CU.showScorecard(R, n, null, `After hole ${n}`, [{ label: `Hole ${holeNums()[R.holeIdx + 1]} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); nextHole(); } }, { label: 'Menu', onClick: () => E.showMenu() }]);
+    } else {
+      const host = isHost(), leave = { label: 'Leave game', onClick: leaveOnline };
+      const me = myPlayer();
+      const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave])
+        : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } }, leave];
+      CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
+      if (last && !host) $('scB0').disabled = true;
+      if (!last) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
+    }
     if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup(); }
   }
+  // "Next hole in 14 s · waiting for Ann, Ben"
+  function updateHoleEndWait() {
+    const el = $('heWait'), H = C.H; if (!el || !H || H.phase !== 'holeEnd') return;
+    const left = Math.max(0, Math.ceil((RS.NEXT_HOLE_WAIT - (Date.now() - H.holeEndAt)) / 1000));
+    const waiting = C.R.players.map((rp, i) => (!rp.left && !rp.away && !H.ready[i] ? rp.name : null)).filter(Boolean);
+    el.innerHTML = `Next hole in ${left} s${waiting.length ? ` &middot; waiting for ${UI.esc(waiting.join(', '))}` : ''}`;
+    const b = $('scB0'); if (b && C.shown.ready) { b.disabled = true; b.innerHTML = 'Ready &#x2714;'; }
+  }
+  setInterval(() => { if (C.active && C.net && C.H && C.H.phase === 'holeEnd') updateHoleEndWait(); }, 500);
 
   // ---------- riding in someone else's cart ----------
   function enterRide(p, q) {
@@ -869,43 +1014,28 @@ export function createCourse(E) {
     return { x: t.x - f.x * back + r.x * out * side, z: t.z - f.z * back + r.z * out * side };
   }
 
-  // ---------- mulligans ----------
-  function mulligansLeft(p) {
-    const m = C.R.setup.mulligans || 'off'; if (m === 'off') return 0; if (m === 'any') return Infinity;
-    const used = C.R.players[p.id].mulligans || {}, nine = C.world.n <= 9 ? 'out' : 'in';
-    return used[nine] ? 0 : 1;
-  }
+  // ---------- mulligans and unplayable: asked of the host (on one computer, done straight away) ----------
+  function mulligansLeft(p) { return C.world ? RS.mulligansLeft(C.R, C.world, p.id) : 0; }
+  const mullFor = p => !!(C.H && C.H.mull && C.H.mull.pid === p.id);
   function mulligan() {
-    const M = C.mull; if (!M || M.hole !== C.world.n) return false;
-    const p = C.P[M.pid];
-    if (!isHost()) { if (mine(p)) send('action', { a: 'mulligan', pid: p.id }); return true; }
+    const p = myPlayer(); if (!p || !mullFor(p)) return false;
     if (mulligansLeft(p) <= 0) { UI.toast('No mulligans left on this nine', 1500); return true; }
     if (game.state === 'flight' || game.state === 'address') return true;
-    const rp = C.R.players[p.id], nine = C.world.n <= 9 ? 'out' : 'in';
-    rp.mulligans = rp.mulligans || {}; rp.mulligans[nine] = (rp.mulligans[nine] || 0) + 1;
-    p.hs = Object.assign({}, M.hs); C.mull = null; C.wait = 0;
-    if (p.inCart) leaveCart(p);
-    E.finishShotIfNeeded(); p.ball.setVisible(false); UI.hideCarryCard();
-    C.cur = -1; beginTurn(p.id);
-    UI.toast(`<b>Mulligan!</b> ${UI.esc(p.name)} hits again from the tee, no penalty.`, 2400);
-    save(); renderPlayers();
+    if (!isHost()) { send('req', { a: 'mulligan', pid: p.id }); return true; }
+    if (RS.applyMulligan(C.H, C.R, C.world, p.id, Date.now())) {
+      E.finishShotIfNeeded(); UI.hideCarryCard(); if (p.inCart) leaveCart(p);
+      commit();
+    }
     return true;
   }
-
-  // ---------- unplayable ----------
-  // target: a player the host is acting for (online); otherwise whoever is playing here
-  function unplayable(target) {
-    const p = target || curP(), W = C.world; if (!p || p.hs.done) return;
-    if (!target && !(game.state === 'aim' || game.state === 'address')) return;
-    if (!isHost()) { E.exitAddress(); send('action', { a: 'unplayable', pid: p.id }); return; }
+  function unplayable() {
+    const p = curP(), W = C.world; if (!p || !mine(p) || p.hs.done || !(game.state === 'aim' || game.state === 'address')) return;
     if (p.hs.lie === 'tee' && !p.hs.teedOff) { UI.toast('You are on the tee: just hit it!', 1500); return; }
     const d = unplayableDrop(W, { x: p.hs.bx, z: p.hs.bz }, { x: W.cupX, z: W.cupZ }, p.hs.lie === 'sand' ? 'sand' : null);
     if (!d) { UI.toast('Nowhere to drop within two club lengths. Play it, or take stroke and distance.', 2500); return; }
     E.exitAddress();
-    p.hs.strokes += 1; p.hs.bx = d.x; p.hs.bz = d.z; p.hs.lie = d.lie;
-    if (C.net) { C.cur = -1; beginTurn(p.id); } else goToBall(p);
-    UI.toast(`Unplayable: <b>one-stroke penalty</b>. Dropped within two club lengths (${UI.esc(d.lie)}).`, 2600);
-    save(); renderPlayers();
+    if (!isHost()) { send('req', { a: 'unplayable', pid: p.id }); return; }
+    if (RS.applyUnplayable(C.H, C.R, C.world, p.id, Date.now())) commit();
   }
 
   // ---------- reading the green: little balls rolling downhill ----------
@@ -1087,7 +1217,7 @@ export function createCourse(E) {
     if (me && C.presT <= 0) {
       C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
       const m = presence(me), key = JSON.stringify(m);
-      if (key !== C.lastPres || (C.presIdle = (C.presIdle || 0) + 1) > 10) { C.lastPres = key; C.presIdle = 0; send('presence', m, true); }
+      if (key !== C.lastPres || (C.presIdle = (C.presIdle || 0) + 1) > 10) { C.lastPres = key; C.presIdle = 0; m.ts = Date.now(); C.net.sendFast('presence', m, true); }
     }
     // smooth the other players towards what they last sent
     for (const q of C.P) {
@@ -1121,6 +1251,7 @@ export function createCourse(E) {
   }
   function applyPresence(m) {
     const q = C.P[m.pid]; if (!q || mine(q) || !C.world) return;
+    if (m.ts && q.net && q.net.ts && m.ts <= q.net.ts) return; // arrived late (the fast channel isn't in order): a newer one is already here
     // getting into or out of carts
     if (m.inCart && !q.inCart) { if (q.ride != null) leaveRideVisual(q); q.inCart = true; q.cart.setDriver(q.golfer, E.scene); }
     if (!m.inCart && q.inCart) { q.cart.setDriver(null, E.scene); q.inCart = false; }
@@ -1158,18 +1289,11 @@ export function createCourse(E) {
       const away = (mv === 'walk' || mv === 'cart' || mv === 'ride') && me.hs && me.hs.teedOff && !me.hs.done;
       me.beacon.visible = away; if (away) me.beacon.position.set(me.hs.bx, W.height(me.hs.bx, me.hs.bz) + 3.5, me.hs.bz);
     }
-    // after a shot: wait a moment, then whoever is next
-    if (game.state === 'rest' && C.wait > 0) {
-      C.wait -= dt;
-      if (C.wait <= 0) {
-        if (p) {
-          p.golfer.pose(0); p.ball.setVisible(!p.hs.done); if (!p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); }
-          if (mine(p)) stepAside(p); // out of the way of whoever plays next (their presence tells the others)
-          standGolfer(p);
-        }
-        if (C.pendingTurn) applyTurn(C.pendingTurn); else nextTurn();
-      }
+    // after a shot: on one computer the pause starts when the replay ends; then show what's next
+    if (!C.net && C.H && C.H.phase === 'shotInFlight' && C.localResolveAt && performance.now() >= C.localResolveAt) {
+      C.localResolveAt = 0; RS.resolveShot(C.H, C.R, C.world, Date.now()); commit();
     }
+    if (C.H && pendingPresent()) present();
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
     if (C.net) { netFrame(dt); }
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
@@ -1255,7 +1379,7 @@ export function createCourse(E) {
     renderPlayers();
   }
   const SURF_NAMES = { tee: 'tee', fairway: 'fairway', fringe: 'fringe', green: 'green', rough: 'rough', sand: 'bunker', path: 'cart path', ob: 'out of bounds', water: 'water' };
-  function renderPlayers() { if (C.active && C.P.length && C.P[0].hs) CU.renderPlayers(C.R, C.P, C.cur, C.order); }
+  function renderPlayers() { if (C.active && C.P.length && C.P[0].hs) CU.renderPlayers(C.R, C.P, C.H && C.H.cur >= 0 ? C.H.cur : C.cur, C.order); } // who's up: straight from the state
   function drawMap() {
     const p = curP(); if (!C.map || !C.world) return;
     const atBall = p && (game.state === 'aim' || game.state === 'address');
@@ -1285,7 +1409,7 @@ export function createCourse(E) {
     else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
     else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...(game.lie === 'green' ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : []), ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
-    else if (st === 'rest') H([['Space', 'Next player'], ...(C.mull && C.mull.pid === C.cur && mine(curP()) && mulligansLeft(curP()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
+    else if (st === 'rest') H([['Space', 'Next player'], ...(myPlayer() && mullFor(myPlayer()) && mulligansLeft(myPlayer()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
     else if (st === 'between') H([['Tab', 'Scorecard']]);
     else if (st === 'flight') H([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], ['Tab', 'Scorecard']]);
     else return false; // address and flight use the engine's hints
@@ -1301,6 +1425,7 @@ export function createCourse(E) {
     const p = ctlP();                          // the golfer these keys move: always your own online
     if (p && p.rag && k !== 'tab') return true; // knocked over: wait to get up
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
+    if (k === 'f9') { e.preventDefault(); toggleDebug(); return true; }
     if (/^[1-8]$/.test(k) && st !== 'address') { emote(+k - 1); return true; }
     if (k === 'b' && st !== 'address' && st !== 'rangefinder') { if (!e.repeat) openWheel(); return true; }
     if (k === 'y' && other) { toggleWatch(); return true; }
@@ -1310,13 +1435,13 @@ export function createCourse(E) {
       if (k === 't') { if (other) travelNearBall(p); else fastTravel(); return true; }
       return true;
     }
-    if (k === 'r' && C.mull && C.P[C.mull.pid] && mine(C.P[C.mull.pid]) && st !== 'address' && st !== 'flight' && st !== 'between') { if (mulligan()) return true; }
+    if (k === 'r' && myPlayer() && mullFor(myPlayer()) && st !== 'address' && st !== 'flight' && st !== 'between') { if (mulligan()) return true; }
     if (st === 'flyover') { endFlyover(); return true; }
     if (st === 'rangefinder') {
       if (k === 'v') { closeRangefinder(); return true; }
       return true; // arrows are read every frame
     }
-    if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); if (C.wait > 0) C.wait = 0.01; return true; }
+    if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); C.restUntil = 0; if (!C.net && C.localResolveAt) C.localResolveAt = 1; return true; }
     if (!p) return false;
     if (k === 'k') { if (!e.repeat) beerKey(p, st); return true; }
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
@@ -1423,7 +1548,7 @@ export function createCourse(E) {
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
-    startOnline, joinOnline, leaveOnline, get online() { return !!C.net; },
+    startOnline, joinOnline, leaveOnline, fixGame, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
