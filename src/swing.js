@@ -13,9 +13,9 @@
 // The old vertical swing (pull down, push up) is still an option (settings.swingStyle).
 
 const ACC_PX = 110;     // pixels of drift for a full "1.0" accuracy error
-const TURN_PX = 10;     // how far back from the top you must move to start the downswing
-const START_PX = 8;     // movement back from the ball before a swing starts
-const MIN_SWING_PX = 22; // smaller than this is a waggle, not a swing
+const TURN_PX = 8;     // how far back from the top you must move to start the downswing
+const START_PX = 6;     // movement back from the ball before a swing starts
+const MIN_SWING_PX = 12; // smaller than this is a waggle, not a swing (small, so short putts work)
 // Live club sensitivity: how much more mouse travel a full swing needs than with click-to-swing
 export const SENS = { low: 2.2, medium: 1.6, high: 1.0 };
 
@@ -122,13 +122,13 @@ export class SwingInput {
   step(dd) {
     const s = this.s, now = performance.now();
     if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
-    if (s.phase === 'idle' && s.b > START_PX * this.sens) {
+    if (s.phase === 'idle' && s.b > START_PX) {
       Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0 });
     }
     if (s.phase === 'back') {
       if (s.b > s.max) { s.max = s.b; s.tTop = now; }
-      if (s.max > MIN_SWING_PX * this.sens && s.b < s.max - TURN_PX * this.sens) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
-      else if (s.b < START_PX * 0.5 * this.sens) { s.phase = 'idle'; } // a waggle, not a swing
+      if (s.max > MIN_SWING_PX && s.b < s.max - TURN_PX) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
+      else if (s.b < START_PX * 0.5) { s.phase = 'idle'; } // a waggle, not a swing
     } else if (s.phase === 'down') {
       if (s.b > s.max) { s.phase = 'back'; s.max = s.b; s.tTop = now; }
       else {
