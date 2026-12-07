@@ -30,7 +30,12 @@ import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } f
 const SAVE_KEY = 'fairway-friends-round-v1';
 const WALK = 2.4, RUN = 5.2;             // m/s (the cart is much quicker: 13 m/s, 18 with boost)
 const NEAR_BALL = 4, NEAR_CART = 3.5;
-export const EMOTES = [['\u{1F44B}', 'Hi!'], ['\u{1F44F}', 'Nice shot!'], ['\u{1F602}', 'Haha'], ['\u{1F62E}', 'Wow!'], ['\u{1F525}', 'On fire!'], ['\u{1F62C}', 'Unlucky']];
+// Emotes: [emoji, bubble text, name, seconds]. Each is a gesture the golfer performs (golfer.js applyEmote).
+export const EMOTES = [
+  ['\u{1F44B}', 'Hi!', 'Wave', 1.8], ['\u{1F44D}', 'Nice!', 'Thumbs up', 1.6], ['\u{1F44F}', 'Nice shot!', 'Clap', 1.95], ['\u{1F595}', '', 'Middle finger', 1.6],
+  ['\u{1F602}', 'Haha', 'Laugh', 1.9], ['\u{1F64C}', 'Yes!', 'Celebrate', 1.8], ['\u{1F926}', 'Oh no', 'Facepalm', 1.9], ['\u{1F37A}', 'Cheers!', 'Cheers', 1.7],
+];
+const FINGER = 3;
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
 const $ = UI.$;
 
@@ -128,7 +133,7 @@ export function createCourse(E) {
   function start(setup) {
     UI.closeOv();
     const rnd = Math.random;
-    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null,
+    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, card: {}, picked: {} })), hole: null };
     begin();
     startHole(false);
@@ -139,7 +144,7 @@ export function createCourse(E) {
     attachNet(net);
     if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
     UI.closeOv();
-    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null,
+    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, card: {}, picked: {} })), hole: null };
     send('start', { R: C.R });
     begin(); startHole(false);
@@ -167,6 +172,7 @@ export function createCourse(E) {
       if (m.a === 'mulligan') mulligan();
     });
     net.on('emote', m => showEmote(m.pid, m.e));
+    net.on('cfg', m => { if (!net.isHost && C.R) C.R.cheeky = m.cheeky; });
     net.on('left', m => { if (!net.isHost) markLeft(m.pid); });
     net.on('peer-left', (m, from) => { if (!net.isHost || !C.R) return; C.R.players.forEach((rp, i) => { if (rp.owner === from && !rp.left) { markLeft(i); send('left', { pid: i }); } }); });
     const hostGone = why => {
@@ -233,15 +239,65 @@ export function createCourse(E) {
     E.startFlight(m.res);
   }
   // ---------- emotes and name tags ----------
+  // the middle finger can be switched off; online the host's choice counts for everyone
+  const cheeky = () => (C.net && !isHost() ? !(C.R && C.R.cheeky === false) : settings.cheekyEmotes !== false);
   function showEmote(pid, i) {
-    const p = C.P[pid], e = EMOTES[i]; if (!p || !e) return;
-    const b = p.tag.querySelector('.nb'); b.textContent = `${e[0]} ${e[1]}`; b.classList.add('on');
+    const p = C.P[pid], e = EMOTES[i]; if (!p || !e || (i === FINGER && !cheeky())) return;
+    const b = p.tag.querySelector('.nb'); b.textContent = e[1] ? `${e[0]} ${e[1]}` : e[0]; b.classList.add('on');
     clearTimeout(p.emoteT); p.emoteT = setTimeout(() => b.classList.remove('on'), 2600);
-    p.emoteJump = 0.6;
+    p.emo = { i, t: 0, claps: 0 };
+    const g = emoteGain(p);
+    if (i === 4) SFX.playLaugh(g);
+    if (i === 5) SFX.playCheer(g);
   }
+  // sounds are quieter for golfers further from the camera
+  function emoteGain(p) { const c = E.camera.position, r = p.golfer.root.position; return Math.max(0.12, 1 - Math.hypot(c.x - r.x, c.z - r.z) / 60); }
+  function swingingNow(p) { return C.cur === p.id && game.state === 'address' && (mine(p) || !C.net) || (p.net && p.net.st === 'address' && !mine(p)); }
   function emote(i) {
     const p = myPlayer(); if (!p) return;
+    if (i === FINGER && !cheeky()) { UI.toast('Cheeky emotes are off in this game', 1200); return; }
+    if (swingingNow(p)) return;
     showEmote(p.id, i); send('emote', { pid: p.id, e: i }, true);
+  }
+  // an emote for any player (the host uses it for the automatic celebrate and facepalm)
+  function emoteFor(p, i) { showEmote(p.id, i); send('emote', { pid: p.id, e: i }, true); }
+  function emoteFrame(dt) {
+    for (const q of C.P) {
+      const m = q.emo; if (!m) continue;
+      const dur = EMOTES[m.i][3];
+      if (swingingNow(q)) { q.emo = null; continue; }
+      m.t += dt;
+      const w = Math.min(1, m.t / 0.25, Math.max(0, (dur - m.t) / 0.3));
+      q.golfer.applyEmote(m.i, m.t, w);
+      if (m.i === 2) { const n = Math.floor((m.t - 0.2) / 0.32); if (n > m.claps && n <= 5) { m.claps = n; SFX.playClap(emoteGain(q)); } }
+      // celebrate: a little hop (not in a cart, and not on top of a real jump)
+      if (m.i === 5 && !q.inCart && q.ride == null && !q.jump && game.state !== 'address') {
+        const r = q.golfer.root.position, u = (m.t - 0.3) / 0.45;
+        r.y = E.visualGround(r.x, r.z) + (u > 0 && u < 1 ? Math.sin(Math.PI * u) * 0.22 : 0);
+      }
+      if (m.t >= dur) { q.emo = null; q.golfer.applyEmote(m.i, m.t, 0); }
+    }
+  }
+  // the emote wheel: hold B, point with the mouse, let go
+  const wheel = document.createElement('div'); wheel.id = 'emoteWheel';
+  wheel.innerHTML = EMOTES.map((e, i) => `<div class="ew" data-i="${i}" style="--a:${i * 45}deg"><b>${e[0]}</b><span>${i + 1} ${e[2]}</span></div>`).join('') + '<div class="ewMid">Emotes</div>';
+  document.body.appendChild(wheel);
+  function openWheel() {
+    if (C.wheel) return;
+    C.wheel = { x: 0, y: 0, sel: -1 };
+    wheel.querySelectorAll('.ew').forEach(el => el.classList.toggle('off', +el.dataset.i === FINGER && !cheeky()));
+    wheel.classList.add('on'); wheelSel();
+  }
+  function wheelSel() {
+    const w = C.wheel, d = Math.hypot(w.x, w.y);
+    w.sel = d < 28 ? -1 : ((Math.round(Math.atan2(w.x, -w.y) / (Math.PI / 4)) % 8) + 8) % 8;
+    if (w.sel === FINGER && !cheeky()) w.sel = -1;
+    wheel.querySelectorAll('.ew').forEach(el => el.classList.toggle('sel', +el.dataset.i === w.sel));
+  }
+  function closeWheel(play) {
+    if (!C.wheel) return;
+    const sel = C.wheel.sel; C.wheel = null; wheel.classList.remove('on');
+    if (play && sel >= 0) emote(sel);
   }
   const headV = new THREE.Vector3();
   function updateTags() {
@@ -475,13 +531,13 @@ export function createCourse(E) {
     if (res.holed) {
       hs.done = true; hs.bx = W.cupX; hs.bz = W.cupZ;
       msg = `<b>${scoreName(hs.strokes, def.par)}</b> ${UI.esc(p.name)} holes out in ${hs.strokes}.`;
-      if (hs.strokes <= def.par - 1) SFX.playCup();
+      if (hs.strokes <= def.par - 1) { SFX.playCup(); emoteFor(p, 5); } // birdie or better: celebrate
     } else if (res.water) {
       pen = 1; const d = waterDrop(W, res); hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie;
-      msg = 'Splash! <b>One-stroke penalty</b>: drop where it went in.';
+      msg = 'Splash! <b>One-stroke penalty</b>: drop where it went in.'; emoteFor(p, 6);
     } else if (isOutOfBounds(res)) {
       pen = 1; hs.bx = hs.prev.x; hs.bz = hs.prev.z; hs.lie = hs.prev.lie;
-      msg = '<b>Out of bounds</b>: stroke and distance. Play again from where you were.';
+      msg = '<b>Out of bounds</b>: stroke and distance. Play again from where you were.'; emoteFor(p, 6);
     } else {
       hs.bx = res.end.x; hs.bz = res.end.z; hs.lie = res.surf;
       if (hs.lie === 'path') { // free relief from the cart path
@@ -846,6 +902,8 @@ export function createCourse(E) {
   }
   function netFrame(dt) {
     const me = myPlayer();
+    // the host's Cheeky emotes option counts for everyone in the game
+    if (isHost() && C.R && C.R.cheeky !== (settings.cheekyEmotes !== false)) { C.R.cheeky = settings.cheekyEmotes !== false; send('cfg', { cheeky: C.R.cheeky }); }
     C.presT -= dt;
     if (me && C.presT <= 0) {
       C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
@@ -933,7 +991,7 @@ export function createCourse(E) {
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
     if (C.net) { netFrame(dt); }
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
-    for (const q of C.P) if (q.emoteJump > 0) { q.emoteJump -= dt; if (!q.inCart && q.ride == null && game.state !== 'address' && (q !== p || game.state !== 'aim')) q.golfer.root.position.y = E.visualGround(q.golfer.root.position.x, q.golfer.root.position.z) + Math.max(0, Math.sin(q.emoteJump / 0.6 * Math.PI * 2)) * 0.12; }
+    emoteFrame(dt);
     updateTags();
     if (C.slope || C.slopeOn) updateSlope(dt);
     mapT -= dt; if (mapT <= 0) { mapT = 0.25; drawMap(); }
@@ -1031,16 +1089,16 @@ export function createCourse(E) {
     const other = C.net && !myTurn(), mv = moveState();
     if (other && st !== 'flyover' && st !== 'between' && st !== 'rangefinder') {
       const nm = UI.esc(curP().name), watch = ['Y', C.watch ? 'Stop watching' : `Watch ${nm}`];
-      if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
-      else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
-      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], watch, ['1-6', ' Emotes'], ['Tab', 'Card']]);
+      if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
+      else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
+      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
       return true;
     }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
-    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Tab', 'Card']]);
+    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes'], ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
-    else if (st === 'spectate') H([['Tab', 'Scorecard'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Mouse', ' Look (drag)']]);
-    else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['1-6', ' Emotes'], ['Tab', 'Scorecard']]);
+    else if (st === 'spectate') H([['Tab', 'Scorecard'], ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
+    else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
     else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...(game.lie === 'green' ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : []), ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
     else if (st === 'rest') H([['Space', 'Next player'], ...(C.mull && C.mull.pid === C.cur && mine(curP()) && mulligansLeft(curP()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
@@ -1058,7 +1116,8 @@ export function createCourse(E) {
     const st = other && ['flight', 'rest'].includes(game.state) ? moveState() : game.state;
     const p = ctlP();                          // the golfer these keys move: always your own online
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
-    if (/^[1-6]$/.test(k) && (C.net || C.P.length > 1) && st !== 'address') { emote(+k - 1); return true; }
+    if (/^[1-8]$/.test(k) && st !== 'address') { emote(+k - 1); return true; }
+    if (k === 'b' && st !== 'address' && st !== 'rangefinder') { if (!e.repeat) openWheel(); return true; }
     if (k === 'y' && other) { toggleWatch(); return true; }
     if (other && k === ' ' && game.state === 'flight') return false; // fast-forward their ball on my screen
     if (st === 'ride') {
@@ -1114,7 +1173,7 @@ export function createCourse(E) {
     }
     return false;
   }
-  function keyup() {}
+  function keyup(e, k) { if (k === 'b') closeWheel(true); }
   function escape() {
     if (!C.active) return false;
     if (game.state === 'rangefinder') { closeRangefinder(); return true; }
@@ -1150,6 +1209,11 @@ export function createCourse(E) {
       if (locked) { C.rf.cx = Math.max(-innerWidth / 2, Math.min(innerWidth / 2, C.rf.cx + e.movementX)); C.rf.cy = Math.max(-innerHeight / 2, Math.min(innerHeight / 2, C.rf.cy + e.movementY)); }
       else { const r = E.renderer.domElement.getBoundingClientRect(); C.rf.cx = e.clientX - r.left - r.width / 2; C.rf.cy = e.clientY - r.top - r.height / 2; }
       return;
+    }
+    if (C.wheel) {
+      if (locked) { C.wheel.x += e.movementX || 0; C.wheel.y += e.movementY || 0; const d = Math.hypot(C.wheel.x, C.wheel.y); if (d > 120) { C.wheel.x *= 120 / d; C.wheel.y *= 120 / d; } }
+      else { C.wheel.x = e.clientX - innerWidth / 2; C.wheel.y = e.clientY - innerHeight / 2; }
+      wheelSel(); return;
     }
     if (!['walk', 'cart', 'ride'].includes(moveState())) return;
     if (!locked && !C.drag) return;

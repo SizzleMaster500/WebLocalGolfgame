@@ -207,3 +207,40 @@ export function playJumpLand(surf = 'rough', gain = 1) {
   if (surf === 'path') burst('bandpass', 1600, 1.4, t, 0.002, 0.08 * gain, 0.06);
   else burst('bandpass', surf === 'sand' ? 1100 : 2200, 0.8, t, 0.004, 0.09 * gain, surf === 'sand' ? 0.18 : 0.1);
 }
+
+// Emotes. gain 0..1 makes golfers further away quieter.
+// A clap: two short bursts of filtered noise (the palms) with a little body
+export function playClap(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003, f = 1100 + Math.random() * 500;
+  burst('bandpass', f, 1.1, t, 0.001, 0.32 * gain, 0.045);
+  burst('highpass', 2600, 0.7, t + 0.004, 0.001, 0.12 * gain, 0.03);
+  tone('sine', 220, 150, t, 0.001, 0.04 * gain, 0.03);
+}
+// A laugh: five "ha"s, a buzzy voice through two vowel filters, falling in pitch
+export function playLaugh(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t0 = ctx.currentTime + 0.01, base = 190 + Math.random() * 60;
+  for (let i = 0; i < 5; i++) {
+    const t = t0 + i * 0.17, f0 = base * (1.12 - i * 0.05);
+    const o = ctx.createOscillator(), g = ctx.createGain(), out = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * 1.06, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.9, t + 0.13);
+    env(g, t, 0.015, 1, 0.11); o.connect(g);
+    for (const [fq, q, v] of [[800, 5, 0.09], [1250, 6, 0.06]]) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; const vg = ctx.createGain(); vg.gain.value = v * gain; g.connect(bp); bp.connect(vg); vg.connect(out); }
+    out.connect(master); o.start(t); o.stop(t + 0.2);
+    burst('bandpass', 1800, 0.8, t, 0.005, 0.03 * gain, 0.05); // the breathy "h"
+  }
+}
+// Celebrate: a quick rising whistle
+export function playCheer(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.01;
+  tone('sine', 900, 1800, t, 0.03, 0.06 * gain, 0.28); tone('sine', 1800, 1500, t + 0.33, 0.02, 0.05 * gain, 0.2);
+}
+// Opening a can: "pssht"
+export function playCanOpen(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  tone('square', 1800, 900, t, 0.001, 0.03 * gain, 0.015);
+  burst('highpass', 4500, 0.6, t + 0.01, 0.01, 0.12 * gain, 0.35);
+}

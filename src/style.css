@@ -225,3 +225,14 @@ table.card.tot{margin-top:10px}
 #info .ipShot{font-size:15px;margin-top:4px}
 #info .ipShot b{font-size:18px}
 #info .ipLie{font-size:13px;color:var(--muted)}
+/* emote wheel: hold B */
+#emoteWheel{position:fixed;left:50%;top:50%;width:0;height:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .12s}
+#emoteWheel.on{opacity:1}
+#emoteWheel::before{content:"";position:absolute;left:-150px;top:-150px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(14,30,22,.25) 0 22%,rgba(14,30,22,.72) 23% 100%);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#emoteWheel .ew{position:absolute;left:0;top:0;width:96px;margin-left:-48px;white-space:nowrap;margin-top:-30px;text-align:center;color:#fff;transform:rotate(var(--a)) translateY(-104px) rotate(calc(-1 * var(--a)));transition:transform .1s}
+#emoteWheel .ew b{display:block;font-size:30px;line-height:36px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+#emoteWheel .ew span{font-size:11px;font-weight:700;opacity:.85}
+#emoteWheel .ew.sel b{transform:scale(1.35)}
+#emoteWheel .ew.sel span{color:#ffd23f;opacity:1}
+#emoteWheel .ew.off{opacity:.25}
+#emoteWheel .ewMid{position:absolute;left:-40px;top:-10px;width:80px;text-align:center;color:#fff;font-weight:800;font-size:12px;opacity:.8}

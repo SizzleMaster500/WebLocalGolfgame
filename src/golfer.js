@@ -39,6 +39,28 @@ function buildShoe(M) {
   f.userData.toe = toe;
   return f;
 }
+const THUMB_GEO = (() => { const g = new THREE.BoxGeometry(0.03, 0.07, 0.03); g.translate(0, 0.075, 0); return g; })();
+const FINGER_GEO = (() => { const g = new THREE.BoxGeometry(0.024, 0.085, 0.024); g.translate(0, 0.085, 0); return g; })();
+// A beer can with our own label: "Fairway Lager", gold with a green band
+let canMats = null;
+function buildCan() {
+  if (!canMats) {
+    let map = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = '#e3b23c'; x.fillRect(0, 0, 128, 64);
+      x.fillStyle = '#1f6b3a'; x.fillRect(0, 22, 128, 22);
+      x.fillStyle = '#fff6d8'; x.font = 'bold 13px sans-serif'; x.textAlign = 'center'; x.fillText('FAIRWAY', 64, 38);
+      x.fillStyle = '#7a4a12'; x.font = 'bold 9px sans-serif'; x.fillText('LAGER', 64, 56); x.fillText('LAGER', 0, 56); x.fillText('LAGER', 128, 56);
+      map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+    }
+    const metal = mat(0xc8ccd2);
+    canMats = [mat(0xffffff, map ? { map } : { color: 0xe3b23c }), metal, metal];
+  }
+  const can = mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.122, 14), canMats);
+  can.scale.setScalar(1.45); can.position.set(0.02, 0.07, 0); // the golfers' hands are big: a bigger can reads better
+  return can;
+}
 const ANKLE = new THREE.Vector3(-0.125, 0.11, 0); // where the shin meets the shoe, in shoe space
 // Place a shoe: ball of the foot at (x, y, z) in body space. pitch > 0 lifts the toe (rocking on the heel),
 // pitch < 0 lifts the heel (rocking on the ball); bend flexes the toe back towards flat. Returns the ankle point.
@@ -144,12 +166,23 @@ export class Golfer {
       hand: mesh(new THREE.SphereGeometry(0.058, 8, 6), i === 0 ? M.glove : M.skin),
     }));
     this.arms.forEach(a => this.body.add(a.upper, a.fore, a.elbow, a.hand));
+    // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
+    this.handBits = new THREE.Group(); this.body.add(this.handBits);
+    this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
+    this.can = buildCan(); this.handBits.add(this.thumb, this.finger, this.can);
+    this.thumb.visible = this.finger.visible = this.can.visible = false;
+    this.holdCan = false; // set by the beer code (B3): the can stays in the hand
     // club
     this.club = new THREE.Group(); this.body.add(this.club);
     this.clubHeadAnchor = new THREE.Object3D();
     this.v = { hub: new THREE.Vector3(), u: new THREE.Vector3(), v: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3() };
     this.handed = 'right';
     this.setClub({ id: '7i', kind: 'iron' });
+    // remember the last base pose, so a gesture can be laid over it even when nothing re-posed the golfer this frame
+    for (const n of ['pose', 'poseWalk', 'poseJump', 'poseSeated']) {
+      const f = this[n];
+      this[n] = (...a) => { this._last = [n, a]; this._fresh = true; return f.apply(this, a); };
+    }
     this.pose(0);
   }
 
@@ -325,6 +358,48 @@ export class Golfer {
 
   // Jumping. crouch 0..1 bends the knees (before take-off and on landing), tuck 0..1 pulls the feet up in the air,
   // arms 0..1 swings the arms up. The caller raises the whole golfer for the height of the jump.
+  // Gestures (emotes) on the upper body, laid over the current pose: legs keep walking, standing or sitting.
+  // id: which emote (see EMOTES in course/play.js), t: seconds since it started, w: 0..1 blend in and out.
+  applyEmote(id, t, w) {
+    if (!this._fresh && this._last) this[this._last[0]](...this._last[1]);
+    this._fresh = false;
+    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan;
+    if (w <= 0) { this.placeHandBits(); return; }
+    if (w > 0.3) this.club.visible = false;
+    const qz = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
+    // body: lean (+ back, - forward), head nod (+ up, - down), shoulders shaking
+    let lean = 0, nod = 0, shake = 0;
+    if (id === 4) { lean = 0.28; nod = 0.35; shake = 0.07 * Math.sin(t * 32); }
+    if (id === 5) { lean = 0.08; nod = 0.25; }
+    if (id === 6) { lean = -0.18; nod = -0.4; }
+    if (id === 7) nod = 0.12;
+    this.torso.quaternion.premultiply(qz(lean * w)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, shake * w));
+    this.head.rotation.z += nod * w;
+    this.body.updateMatrixWorld(true);
+    const S = [0, 1].map(i => { const v = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(v); return this.body.worldToLocal(v); });
+    const T = [null, null], R = S[1];
+    if (id === 0) T[1] = new THREE.Vector3(R.x + 0.12, R.y + 0.5, R.z + 0.16 + 0.1 * Math.sin(t * 11));
+    if (id === 1 || id === 3) T[1] = new THREE.Vector3(R.x + 0.5, R.y - 0.06, R.z - 0.02);
+    if (id === 2) { // clap: hands meet in front of the chest every 0.32 s
+      const g = t < 0.2 ? 1 : Math.abs(Math.sin(Math.PI * (t - 0.2) / 0.32));
+      for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; T[i] = new THREE.Vector3(S[i].x + 0.4, S[i].y - 0.27, sd * (0.04 + 0.11 * g)); }
+    }
+    if (id === 4) for (let i = 0; i < 2; i++) T[i] = new THREE.Vector3(S[i].x + 0.24, S[i].y - 0.48, (i ? 1 : -1) * 0.1);
+    if (id === 5) for (let i = 0; i < 2; i++) T[i] = new THREE.Vector3(S[i].x + 0.06, S[i].y + 0.58 + 0.03 * Math.sin(t * 14 + i), S[i].z + (i ? 1 : -1) * 0.2);
+    if (id === 6) { const f = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.2, 0.15, 0.03))); T[1] = f; }
+    if (id === 7) T[1] = new THREE.Vector3(R.x + 0.3, R.y + 0.42, R.z - 0.04);
+    for (let i = 0; i < 2; i++) {
+      const A = this.arms[i], H = A.hand.position.clone();
+      if (T[i]) H.lerp(T[i], w);
+      const sd = i ? 1 : -1, E = elbow(S[i], H, new THREE.Vector3(id === 6 ? 0.2 : -0.2, -1, sd * 0.8));
+      setLimb(A.upper, S[i], E, 0.062); setLimb(A.fore, E, H, 0.048); A.elbow.position.copy(E); A.hand.position.copy(H);
+    }
+    this.thumb.visible = id === 1 && w > 0.5; this.finger.visible = id === 3 && w > 0.5;
+    if (id === 7 && w > 0.3) this.can.visible = true;
+    this.placeHandBits();
+  }
+  placeHandBits() { this.handBits.position.copy(this.arms[1].hand.position); }
+
   poseJump(crouch = 0, tuck = 0, arms = 0) {
     this.club.visible = false;
     const hipY = 0.92 - crouch * 0.2;
