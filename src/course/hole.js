@@ -4,6 +4,7 @@
 import { mulberry32, smooth, lerp, clamp } from '../physics.js';
 
 const DEFAULT_ROUGH = 14;   // width of the rough between the fairway and the trees
+export const PATH_HW = 1.3; // half the width of the cart path
 
 // ---------- shape helpers ----------
 // Signed distance to an ellipse {x, z, rx, rz, rot} or circle {x, z, r} (approximate outside, fine for terrain)
@@ -92,7 +93,8 @@ export function buildHoleWorld(def, opts = {}) {
   const gSlope = G.slope || [0, 0];
   function greenH(x, z) {
     let h = green.y + gSlope[0] * (x - green.x) + gSlope[1] * (z - green.z) + 0.05 * Math.sin(x * 0.33 + p[1]) * Math.cos(z * 0.29 + p[2]);
-    if (G.tier) { const t = G.tier, k = (x - green.x) * t.dir[0] + (z - green.z) * t.dir[1]; h += t.h * smooth(-1.6, 1.6, k); }
+    // a gentle step between two tiers, a little behind the middle so no pin sits on the slope
+    if (G.tier) { const t = G.tier, k = (x - green.x) * t.dir[0] + (z - green.z) * t.dir[1] - green.rz * 0.22; h += t.h * smooth(-4.5, 4.5, k); }
     return h;
   }
   // three hole positions: front left, back right and middle (turned and stretched with the green)
@@ -152,11 +154,13 @@ export function buildHoleWorld(def, opts = {}) {
     if (puttingGreen) { const d = ellipseDist(puttingGreen, x, z); if (d < 6) h = lerp(h, puttingGreen.y + 0.02 * (x - puttingGreen.x), smooth(6, -0.5, d)); }
     const gd = greenDist(x, z);
     if (gd < 9) h = lerp(h, greenH(x, z), smooth(9, -0.4, gd));
+    // hazards shape the ground around the green, never the putting surface itself
+    const keep = smooth(0, 1.2, gd), hGreen = h;
     for (const b of bunkers) {
       const d = ellipseDist(b, x, z);
       if (d < 2.5) {
         const depth = b.waste ? 0.25 : 0.65;
-        h += (b.waste ? 0.05 : 0.22) * smooth(2.5, 0.6, d) * smooth(-0.3, 0.6, d) - depth * smooth(0.5, -1.6, d);
+        h += ((b.waste ? 0.05 : 0.22) * smooth(2.5, 0.6, d) * smooth(-0.3, 0.6, d) - depth * smooth(0.5, -1.6, d)) * keep;
       }
     }
     for (const w of ponds) {
@@ -176,7 +180,7 @@ export function buildHoleWorld(def, opts = {}) {
       if (e < 4) h = Math.min(h, lerp(ci.level - 0.5, ci.level + 0.9, smooth(-c.w / 2, 4, e)));
       if (e >= 0 && e < 6) h = Math.max(h, ci.level + 0.35 * smooth(0, 1.5, e));
     }
-    return h;
+    return gd < 1.2 ? lerp(hGreen, h, keep) : h;
   }
 
   // ---- surface ----
@@ -189,6 +193,7 @@ export function buildHoleWorld(def, opts = {}) {
     if (clubhouse) { b.minX = Math.min(b.minX, clubhouse.x - 50); b.maxX = Math.max(b.maxX, clubhouse.x + 50); b.minZ = Math.min(b.minZ, clubhouse.z - 50); b.maxZ = Math.max(b.maxZ, clubhouse.z + 50); }
     return b;
   })();
+  let pathDist = null;        // set once the cart path is laid out (below)
   function surf(x, z) {
     const gd = greenDist(x, z);
     if (gd < 0) return 'green';
@@ -197,6 +202,7 @@ export function buildHoleWorld(def, opts = {}) {
     if (gd < 1.8) return 'fringe';
     for (const b of bunkers) if (ellipseDist(b, x, z) < 0) return 'sand';
     for (const t of teeList) if (teeDist(t, x, z) < 0) return 'tee';
+    if (pathDist && pathDist(x, z) < PATH_HW) return 'path';
     if (x < bounds.minX + 6 || x > bounds.maxX - 6 || z < bounds.minZ + 6 || z > bounds.maxZ - 6) return 'ob';
     const I = info(x, z);
     if (obSide && I.side === obSide && I.d > obOffset && I.s > 0 && I.s < L + 10) return 'ob';
@@ -230,6 +236,36 @@ export function buildHoleWorld(def, opts = {}) {
     for (let k = 1; k <= 6; k++) cartPath.push({ x: last.x + q.dx * 9 * k - q.dz * 2 * k * cs, z: last.z + q.dz * 9 * k + q.dx * 2 * k * cs });
   }
   for (const c of cartPath) { const w = waterAt(c.x, c.z); c.bridge = !!w; c.y = w ? w.level + 0.6 : height(c.x, c.z); }
+  // the path itself: a smooth curve through those points, sampled every 1.5 m, and a grid to look it up fast
+  const cartLine = [];
+  for (let i = 0; i < cartPath.length - 1; i++) {
+    const a = cartPath[Math.max(0, i - 1)], b = cartPath[i], c = cartPath[i + 1], d = cartPath[Math.min(cartPath.length - 1, i + 2)];
+    const n = Math.max(2, Math.ceil(Math.hypot(c.x - b.x, c.z - b.z) / 1.5));
+    for (let k = 0; k < n; k++) { // Catmull-Rom
+      const t = k / n, t2 = t * t, t3 = t2 * t;
+      const f = (p0, p1, p2, p3) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+      const x = f(a.x, b.x, c.x, d.x), z = f(a.z, b.z, c.z, d.z);
+      cartLine.push({ x, z, bridge: !!waterAt(x, z) });
+    }
+  }
+  { const e = cartPath[cartPath.length - 1]; cartLine.push({ x: e.x, z: e.z, bridge: !!waterAt(e.x, e.z) }); }
+  const CELL = 16, cells = new Map(), ck = (i, j) => i * 100003 + j;
+  for (let i = 0; i < cartLine.length - 1; i++) {
+    const a = cartLine[i], b = cartLine[i + 1];
+    const i0 = Math.floor((Math.min(a.x, b.x) - PATH_HW) / CELL), i1 = Math.floor((Math.max(a.x, b.x) + PATH_HW) / CELL);
+    const j0 = Math.floor((Math.min(a.z, b.z) - PATH_HW) / CELL), j1 = Math.floor((Math.max(a.z, b.z) + PATH_HW) / CELL);
+    for (let ci = i0; ci <= i1; ci++) for (let cj = j0; cj <= j1; cj++) { const key = ck(ci, cj); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(i); }
+  }
+  pathDist = (x, z) => {
+    const list = cells.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))); if (!list) return 1e9;
+    let best = 1e9;
+    for (const i of list) {
+      const a = cartLine[i], b = cartLine[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+      best = Math.min(best, Math.hypot(x - a.x - t * dx, z - a.z - t * dz));
+    }
+    return best;
+  };
 
   // ---- trees, bushes, rocks ----
   const trees = [], bushes = [], rocks = [];
@@ -288,7 +324,7 @@ export function buildHoleWorld(def, opts = {}) {
     kind: 'hole', def, n: def.n, name: def.name, par: def.par, si: def.si, L,
     height, surf, grad, normal, stripeAngle, greenDist, waterAt, info,
     trees, scenery: { trees, bushes, rocks }, bounds,
-    tees, green, pins, ponds, creeks, bunkers, cartPath, clubhouse, puttingGreen, obStakes, hazards,
+    tees, green, pins, ponds, creeks, bunkers, cartPath, cartLine, pathDist: (x, z) => pathDist(x, z), clubhouse, puttingGreen, obStakes, hazards,
     cupX: pins[0].x, cupZ: pins[0].z, pinIdx: 0,
     pointOn: s => pointOn(pts, cum, s),
     setPin(i) { const q = pins[((i % pins.length) + pins.length) % pins.length]; this.pinIdx = i; this.cupX = q.x; this.cupZ = q.z; },

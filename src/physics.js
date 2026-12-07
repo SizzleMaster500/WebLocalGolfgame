@@ -42,12 +42,13 @@ export const SURF = {
   tee:     { name: 'Tee',           e: 0.30, fi: 0.30, mu: 0.20,  power: 1,    rand: 0 },
   fairway: { name: 'Fairway',       e: 0.30, fi: 0.30, mu: 0.20,  power: 1,    rand: 0 },
   fringe:  { name: 'Fringe',        e: 0.26, fi: 0.32, mu: 0.12,  power: 1,    rand: 0 },
-  green:   { name: 'Green',         e: 0.22, fi: 0.30, mu: 0.055, power: 1,    rand: 0 },
+  green:   { name: 'Green',         e: 0.22, fi: 0.30, mu: 0.075, power: 1,    rand: 0 }, // slower greens, so a ball stops on gentle slopes
   rough:   { name: 'Rough',         e: 0.16, fi: 0.55, mu: 0.45,  power: 0.85, rand: 0.15 },
   sand:    { name: 'Bunker',        e: 0.04, fi: 0.85, mu: 1.6,   power: 0.7,  rand: 0.2 },
   water:   { name: 'Water',         e: 0,    fi: 1,    mu: 5,     power: 0,    rand: 0 },
   ob:      { name: 'Out of bounds', e: 0.16, fi: 0.55, mu: 0.45,  power: 0.85, rand: 0.15 },
   mat:     { name: 'Practice mat',  e: 0.30, fi: 0.30, mu: 0.20,  power: 1,    rand: 0 },
+  path:    { name: 'Cart path',     e: 0.50, fi: 0.12, mu: 0.10,  power: 0.95, rand: 0.05 },
 };
 
 // ---------- small maths helpers (shared by terrain code) ----------

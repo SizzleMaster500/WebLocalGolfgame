@@ -131,3 +131,25 @@ export function unplayableDrop(world, pos, cup, from = null) {
   }
   return best ? { x: best.x, z: best.z, lie: best.lie } : null;
 }
+
+// Cart path (free relief): the nearest spot off the path, no nearer the hole, and not in water,
+// out of bounds or a bunker. The ball is then dropped there, half a metre further off the path.
+export function cartPathRelief(world, pos, cup) {
+  const d0 = Math.hypot(pos.x - cup.x, pos.z - cup.z);
+  for (let r = 0.25; r <= 8; r += 0.25) {
+    let best = null;
+    for (let i = 0; i < 32; i++) {
+      const a = i / 32 * Math.PI * 2, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
+      const lie = world.surf(x, z);
+      if (lie === 'path' || lie === 'water' || lie === 'ob' || lie === 'sand') continue;
+      const dc = Math.hypot(x - cup.x, z - cup.z); if (dc < d0 - 1e-6) continue;
+      if (!best || dc < best.dc) best = { x, z, a, dc };
+    }
+    if (best) {
+      const x = best.x + Math.cos(best.a) * 0.5, z = best.z + Math.sin(best.a) * 0.5;
+      const lie = world.surf(x, z);
+      return lie === 'path' || lie === 'water' ? { x: best.x, z: best.z, lie: world.surf(best.x, best.z) } : { x, z, lie };
+    }
+  }
+  return null;
+}

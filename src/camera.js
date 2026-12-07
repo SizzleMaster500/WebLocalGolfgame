@@ -66,7 +66,8 @@ export class CameraRig {
           const dir = new THREE.Vector3(res.land.x - res.start.x, 0, res.land.z - res.start.z).normalize();
           const side = new THREE.Vector3(-dir.z, 0, dir.x);
           const p = L.clone().addScaledVector(dir, -10).addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * 16);
-          p.y = W.height(p.x, p.z) + 4.5;
+          // high enough to look down on the ball as it comes in, never up at it
+          p.y = W.height(p.x, p.z) + Math.max(6, (res.apex || 10) * 0.55);
           this.landCam = p;
         }
         pos.copy(this.landCam); look.set(b.x, b.y, b.z); k = 2.5; fov = 42;
@@ -94,7 +95,9 @@ export class CameraRig {
     if (this.snap) { this.pos.copy(pos); this.look.copy(look); this.up.copy(up); this.snap = false; this.zoom = this.zoomTarget; }
     else {
       const a = damp(k, dt);
-      this.pos.lerp(pos, a); this.look.lerp(look, this.mode === 'flight' && !this.landCam ? damp(10, dt) : a);
+      this.pos.lerp(pos, a);
+      // following the ball: rise with it quickly, so the camera stays above and behind and never under it
+      if (this.mode === 'flight' && !this.landCam && this.pos.y < pos.y) this.pos.y += (pos.y - this.pos.y) * damp(12, dt); this.look.lerp(look, this.mode === 'flight' && !this.landCam ? damp(10, dt) : a);
       this.up.lerp(up, this.mode === 'address' ? a : damp(9, dt)).normalize();
     }
     // keep the camera above the ground

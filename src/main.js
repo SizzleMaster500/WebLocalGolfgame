@@ -32,12 +32,15 @@ const rangeWorld = buildRangeWorld();
 let world = rangeWorld;   // the world being played: the range, or the current hole
 // the hitting mats sit on a deck: stand and tee up on top of it
 const groundAt = (x, z) => (world.surf(x, z) === 'mat' ? MAT_TOP : world.height(x, z));
-const groundWorld = { height: groundAt };
+// the ground as drawn: never below the visible terrain mesh (see terrainMesh.js meshHeight)
+const visualGround = (x, z) => Math.max(groundAt(x, z), world.meshHeight ? world.meshHeight(x, z) : -1e9);
+const visualLift = (x, z) => Math.max(0, visualGround(x, z) - groundAt(x, z));
+const groundWorld = { height: visualGround };
 
 // everything that belongs to the range lives under one group, hidden while a round is played
 const rangeRoot = new THREE.Group(); scene.add(rangeRoot);
 buildHorizon(rangeRoot, { x: 0, z: -150 });
-rangeRoot.add(buildTerrain(rangeWorld, { step: settings.quality === 'low' ? 1.5 : 1.0 }));
+{ const t = buildTerrain(rangeWorld, { step: settings.quality === 'low' ? 1.5 : 1.0 }); rangeRoot.add(t); rangeWorld.meshHeight = t.userData.meshHeight; }
 buildVegetation(rangeRoot, rangeWorld.scenery, rangeWorld);
 const props = buildRangeProps(rangeRoot, rangeWorld, settings.units);
 const grass = new GrassField(rangeRoot, rangeWorld, W.quality);
@@ -132,7 +135,7 @@ function placeBall(x, z, lie, opts = {}) {
   const gy = lie === 'mat' ? MAT_TOP : world.height(x, z);
   game.pos.set(x, gy, z);
   game.teed = isTeed();
-  ball.set(x, gy, z, gy); ball.teed = game.teed; ball.setVisible(true);
+  { const vy = gy + visualLift(x, z); ball.set(x, vy, z, vy); } ball.teed = game.teed; ball.setVisible(true);
   golfer.root.visible = true;
   game.state = 'aim'; game.overview = false;
   rig.setMode('address'); rig.zoomTarget = 0; if (opts.snap) rig.snap = true;
@@ -159,7 +162,7 @@ function nearestTarget() {
 function placeGolfer() {
   golfer.setClub(club());
   golfer.setHanded(game.handed);
-  golfer.place(game.pos, game.yaw, game.lie === 'mat' ? MAT_TOP : world.height(game.pos.x, game.pos.z));
+  golfer.place(game.pos, game.yaw, game.lie === 'mat' ? MAT_TOP : visualGround(game.pos.x, game.pos.z));
   golfer.pose(0);
 }
 
@@ -287,7 +290,7 @@ function updateFlight(dt) {
   const r = game.res;
   game.t = Math.min(r.duration, game.t + dt * (game.fast ? 5 : 1));
   const p = samplePath(r, game.t);
-  ball.set(p[0], p[1], p[2], world.height(p[0], p[2]));
+  { const lift = visualLift(p[0], p[2]), g = groundAt(p[0], p[2]); ball.set(p[0], p[1] + lift * Math.max(0, 1 - (p[1] - g) / 0.3), p[2], g + lift); }
   if (ball.teed) ball.teed = false;
   game.tracer.push(p[0], p[1], p[2]);
   // events up to now: landings, trees, splash
@@ -385,7 +388,7 @@ function updatePlannedPath() {
     const v = new THREE.Vector3();
     for (let a = 1.0; a >= -0.7; a -= 0.025) {
       golfer.pose(a); golfer.root.updateMatrixWorld(true); golfer.clubHeadWorld(v);
-      if (v.y < game.pos.y + 0.5) pathPts.push([v.x, Math.max(v.y, groundAt(v.x, v.z)) + 0.004, v.z]);
+      if (v.y < game.pos.y + 0.5) pathPts.push([v.x, Math.max(v.y, visualGround(v.x, v.z)) + 0.004, v.z]);
     }
     golfer.pose(0);
   }
@@ -399,7 +402,7 @@ window.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   SFX.unlockAudio();
   const k = e.key.toLowerCase();
-  keys[e.key] = true; keys.shift = e.shiftKey;
+  keys[keyName(e)] = true; keys.shift = e.shiftKey;
   if (k === 'escape') {
     e.preventDefault();
     // the browser uses Esc to give the mouse back: that press only steps back, it doesn't open the menu
@@ -431,7 +434,10 @@ window.addEventListener('keydown', e => {
   }
   if (game.state === 'aim' && k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
 });
-window.addEventListener('keyup', e => { keys[e.key] = false; keys.shift = e.shiftKey; if (game.mode === 'course') course.keyup(e, e.key.toLowerCase()); });
+// Letters are stored lower-case: with Shift held a key comes up as 'W', and it must still release 'w'
+function keyName(e) { return e.key.length === 1 ? e.key.toLowerCase() : e.key; }
+window.addEventListener('blur', () => { for (const k of Object.keys(keys)) keys[k] = false; });
+window.addEventListener('keyup', e => { keys[keyName(e)] = false; keys.shift = e.shiftKey; if (game.mode === 'course') course.keyup(e, e.key.toLowerCase()); });
 window.addEventListener('mousedown', () => SFX.unlockAudio());
 // In the behind view, clicking on (or near) the ball steps up to it. Clicking anywhere else does nothing.
 renderer.domElement.addEventListener('mousedown', e => {
@@ -545,6 +551,8 @@ function frame() {
     if (game.state === 'flight') updateFlight(dt);
     else {
       game.restT += dt;
+      // a holed ball drops down into the cup, then is gone
+      if (game.res.holed) { const k = Math.min(1, game.restT / 0.35); ball.sink = 0.07 * k * k; if (game.restT > 0.6) ball.setVisible(false); }
       if (game.restT > 4.5 && settings.followBall && rig.mode === 'flight') { /* hold on the ball */ }
     }
     // follow-through
@@ -600,7 +608,7 @@ function frame() {
 // What the course round (course/play.js) can use from the engine
 const course = createCourse({
   scene, camera, renderer, W, rig, swing, aim, effects, tracers, game, keys, ballRing,
-  get world() { return world; }, setWorld, setActor, showRange, groundAt,
+  get world() { return world; }, setWorld, setActor, showRange, groundAt, visualGround,
   placeBall, placeGolfer, enterAddress, exitAddress, refreshHUD, refreshHints, pickClub, club, setClub, isPutt,
   finishShotIfNeeded, showMenu, clearTracers() { while (tracers.length) tracers.shift().dispose(); },
 });

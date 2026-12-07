@@ -18,7 +18,7 @@ function buildSplat(world, b, SPLAT_RES = DEFAULT_SPLAT_RES) {
         case 'green': A[k + 1] = 255; break;
         case 'sand': A[k + 2] = 255; break;
         case 'fringe': A[k + 3] = 255; break;
-        case 'mat': B[k] = 255; break;
+        case 'mat': case 'path': B[k] = 255; break; // the range's mats and the course's cart paths share a channel
         case 'water': B[k + 1] = 255; break;
         case 'ob': B[k + 3] = 255; break;
         default: break; // rough
@@ -38,6 +38,7 @@ export function createTerrainMaterial(splat, opts = {}) {
     uSplatOrigin: { value: splat.origin }, uSplatSize: { value: splat.size },
     uNoise: { value: getNoiseTexture() },
     uStripeW: { value: opts.stripeWidth || 5.5 },
+    uMatColor: { value: new THREE.Color().setRGB(...(opts.matColor || [0.22, 0.50, 0.20])) }, // shader colour (linear)
   };
   mat.userData.uniforms = uniforms;
   mat.onBeforeCompile = sh => {
@@ -52,6 +53,7 @@ varying vec3 vWNrm;
 uniform sampler2D uSplatA, uSplatB, uNoise;
 uniform vec2 uSplatOrigin, uSplatSize;
 uniform float uStripeW;
+uniform vec3 uMatColor;
 float bands(float v, float w) {
   // soft-edged 0/1 bands of width w, anti-aliased with screen derivatives
   float f = v / w;
@@ -77,10 +79,14 @@ float gc = abs(bands(dot(xz, sd), 3.0) - bands(dot(xz, sp), 3.0));
 // fairway: mown stripes
 vec3 cFair = mix(vec3(0.30, 0.56, 0.16), vec3(0.42, 0.70, 0.22), st);
 cFair *= 0.9 + 0.2 * nF.r; cFair *= 0.92 + 0.16 * nL.g;
-// green: checkerboard mowing, bright
-vec3 cGreen = mix(vec3(0.36, 0.66, 0.20), vec3(0.45, 0.76, 0.25), gc) * (0.95 + 0.1 * nF.r);
-// fringe / collar: darker band around the green
-vec3 cFringe = vec3(0.28, 0.54, 0.15) * (0.9 + 0.2 * nF.r);
+// green: close-mown checkerboard with a fine velvet grain, a touch darker and richer than the fairway
+vec4 nG = texture2D(uNoise, xz * 1.6);
+float gc2 = abs(bands(dot(xz, sd), 2.4) - bands(dot(xz, sp), 2.4));
+vec3 cGreen = mix(vec3(0.27, 0.56, 0.17), vec3(0.35, 0.66, 0.21), gc2);
+cGreen *= 0.95 + 0.07 * nG.r + 0.04 * nF.g;
+cGreen = mix(cGreen, cGreen * vec3(1.06, 1.04, 0.9), smoothstep(0.55, 0.8, nL.r) * 0.5); // soft patches of sun-bleached grass
+// fringe / collar: a darker, slightly longer band around the green
+vec3 cFringe = vec3(0.22, 0.47, 0.13) * (0.88 + 0.2 * nF.r) * (0.95 + 0.05 * bands(dot(xz, sp), 0.9));
 // rough: deep green with dry tan patches
 vec3 cRough = mix(vec3(0.17, 0.38, 0.10), vec3(0.25, 0.47, 0.12), nM.g);
 cRough = mix(cRough, vec3(0.55, 0.52, 0.27), smoothstep(0.58, 0.8, nL.b) * 0.55);
@@ -93,14 +99,14 @@ cSand *= 1.0 - steep * 0.25;  // the bunker face is a little darker than its flo
 // dirt / pond bed
 vec3 cDirt = mix(vec3(0.42, 0.33, 0.21), vec3(0.32, 0.26, 0.17), nM.r);
 // artificial turf mat
-vec3 cMat = vec3(0.22, 0.50, 0.20) * (0.9 + 0.15 * nF.a);
+vec3 cMat = uMatColor * (0.9 + 0.15 * nF.a);
 vec3 col = cFair * wFair + cGreen * wGreen + cSand * wSand + cFringe * wFringe + cMat * wMat + cDirt * wDirt + cOb * wOb + cRough * wRough;
 // a darker grass lip right at the bunker edge
 col *= 1.0 - 0.28 * smoothstep(0.0, 0.35, wSand) * smoothstep(0.95, 0.55, wSand);
 diffuseColor.rgb *= col;
 `);
   };
-  mat.customProgramCacheKey = () => 'terrain-splat-v2';
+  mat.customProgramCacheKey = () => 'terrain-splat-v4';
   return mat;
 }
 
@@ -135,7 +141,8 @@ export function buildTerrain(world, opts = {}) {
   const splat = buildSplat(world, b, opts.splatRes);
   const mat = createTerrainMaterial(splat, opts);
   const group = new THREE.Group();
-  const inner = new THREE.Mesh(gridGeometry(world, b.minX, b.maxX, b.minZ, b.maxZ, step), mat);
+  const innerGeo = gridGeometry(world, b.minX, b.maxX, b.minZ, b.maxZ, step);
+  const inner = new THREE.Mesh(innerGeo, mat);
   inner.receiveShadow = true;
   group.add(inner);
   const R = opts.outer || 1100, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, os = 14;
@@ -148,6 +155,17 @@ export function buildTerrain(world, opts = {}) {
   outer.receiveShadow = true;
   group.add(outer);
   group.userData.splat = splat;
+  // The height of the ground as drawn (flat triangles between grid points). In hollows such as
+  // bunkers it can be a few centimetres above the true ground the physics uses, so the ball, the
+  // golfer and the aim lines are drawn on this instead, and never sink out of sight.
+  const P = innerGeo.attributes.position.array, nx = Math.ceil((b.maxX - b.minX) / step) + 1, nz = Math.ceil((b.maxZ - b.minZ) / step) + 1;
+  group.userData.meshHeight = (x, z) => {
+    const u = (x - b.minX) / step, v = (z - b.minZ) / step, i = Math.floor(u), j = Math.floor(v);
+    if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return world.height(x, z);
+    const fu = u - i, fv = v - j, H = (ii, jj) => P[(jj * nx + ii) * 3 + 1];
+    const ha = H(i, j), hb = H(i, j + 1), hc = H(i + 1, j), hd = H(i + 1, j + 1);
+    return fu + fv <= 1 ? ha + (hc - ha) * fu + (hb - ha) * fv : hd + (hb - hd) * (1 - fu) + (hc - hd) * (1 - fv);
+  };
   group.userData.dispose = () => { splat.A.dispose(); splat.B.dispose(); };
   return group;
 }

@@ -63,37 +63,56 @@ function buildWater(group, world) {
 }
 
 // ---------- cart path ----------
+let pathTex = null;
+function pathTexture() { // concrete with a fine grain, darker edging, and an expansion joint every 3 m
+  if (pathTex) return pathTex;
+  const W = 128, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), rnd = mulberry32(17);
+  g.fillStyle = '#c9c2b2'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 6000; i++) { const v = 150 + rnd() * 70 | 0; g.fillStyle = `rgba(${v},${v - 4},${v - 14},0.35)`; g.fillRect(rnd() * W, rnd() * H, 1.5, 1.5); }
+  for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(90,80,60,0.08)'; g.beginPath(); g.arc(rnd() * W, rnd() * H, 4 + rnd() * 14, 0, 7); g.fill(); } // stains
+  g.fillStyle = 'rgba(70,64,52,0.55)'; g.fillRect(0, 0, W, 2); g.fillRect(0, H / 2, W, 2); // joints (two per tile)
+  const edge = g.createLinearGradient(0, 0, W, 0);
+  edge.addColorStop(0, 'rgba(90,84,70,0.9)'); edge.addColorStop(0.07, 'rgba(120,112,96,0.5)'); edge.addColorStop(0.12, 'rgba(0,0,0,0)');
+  edge.addColorStop(0.88, 'rgba(0,0,0,0)'); edge.addColorStop(0.93, 'rgba(120,112,96,0.5)'); edge.addColorStop(1, 'rgba(90,84,70,0.9)');
+  g.fillStyle = edge; g.fillRect(0, 0, W, H);
+  pathTex = new THREE.CanvasTexture(c); pathTex.colorSpace = THREE.SRGBColorSpace; pathTex.wrapS = THREE.ClampToEdgeWrapping; pathTex.wrapT = THREE.RepeatWrapping;
+  pathTex.anisotropy = 8; pathTex.userData.keep = true;
+  return pathTex;
+}
 function buildCartPath(group, world) {
-  const P = world.cartPath; if (!P || P.length < 2) return;
-  const curve = new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p.x, 0, p.z)), false, 'centripetal');
-  const pts = curve.getSpacedPoints(Math.ceil(curve.getLength() / 2));
-  const pos = [], uv = [], idx = [], hw = 1.25;
+  const P = world.cartLine; if (!P || P.length < 2) return;
+  const pos = [], uv = [], idx = [], hw = 1.3, across = [-1, -0.5, 0, 0.5, 1], na = across.length;
   const bridges = [];
   let run = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
-    const p = pts[i], w = world.waterAt(p.x, p.z);
-    const y = w ? w.level + 0.55 : Math.max(world.height(p.x + nx * hw, p.z + nz * hw), world.height(p.x - nx * hw, p.z - nz * hw), world.height(p.x, p.z)) + 0.05;
-    if (w) bridges.push({ x: p.x, z: p.z, y, nx, nz, dx: dx / l, dz: dz / l });
-    pos.push(p.x + nx * hw, y, p.z + nz * hw, p.x - nx * hw, y, p.z - nz * hw);
-    uv.push(0, run / 3, 1, run / 3); if (i > 0) run += pts[i].distanceTo(pts[i - 1]);
-    if (i < pts.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+  for (let i = 0; i < P.length; i++) {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    const p = P[i], w = world.waterAt(p.x, p.z);
+    if (i > 0) run += Math.hypot(p.x - P[i - 1].x, p.z - P[i - 1].z);
+    if (w) bridges.push({ x: p.x, z: p.z, y: w.level + 0.55, nx, nz });
+    for (const k of across) {
+      const x = p.x + nx * hw * k, z = p.z + nz * hw * k;
+      // hug the ground (a few millimetres up, so the ball still sits on top), or run flat over a bridge
+      const y = w ? w.level + 0.55 : Math.max(world.height(x, z), world.meshHeight ? world.meshHeight(x, z) : -1e9) + 0.012;
+      pos.push(x, y, z); uv.push((k + 1) / 2, run / 3);
+    }
+    if (i < P.length - 1) for (let k = 0; k < na - 1; k++) { const q = i * na + k; idx.push(q, q + na, q + 1, q + 1, q + na, q + na + 1); }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, lam(0xb7ad98, { polygonOffset: true, polygonOffsetFactor: -2 })); m.receiveShadow = true; group.add(m);
-  // wooden bridges where the path crosses water
-  const wood = lam(0x8a5d36);
-  for (let i = 0; i < bridges.length; i += 2) {
+  const m = new THREE.Mesh(geo, lam(0xffffff, { map: pathTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); m.receiveShadow = true; group.add(m);
+  // wooden bridges where the path crosses water: deck boards, posts and rails
+  const wood = lam(0x8a5d36), deck = lam(0x9b6b40);
+  for (let i = 0; i < bridges.length; i++) {
     const b = bridges[i];
-    for (const s of [-1, 1]) { const r = box(0.08, 0.9, 0.08, wood, b.x + b.nx * 1.4 * s, b.y + 0.45, b.z + b.nz * 1.4 * s); group.add(r); }
+    const board = box(2.9, 0.08, 0.32, deck, b.x, b.y - 0.03, b.z); board.rotation.y = Math.atan2(b.nx, b.nz) + Math.PI / 2; group.add(board);
+    if (i % 2 === 0) for (const s of [-1, 1]) group.add(box(0.09, 0.95, 0.09, wood, b.x + b.nx * 1.45 * s, b.y + 0.45, b.z + b.nz * 1.45 * s));
   }
-  if (bridges.length > 1) for (const s of [-1, 1]) {
-    for (let i = 0; i < bridges.length - 1; i++) {
-      const a = bridges[i], b = bridges[i + 1], A = new THREE.Vector3(a.x + a.nx * 1.4 * s, a.y + 0.85, a.z + a.nz * 1.4 * s), B = new THREE.Vector3(b.x + b.nx * 1.4 * s, b.y + 0.85, b.z + b.nz * 1.4 * s);
-      const d = B.clone().sub(A), rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, d.length()), wood);
-      rail.position.copy(A).addScaledVector(d, 0.5); rail.lookAt(B); group.add(rail);
-    }
+  for (const s of [-1, 1]) for (let i = 0; i < bridges.length - 1; i++) {
+    const a = bridges[i], b = bridges[i + 1]; if (Math.hypot(a.x - b.x, a.z - b.z) > 3) continue;
+    const A = new THREE.Vector3(a.x + a.nx * 1.45 * s, a.y + 0.88, a.z + a.nz * 1.45 * s), B = new THREE.Vector3(b.x + b.nx * 1.45 * s, b.y + 0.88, b.z + b.nz * 1.45 * s);
+    const d = B.clone().sub(A), rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, d.length()), wood);
+    rail.position.copy(A).addScaledVector(d, 0.5); rail.lookAt(B); group.add(rail);
   }
 }
 

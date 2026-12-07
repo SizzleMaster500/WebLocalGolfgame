@@ -6,7 +6,7 @@ import { HOLES } from '../src/course/holes.js';
 import { buildHoleWorld } from '../src/course/hole.js';
 import {
   scoreName, stablefordPoints, totals, toParText, matchStatus, teeOrder, nextToPlay,
-  isGimme, strokeLimit, waterDrop, isOutOfBounds, obReplay, unplayableDrop, GIMME_M,
+  isGimme, strokeLimit, waterDrop, isOutOfBounds, obReplay, unplayableDrop, cartPathRelief, GIMME_M,
 } from '../src/course/rules.js';
 
 const holes4 = [{ n: 1, par: 4 }, { n: 2, par: 5 }, { n: 3, par: 3 }, { n: 10, par: 4 }];
@@ -116,5 +116,33 @@ test('every hole: tees, green and the three pins are where they should be', () =
     for (const t of Object.values(W.tees)) assert.equal(W.surf(t.x, t.z), 'tee', `hole ${def.n} ${t.name} tee`);
     for (const p of W.pins) assert.equal(W.surf(p.x, p.z), 'green', `hole ${def.n} pin`);
     assert.ok(W.length('back') > W.length('middle') && W.length('middle') > W.length('forward'));
+  }
+});
+
+test('cart path: free relief to the nearest spot off the path, no nearer the hole', () => {
+  // a 2.6 m wide path along z at x = 0; fairway either side; the hole is up and to the right
+  const W = flatWorld('fairway', { surf: (x) => (Math.abs(x) < 1.3 ? 'path' : x < -1.3 ? 'rough' : 'fairway') });
+  const pos = { x: 0.3, z: -100 }, cup = { x: 30, z: -300 };
+  const d = cartPathRelief(W, pos, cup);
+  assert.notEqual(W.surf(d.x, d.z), 'path');
+  assert.ok(Math.hypot(d.x - pos.x, d.z - pos.z) < 2.5, 'close by');
+  assert.ok(Math.hypot(d.x - cup.x, d.z - cup.z) >= Math.hypot(pos.x - cup.x, pos.z - cup.z) - 1e-6, 'no nearer the hole');
+  // every hole's cart path really is 'path' on the course
+  for (const def of HOLES) {
+    const H = buildHoleWorld(def), c = H.cartLine[Math.floor(H.cartLine.length / 3)];
+    if (!c.bridge) assert.equal(H.surf(c.x, c.z), 'path', `hole ${def.n}`);
+  }
+});
+
+test('every green is playable: a ball can stop anywhere on it, and pins sit on gentle slopes', async () => {
+  const { SURF } = await import('../src/physics.js');
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def), g = W.green;
+    for (let x = g.x - 25; x <= g.x + 25; x += 0.5) for (let z = g.z - 25; z <= g.z + 25; z += 0.5) {
+      if (W.greenDist(x, z) > 0) continue;
+      const q = W.grad(x, z);
+      assert.ok(Math.hypot(q[0], q[1]) < SURF.green.mu * 0.95, `hole ${def.n}: too steep at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    }
+    for (const p of W.pins) { const q = W.grad(p.x, p.z); assert.ok(Math.hypot(q[0], q[1]) < 0.035, `hole ${def.n} pin slope`); }
   }
 });

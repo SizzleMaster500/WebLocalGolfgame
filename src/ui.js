@@ -15,7 +15,9 @@ export function toast(html, ms = 2400) {
 }
 
 // ---------- overlay menus ----------
-export function ov(html) { $('ovBox').classList.remove('wide'); $('ovBox').innerHTML = html; $('overlay').classList.remove('hidden'); }
+export function ov(html) {
+  if (document.pointerLockElement) document.exitPointerLock(); // menus always get the mouse pointer back
+  $('ovBox').classList.remove('wide'); $('ovBox').innerHTML = html; $('overlay').classList.remove('hidden'); }
 export function closeOv() { $('overlay').classList.add('hidden'); }
 export const ovOpen = () => !$('overlay').classList.contains('hidden');
 

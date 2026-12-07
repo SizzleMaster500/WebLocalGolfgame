@@ -16,19 +16,20 @@ export class Ball {
     this.tee = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.002, 0.05, 6), new THREE.MeshLambertMaterial({ color: 0xff9f1c }));
     scene.add(this.mesh, this.shadow, this.tee);
     this.pos = new THREE.Vector3(); this.teed = false; this.ground = 0;
+    this.sink = 0; // metres below the surface: a holed ball drops down into the cup
   }
-  set(x, y, z, groundY) { this.pos.set(x, y, z); this.ground = groundY; }
+  set(x, y, z, groundY) { this.pos.set(x, y, z); this.ground = groundY; this.sink = 0; }
   update(camera) {
     const d = camera.position.distanceTo(this.pos);
     const k = Math.max(1, d / 14);                  // grow far away so it stays visible
     this.mesh.scale.setScalar(k);
     const lift = this.teed ? 0.025 : 0;
-    this.mesh.position.set(this.pos.x, Math.max(this.pos.y, this.ground) + BALL_R * k + lift, this.pos.z);
+    this.mesh.position.set(this.pos.x, Math.max(this.pos.y, this.ground) + BALL_R * k + lift - this.sink, this.pos.z);
     const h = Math.max(0, this.pos.y - this.ground);
     this.shadow.position.set(this.pos.x, this.ground + 0.01, this.pos.z);
     const ss = (0.06 + h * 0.02) * k;
     this.shadow.scale.set(ss, 1, ss);
-    this.shadow.material.opacity = Math.max(0.15, 1 - h / 30);
+    this.shadow.material.opacity = this.sink > 0 ? 0 : Math.max(0.15, 1 - h / 30);
     this.tee.visible = this.teed;
     this.tee.position.set(this.pos.x, this.ground + 0.012, this.pos.z);
   }

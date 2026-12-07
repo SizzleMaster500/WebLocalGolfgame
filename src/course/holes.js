@@ -32,7 +32,7 @@ export const HOLES = [
     bunkers: [{ x: 4, z: -170, rx: 9, rz: 3.5, rot: 0.5 }], cart: 1 },
   { n: 4, name: 'The Climb', par: 4, si: 2, path: [[0, 0], [-6, -200], [-14, -375]], fw: 36, fwStart: 80,
     tees: { back: 20, forward: 38 }, elev: [[0, 0], [120, 2], [375, 12]],
-    green: { r: 16, sx: 0.95, sz: 1.2, rot: 0.1, slope: [0.004, 0.008], tier: { dir: [0, -1], h: 0.55 } },
+    green: { r: 16, sx: 0.95, sz: 1.2, rot: 0.1, slope: [0.004, 0.008], tier: { dir: [0, -1], h: 0.4 } },
     bunkers: [{ x: -34, z: -366, r: 5 }, { x: 6, z: -360, rx: 5, rz: 3.5, rot: 0.3 }], cart: -1 },
   { n: 5, name: 'Temptation', par: 4, si: 14, path: [[0, 0], [10, -150], [-4, -290]], fw: 34, fwStart: 70,
     tees: { back: 18, forward: 35 }, green: { r: 13, sx: 1, sz: 1.05, rot: 0, slope: [0.01, 0.006] },
@@ -92,7 +92,7 @@ export const HOLES = [
     bunkers: [{ x: -20, z: -330, rx: 7, rz: 5, rot: 0.3 }], cart: 1 },
   { n: 18, name: 'Clubhouse Return', par: 4, si: 6, path: [[0, 0], [8, -200], [-4, -400]], fw: 38, fwStart: 80,
     tees: { back: 22, forward: 40 }, green: { r: 15, sx: 1.15, sz: 1, rot: 0.3, slope: [0.01, 0.004] },
-    water: [{ x: -34, z: -394, rx: 15, rz: 28, rot: 0.1 }],
+    water: [{ x: -45, z: -394, rx: 14, rz: 28, rot: 0.1 }],
     bunkers: [{ x: 18, z: -404, r: 5 }, { x: -6, z: -220, rx: 7, rz: 4, rot: 0.3 }], cart: 1, club: 'green' },
 ];
 

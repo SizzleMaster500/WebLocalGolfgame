@@ -9,7 +9,7 @@ const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ col
 function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
 
 const WHEEL_R = 0.24, WHEELBASE = 1.65;
-const MAX_SPEED = 6.5, BOOST_SPEED = 9.5, REVERSE_SPEED = 3;
+const MAX_SPEED = 13, BOOST_SPEED = 18, REVERSE_SPEED = 4;
 const BLOCKED = { green: 'Carts stay off the greens', tee: 'Carts stay off the tees', sand: 'No carts in the bunkers', water: "Carts don't float!", ob: 'That is out of bounds' };
 
 export class GolfCart {
@@ -78,17 +78,18 @@ export class GolfCart {
     const W = this.world; let msg = null;
     if (this.auto) input = this.autopilot();
     const lie = W.surf(this.x, this.z), rough = lie === 'rough' || lie === 'ob';
-    const top = (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.62 : 1);
-    if (input.throttle > 0) this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < 0 ? 4 : 0.9));
+    const top = (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.7 : 1);
+    if (input.throttle > 0) this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < 0 ? 4 : 1.1));
     else if (input.throttle < 0) this.speed = this.speed > 0.3 ? this.speed - dt * 9 : Math.max(-REVERSE_SPEED, this.speed - dt * 3);
     else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), dt * (rough ? 3.5 : 2));
     if (this.speed > top) this.speed -= dt * 4;
-    this.steer += ((input.steer || 0) * 0.55 - this.steer) * Math.min(1, dt * 5);
+    const lock = 0.55 / (1 + Math.max(0, Math.abs(this.speed) - 5) * 0.08); // less lock at speed, so it doesn't spin round
+    this.steer += ((input.steer || 0) * lock - this.steer) * Math.min(1, dt * 5);
     // move, unless the spot ahead is somewhere carts can't go
     const yawRate = this.speed * Math.tan(this.steer) / WHEELBASE;
     const ny = this.yaw + yawRate * dt, f = { x: Math.sin(ny), z: -Math.cos(ny) };
     const nx = this.x + f.x * this.speed * dt, nz = this.z + f.z * this.speed * dt;
-    const probe = this.speed >= 0 ? 1.4 : -1.4, px = nx + f.x * probe, pz = nz + f.z * probe;
+    const probe = (this.speed >= 0 ? 1 : -1) * (1.4 + Math.abs(this.speed) * 0.08), px = nx + f.x * probe, pz = nz + f.z * probe;
     const ahead = W.surf(px, pz);
     const onPath = opts.onPath && opts.onPath(px, pz);
     const tree = W.trees && W.trees.find(t => Math.abs(t.x - px) < 0.9 && Math.abs(t.z - pz) < 0.9);

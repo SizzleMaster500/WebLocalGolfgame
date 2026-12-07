@@ -10,7 +10,7 @@ import { fmtDist, unitLabel, toUnits } from '../units.js';
 import { carryAt, mulberry32 } from '../physics.js';
 import { HOLES, TEE_NAMES } from './holes.js';
 import { buildHoleWorld } from './hole.js';
-import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, toParText, totals } from './rules.js';
+import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals } from './rules.js';
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Golfer } from '../golfer.js';
@@ -19,9 +19,10 @@ import { resolveLook } from '../cosmetics.js';
 import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
+import { dotTexture } from '../render/textures.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
-const WALK = 2.4, RUN = 6.5;             // m/s
+const WALK = 2.4, RUN = 5.2;             // m/s (the cart is much quicker: 13 m/s, 18 with boost)
 const NEAR_BALL = 4, NEAR_CART = 3.5;
 const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
 const $ = UI.$;
@@ -74,7 +75,7 @@ export function createCourse(E) {
   function standGolfer(p, t = 0) {
     if (p.inCart) return;
     const g = p.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
-    g.root.position.set(p.x, C.world.height(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
+    g.root.position.set(p.x, E.visualGround(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
     g.poseStand(t);
   }
 
@@ -103,7 +104,7 @@ export function createCourse(E) {
   function teardownHole() {
     E.exitAddress();
     if (C.view) { C.view.dispose(); C.view = null; }
-    if (C.slope) { E.scene.remove(C.slope.obj); C.slope.obj.geometry.dispose(); C.slope = null; }
+    if (C.slope) { E.scene.remove(C.slope.obj); C.slope.geos.forEach(g => g.dispose()); C.slope = null; }
     E.clearTracers();
   }
   function quit() {
@@ -141,7 +142,7 @@ export function createCourse(E) {
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
       p.ball.setVisible(!!(hs && hs.teedOff && !hs.done));
-      if (p.ball.mesh.visible) p.ball.set(hs.bx, world.height(hs.bx, hs.bz), hs.bz, world.height(hs.bx, hs.bz));
+      if (p.ball.mesh.visible) { const y = E.visualGround(hs.bx, hs.bz); p.ball.set(hs.bx, y, hs.bz, y); }
       if (hs && hs.inCart) { p.inCart = true; p.cart.setDriver(p.golfer, E.scene); } else standGolfer(p);
     });
     C.slopeOn = false; C.cur = -1;
@@ -232,6 +233,7 @@ export function createCourse(E) {
     C.view.props.hole.setPulled(hs.lie === 'green');
     p.beacon.visible = false;
     if (hs.lie === 'sand' && dist < 45 && !C.sandTip) { C.sandTip = true; UI.toast('Bunker shot: the sand takes the pace off, so <b>swing about twice as hard</b> as the distance looks.', 4200); }
+    if (hs.lie === 'green' && C.slopeAuto !== false) C.slopeOn = true; // the slope read shows by itself on the green (G hides it)
     C.slopeOn = C.slopeOn && hs.lie === 'green';
     updateSlope();
     E.refreshHUD();
@@ -242,7 +244,7 @@ export function createCourse(E) {
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
     if (C.shots.length > 40) C.shots.shift();
     p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie }; // for stroke and distance
-    C.slope && (C.slope.obj.visible = false);
+    if (C.slope) C.slope.obj.visible = false;
   }
 
   function onShotEnd(res) {
@@ -262,7 +264,13 @@ export function createCourse(E) {
     } else if (isOutOfBounds(res)) {
       pen = 1; hs.bx = hs.prev.x; hs.bz = hs.prev.z; hs.lie = hs.prev.lie;
       msg = '<b>Out of bounds</b>: stroke and distance. Play again from where you were.';
-    } else { hs.bx = res.end.x; hs.bz = res.end.z; hs.lie = res.surf; }
+    } else {
+      hs.bx = res.end.x; hs.bz = res.end.z; hs.lie = res.surf;
+      if (hs.lie === 'path') { // free relief from the cart path
+        const d = cartPathRelief(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ });
+        if (d) { hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie; msg = '<b>Free relief</b> from the cart path: dropped beside it, no nearer the hole.'; }
+      }
+    }
     hs.strokes += pen;
     const cupD = Math.hypot(hs.bx - W.cupX, hs.bz - W.cupZ);
     if (!hs.done && hs.lie === 'green' && isGimme(cupD, C.R.setup.gimmes)) { hs.strokes += 1; hs.done = true; msg = `Gimme! <b>${UI.esc(p.name)}</b> is in for ${hs.strokes} (${scoreName(hs.strokes, def.par).toLowerCase()}).`; }
@@ -353,29 +361,52 @@ export function createCourse(E) {
     save(); renderPlayers();
   }
 
-  // ---------- slope grid on the green ----------
-  function updateSlope() {
-    const W = C.world;
-    if (!C.slope) {
-      const pos = [], col = [], g = W.green, R = Math.max(g.rx, g.rz) + 2;
-      const cc = new THREE.Color();
-      for (let x = g.x - R; x <= g.x + R; x += 1.2) for (let z = g.z - R; z <= g.z + R; z += 1.2) {
-        if (W.greenDist(x, z) > -0.4) continue;
-        const gr = W.grad(x, z), s = Math.hypot(gr[0], gr[1]); if (s < 1e-4) continue;
-        const dx = -gr[0] / s, dz = -gr[1] / s, L = Math.min(0.9, 0.18 + s * 22);
-        const y0 = W.height(x, z) + 0.03, x1 = x + dx * L, z1 = z + dz * L, y1 = W.height(x1, z1) + 0.03;
-        cc.setHSL(Math.max(0, 0.6 - s * 18), 0.9, 0.6);
-        pos.push(x, y0, z, x1, y1, z1);
-        // arrow head
-        const hx = -dz, hz = dx, a = 0.12;
-        pos.push(x1, y1, z1, x1 - dx * a + hx * a * 0.6, y1, z1 - dz * a + hz * a * 0.6, x1, y1, z1, x1 - dx * a - hx * a * 0.6, y1, z1 - dz * a - hz * a * 0.6);
-        for (let i = 0; i < 6; i++) col.push(cc.r, cc.g, cc.b);
-      }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      const obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
-      obj.renderOrder = 7; E.scene.add(obj); C.slope = { obj };
+  // ---------- reading the green: slope arrows and little balls rolling downhill ----------
+  // Colours go from blue (nearly flat) through yellow to red (steep); the dots roll downhill and
+  // move faster where it is steeper, so the break is easy to see.
+  const slopeCol = (s, c) => c.setHSL(Math.max(0, 0.62 - s * 14), 0.95, 0.58);
+  function buildSlope() {
+    const W = C.world, g = W.green, R = Math.max(g.rx, g.rz) + 2, cc = new THREE.Color();
+    const pos = [], col = [];
+    for (let x = g.x - R; x <= g.x + R; x += 1.1) for (let z = g.z - R; z <= g.z + R; z += 1.1) {
+      if (W.greenDist(x, z) > -0.4) continue;
+      const gr = W.grad(x, z), s = Math.hypot(gr[0], gr[1]); if (s < 2e-4) continue;
+      const dx = -gr[0] / s, dz = -gr[1] / s, L = Math.min(0.75, 0.2 + s * 14);
+      const y0 = E.visualGround(x, z) + 0.02, x1 = x + dx * L, z1 = z + dz * L, y1 = E.visualGround(x1, z1) + 0.02;
+      slopeCol(s, cc);
+      const hx = -dz, hz = dx, a = 0.1;
+      pos.push(x, y0, z, x1, y1, z1, x1, y1, z1, x1 - dx * a + hx * a * 0.6, y1, z1 - dz * a + hz * a * 0.6, x1, y1, z1, x1 - dx * a - hx * a * 0.6, y1, z1 - dz * a - hz * a * 0.6);
+      for (let i = 0; i < 6; i++) col.push(cc.r, cc.g, cc.b);
     }
-    C.slope.obj.visible = C.slopeOn && (game.state === 'aim' || game.state === 'address');
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const arrows = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false }));
+    arrows.renderOrder = 7;
+    // the rolling dots
+    const N = 260, dpos = new Float32Array(N * 3), dcol = new Float32Array(N * 3), dots = [];
+    const dgeo = new THREE.BufferGeometry(); dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3)); dgeo.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
+    const pts = new THREE.Points(dgeo, new THREE.PointsMaterial({ size: 0.12, map: dotTexture(), alphaTest: 0.3, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
+    pts.renderOrder = 8; pts.frustumCulled = false;
+    const rnd = mulberry32(W.n * 31 + 7);
+    const spawn = d => { for (let k = 0; k < 30; k++) { const x = g.x + (rnd() - 0.5) * 2 * R, z = g.z + (rnd() - 0.5) * 2 * R; if (W.greenDist(x, z) < -0.5) { d.x = x; d.z = z; d.life = 1 + rnd() * 2.5; d.age = 0; return; } } };
+    for (let i = 0; i < N; i++) { const d = {}; spawn(d); d.age = rnd() * d.life; dots.push(d); }
+    const obj = new THREE.Group(); obj.add(arrows, pts); E.scene.add(obj);
+    C.slope = { obj, dots, dpos, dcol, dgeo, spawn, geos: [geo, dgeo] };
+  }
+  function updateSlope(dt = 0) {
+    if (!C.slope) buildSlope();
+    const S = C.slope, on = C.slopeOn && (game.state === 'aim' || game.state === 'address');
+    S.obj.visible = on; if (!on || !dt) return;
+    const W = C.world, cc = new THREE.Color();
+    S.dots.forEach((d, i) => {
+      d.age += dt;
+      const gr = W.grad(d.x, d.z), s = Math.hypot(gr[0], gr[1]);
+      const v = 0.15 + s * 40; if (s > 1e-5) { d.x -= gr[0] / s * v * dt; d.z -= gr[1] / s * v * dt; }
+      if (d.age > d.life || W.greenDist(d.x, d.z) > -0.2) S.spawn(d);
+      const fade = Math.min(1, d.age * 3, (d.life - d.age) * 3);
+      S.dpos[i * 3] = d.x; S.dpos[i * 3 + 1] = E.visualGround(d.x, d.z) + 0.03; S.dpos[i * 3 + 2] = d.z;
+      slopeCol(s, cc); S.dcol[i * 3] = cc.r * fade + (1 - fade) * 0.3; S.dcol[i * 3 + 1] = cc.g * fade + (1 - fade) * 0.55; S.dcol[i * 3 + 2] = cc.b * fade + (1 - fade) * 0.25;
+    });
+    S.dgeo.attributes.position.needsUpdate = true; S.dgeo.attributes.color.needsUpdate = true;
   }
 
   // ---------- rangefinder ----------
@@ -425,8 +456,8 @@ export function createCourse(E) {
     const K = E.keys, W = C.world;
     let fx = 0, fz = 0;
     const f = { x: Math.sin(C.camYaw), z: -Math.cos(C.camYaw) }, r = { x: -f.z, z: f.x };
-    if (K.w || K.W) { fx += f.x; fz += f.z; } if (K.s || K.S) { fx -= f.x; fz -= f.z; }
-    if (K.d || K.D) { fx += r.x; fz += r.z; } if (K.a || K.A) { fx -= r.x; fz -= r.z; }
+    if (K.w) { fx += f.x; fz += f.z; } if (K.s) { fx -= f.x; fz -= f.z; }
+    if (K.d) { fx += r.x; fz += r.z; } if (K.a) { fx -= r.x; fz -= r.z; }
     const l = Math.hypot(fx, fz), run = K.Shift || K.shift;
     if (l > 0) {
       const sp = (run ? RUN : WALK) * dt, nx = p.x + fx / l * sp, nz = p.z + fz / l * sp, b = W.bounds;
@@ -436,7 +467,7 @@ export function createCourse(E) {
       p.walkPhase += sp * (run ? 2.0 : 3.4);
     }
     const g = p.golfer;
-    g.root.position.set(p.x, W.height(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
+    g.root.position.set(p.x, E.visualGround(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
     if (l > 0) g.poseWalk(p.walkPhase, run ? 1 : 0.45); else g.poseStand(0);
   }
   function followCamera(target, dist, height, k) {
@@ -455,7 +486,7 @@ export function createCourse(E) {
     if (p && game.state === 'walk') walkFrame(dt, p);
     if (p && game.state === 'cart') {
       const K = E.keys;
-      const msg = p.cart.update(dt, { throttle: (K.w || K.W ? 1 : 0) - (K.s || K.S ? 1 : 0), steer: (K.d || K.D ? 1 : 0) - (K.a || K.A ? 1 : 0), boost: K.Shift || K.shift },
+      const msg = p.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), boost: K.Shift || K.shift },
         { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4) });
       if (msg && (!C.cartToast || performance.now() - C.cartToast > 2000)) { C.cartToast = performance.now(); UI.toast(msg, 1400); }
       p.x = p.cart.x; p.z = p.cart.z;
@@ -471,12 +502,12 @@ export function createCourse(E) {
     if (game.state === 'rest' && C.wait > 0) {
       C.wait -= dt;
       if (C.wait <= 0) {
-        if (p) { p.golfer.pose(0); p.ball.setVisible(!p.hs.done); if (!p.hs.done) { const y = W.height(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); } standGolfer(p); }
+        if (p) { p.golfer.pose(0); p.ball.setVisible(!p.hs.done); if (!p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); } standGolfer(p); }
         nextTurn();
       }
     }
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
-    if (C.slope) updateSlope();
+    if (C.slope || C.slopeOn) updateSlope(dt);
     mapT -= dt; if (mapT <= 0) { mapT = 0.25; drawMap(); }
   }
   function camera(dt, time) {
@@ -558,7 +589,7 @@ export function createCourse(E) {
     if (!p) return false;
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { fastTravel(); return true; }
     if (k === 'v' && (st === 'walk' || st === 'cart' || st === 'aim')) { openRangefinder(); return true; }
-    if (k === 'g' && (st === 'aim' || st === 'address')) { if (game.lie === 'green') { C.slopeOn = !C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('The slope grid is for the green', 1200); return true; }
+    if (k === 'g' && (st === 'aim' || st === 'address')) { if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('The slope grid is for the green', 1200); return true; }
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
     if (st === 'walk') {
       if (k === 'e') { if (Math.hypot(p.cart.x - p.x, p.cart.z - p.z) < NEAR_CART) enterCart(p); else UI.toast(`Your cart is ${fmtDist(Math.hypot(p.cart.x - p.x, p.cart.z - p.z), { round: true })} away. Press <b>C</b> to call it.`, 1800); return true; }
