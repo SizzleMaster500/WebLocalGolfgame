@@ -192,3 +192,18 @@ export function playStep(surf = 'rough', run = false) {
   burst('bandpass', 2400 + Math.random() * 1200, 0.9, t, 0.004, v * (surf === 'rough' ? 1 : 0.7), 0.07 + (surf === 'rough' ? 0.04 : 0));
   tone('sine', 90, 60, t, 0.002, v * 0.6, 0.05);
 }
+
+// Jumping: a soft whoosh on take-off, a thud (and a brush of grass or sand) on landing
+export function playJump(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  burst('bandpass', 900, 0.8, t, 0.05, 0.05 * gain, 0.18);
+  tone('sine', 120, 70, t, 0.004, 0.04 * gain, 0.06);
+}
+export function playJumpLand(surf = 'rough', gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  tone('sine', 110, 45, t, 0.002, 0.16 * gain, 0.12);
+  if (surf === 'path') burst('bandpass', 1600, 1.4, t, 0.002, 0.08 * gain, 0.06);
+  else burst('bandpass', surf === 'sand' ? 1100 : 2200, 0.8, t, 0.004, 0.09 * gain, surf === 'sand' ? 0.18 : 0.1);
+}

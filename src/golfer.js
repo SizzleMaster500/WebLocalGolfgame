@@ -323,6 +323,33 @@ export class Golfer {
   // Standing still, arms by the sides (waiting for a turn, or next to the cart)
   poseStand(t = 0) { this.poseWalk(t * 0.6, 0); }
 
+  // Jumping. crouch 0..1 bends the knees (before take-off and on landing), tuck 0..1 pulls the feet up in the air,
+  // arms 0..1 swings the arms up. The caller raises the whole golfer for the height of the jump.
+  poseJump(crouch = 0, tuck = 0, arms = 0) {
+    this.club.visible = false;
+    const hipY = 0.92 - crouch * 0.2;
+    this.pelvis.position.set(-0.02 * crouch, hipY, 0); this.pelvis.rotation.set(0, 0, 0);
+    this.torso.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.05 - crouch * 0.3 + arms * 0.06);
+    this.head.rotation.set(0, 0, 0.02 + crouch * 0.2);
+    this.body.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
+      // in the air the toes point down a little and the feet come up under the body
+      const foot = placeShoe(this.feet[i], 0.12 - tuck * 0.06, tuck * 0.16, side * 0.13, -side * 0.08, -tuck * 0.35, tuck * 0.1);
+      const d = hipP.distanceTo(foot), fwd = Math.sqrt(Math.max(0, 0.43 * 0.43 - (d / 2) * (d / 2)));
+      const knee = new THREE.Vector3((hipP.x + foot.x) / 2 + fwd, (hipP.y + foot.y) / 2, side * 0.13);
+      const L = this.legs[i];
+      setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
+      const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+      // arms back in the crouch, swinging forward and up as the golfer leaves the ground
+      const up = arms - crouch * 0.4, H = new THREE.Vector3(S.x + 0.05 + up * 0.45, S.y - 0.56 + Math.max(0, up) * 0.5, S.z + side * 0.05);
+      const E = elbow(S, H, new THREE.Vector3(-1, -0.2, side * 0.4));
+      const A = this.arms[i];
+      setLimb(A.upper, S, E, 0.062); setLimb(A.fore, E, H, 0.048); A.elbow.position.copy(E); A.hand.position.copy(H);
+    }
+  }
+
   // Sitting in a vehicle with both hands on the steering wheel. Body space: y = 0 is the floor
   // of the vehicle, the seat is about 0.45 m up, the golfer faces +X.
   // wheel: { x, y (hub, body space), tilt (axis angle back from straight up), r }, steer: wheel turn (radians), headYaw: radians

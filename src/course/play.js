@@ -765,6 +765,28 @@ export function createCourse(E) {
     return { pos, look, k: 30, fov: 9, fovSnap: true };
   }
 
+  // ---------- jumping ----------
+  // A small hop: crouch, take off at the speed that reaches 0.5 m under real gravity, land with a little crouch.
+  const GRAV = 9.81, JUMP_V = Math.sqrt(2 * GRAV * 0.5), CROUCH_T = 0.1, LAND_T = 0.16;
+  function startJump(p) { if (p.jump) return; p.jump = { ph: 'crouch', t: 0, y: 0, vy: 0 }; p.jumps = (p.jumps || 0) + 1; }
+  // advance a jump by dt; returns the pose for it, or null when the golfer isn't jumping
+  function jumpStep(p, dt, gain = 1) {
+    const j = p.jump; if (!j) return null;
+    j.t += dt;
+    if (j.ph === 'crouch') {
+      if (j.t < CROUCH_T) return { crouch: 0.55 * j.t / CROUCH_T, tuck: 0, arms: 0 };
+      j.ph = 'air'; j.t = 0; j.vy = JUMP_V; SFX.playJump(gain);
+    }
+    if (j.ph === 'air') {
+      j.vy -= GRAV * dt; j.y += j.vy * dt;
+      if (j.y > 0) { const u = j.vy / JUMP_V; return { crouch: 0, tuck: 1 - Math.abs(u), arms: 0.9 - 0.35 * Math.max(0, -u) }; }
+      j.y = 0; j.ph = 'land'; j.t = 0; SFX.playJumpLand(C.world ? C.world.surf(p.x, p.z) : 'rough', gain);
+    }
+    if (j.t < LAND_T) { const u = j.t / LAND_T; return { crouch: 0.5 * Math.sin(Math.PI * Math.min(1, u * 1.4)) * (1 - u * 0.3), tuck: 0, arms: 0.4 * (1 - u) }; }
+    p.jump = null; return null;
+  }
+  const airborne = p => !!(p.jump && p.jump.ph === 'air');
+
   // ---------- walking ----------
   function walkFrame(dt, p) {
     const K = E.keys, W = C.world;
@@ -773,23 +795,39 @@ export function createCourse(E) {
     if (K.w) { fx += f.x; fz += f.z; } if (K.s) { fx -= f.x; fz -= f.z; }
     if (K.d) { fx += r.x; fz += r.z; } if (K.a) { fx -= r.x; fz -= r.z; }
     const l = Math.hypot(fx, fz), run = K.Shift || K.shift;
-    p.moving = l > 0; p.running = !!run;
-    if (l > 0) {
-      const sp = (run ? RUN : WALK) * dt, nx = p.x + fx / l * sp, nz = p.z + fz / l * sp, b = W.bounds;
+    const jp = jumpStep(p, dt), air = airborne(p);
+    // on the ground you go where the keys say; in the air you keep your speed and can only steer a little
+    const want = l > 0 ? { x: fx / l * (run ? RUN : WALK), z: fz / l * (run ? RUN : WALK) } : { x: 0, z: 0 };
+    if (!p.jv) p.jv = { x: 0, z: 0 };
+    if (air) { const k = Math.min(1, dt * 2.5); if (l > 0) { p.jv.x += (want.x - p.jv.x) * k; p.jv.z += (want.z - p.jv.z) * k; } }
+    else { p.jv.x = want.x; p.jv.z = want.z; }
+    const vl = Math.hypot(p.jv.x, p.jv.z);
+    p.moving = vl > 0.01; p.running = !!run;
+    if (vl > 0.01) {
+      const sp = vl * dt, nx = p.x + p.jv.x * dt, nz = p.z + p.jv.z * dt, b = W.bounds;
       if (W.surf(nx, nz) !== 'water' && nx > b.minX + 3 && nx < b.maxX - 3 && nz > b.minZ + 3 && nz < b.maxZ - 3) {
-        // can't walk through carts, other golfers or tree trunks: slide along them instead
+        // can't walk (or jump) through carts, other golfers or tree trunks: slide along them instead
         const q = resolveWalker(nx, nz, obstacles(p, false));
-        if (W.surf(q.x, q.z) !== 'water') { p.x = q.x; p.z = q.z; }
+        if (W.surf(q.x, q.z) !== 'water') {
+          if (air && Math.hypot(q.x - nx, q.z - nz) > sp * 0.3) { p.jv.x = 0; p.jv.z = 0; } // bumped something mid-air: just come down
+          p.x = q.x; p.z = q.z;
+        }
       }
-      else if (!C.waterToast || performance.now() - C.waterToast > 2500) { C.waterToast = performance.now(); UI.toast(W.surf(nx, nz) === 'water' ? "You can't walk on water" : 'That is the edge of the course', 1200); }
-      const want = Math.atan2(fx, -fz); let dh = want - p.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.heading += dh * Math.min(1, dt * 10);
-      const before = Math.floor(p.walkPhase / Math.PI);
-      p.walkPhase += sp * (run ? 2.0 : 3.4);
-      if (Math.floor(p.walkPhase / Math.PI) !== before) SFX.playStep(W.surf(p.x, p.z), run); // a footstep each stride
+      else {
+        if (air) { p.jv.x = 0; p.jv.z = 0; }
+        if (!C.waterToast || performance.now() - C.waterToast > 2500) { C.waterToast = performance.now(); UI.toast(W.surf(nx, nz) === 'water' ? "You can't walk on water" : 'That is the edge of the course', 1200); }
+      }
+      if (l > 0) { const wantH = Math.atan2(fx, -fz); let dh = wantH - p.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.heading += dh * Math.min(1, dt * (air ? 3 : 10)); }
+      if (!p.jump) {
+        const before = Math.floor(p.walkPhase / Math.PI);
+        p.walkPhase += sp * (run ? 2.0 : 3.4);
+        if (Math.floor(p.walkPhase / Math.PI) !== before) SFX.playStep(W.surf(p.x, p.z), run); // a footstep each stride
+      }
     }
     const g = p.golfer;
-    g.root.position.set(p.x, E.visualGround(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
-    if (l > 0) g.poseWalk(p.walkPhase, run ? 1 : 0.45); else g.poseStand(0);
+    g.root.position.set(p.x, E.visualGround(p.x, p.z) + (p.jump ? p.jump.y : 0), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
+    if (jp) g.poseJump(jp.crouch, jp.tuck, jp.arms);
+    else if (p.moving) g.poseWalk(p.walkPhase, run ? 1 : 0.45); else g.poseStand(0);
   }
   function followCamera(target, dist, height, k) {
     const W = C.world, f = { x: Math.sin(C.camYaw), z: -Math.cos(C.camYaw) };
@@ -802,7 +840,7 @@ export function createCourse(E) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0,
       inCart: p.inCart, ride: p.ride, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -834,8 +872,13 @@ export function createCourse(E) {
       } else if (n.st !== 'flight' && n.st !== 'rest') {
         q.x += (n.x - q.x) * k; q.z += (n.z - q.z) * k; q.heading = n.h;
         const g = q.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
-        g.root.position.set(q.x, E.visualGround(q.x, q.z), q.z); g.root.rotation.set(0, Math.PI / 2 - q.heading, 0);
-        if (n.mv) g.poseWalk(n.ph, n.mv === 2 ? 1 : 0.45); else g.poseStand(0);
+        // their jumps arrive as a counter: play the same jump here so it looks smooth (quieter further away)
+        if (q.lastJp !== undefined && n.jp !== q.lastJp) startJump(q);
+        q.lastJp = n.jp;
+        const me = myPlayer(), jp = jumpStep(q, dt, me ? Math.max(0, 1 - Math.hypot(me.x - q.x, me.z - q.z) / 40) : 1);
+        g.root.position.set(q.x, E.visualGround(q.x, q.z) + (q.jump ? q.jump.y : 0), q.z); g.root.rotation.set(0, Math.PI / 2 - q.heading, 0);
+        if (jp) g.poseJump(jp.crouch, jp.tuck, jp.arms);
+        else if (n.mv) g.poseWalk(n.ph, n.mv === 2 ? 1 : 0.45); else g.poseStand(0);
       }
     }
   }
@@ -994,7 +1037,7 @@ export function createCourse(E) {
       return true;
     }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
-    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Tab', 'Card']]);
+    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
     else if (st === 'spectate') H([['Tab', 'Scorecard'], ...(C.net || C.P.length > 1 ? [['1-6', ' Emotes']] : []), ['Mouse', ' Look (drag)']]);
     else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['1-6', ' Emotes'], ['Tab', 'Scorecard']]);
@@ -1031,6 +1074,8 @@ export function createCourse(E) {
     }
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); if (C.wait > 0) C.wait = 0.01; return true; }
     if (!p) return false;
+    if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
+    if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
     if (k === 'v' && (st === 'walk' || st === 'cart' || st === 'aim')) { openRangefinder(); return true; }
     if (k === 'g' && (st === 'aim' || st === 'address')) { if (settings.greenRead === 'off') UI.toast('Green reading is off in Options', 1400); else if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('Green reading is for the green', 1200); return true; }
