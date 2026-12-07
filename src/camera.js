@@ -25,6 +25,7 @@ export class CameraRig {
 
   update(dt, ctx) {
     const cam = this.camera, W = ctx.world;
+    if (this.mode === 'follow' && !ctx.follow) this.mode = 'address'; // nothing to follow: back behind the ball
     let pos = new THREE.Vector3(), look = new THREE.Vector3(), up = UP.clone(), k = 5, fov = 50;
     const b = ctx.ball;
     const f = new THREE.Vector3(Math.sin(ctx.yaw), 0, -Math.cos(ctx.yaw));

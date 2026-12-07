@@ -68,7 +68,17 @@ export class GolfCart {
       }
       golfer.body.add(this.steerBase);
     } else if (this.steerBase && this.steerBase.parent) this.steerBase.parent.remove(this.steerBase);
+    if (golfer && this.world) this.sync(0);
   }
+
+  // A passenger (a Golfer) in the other seat, hands resting on their knees; null to get out
+  setPassenger(golfer, scene) {
+    if (this.passenger && this.passenger !== golfer) scene.add(this.passenger.root);
+    this.passenger = golfer;
+    if (golfer) { this.chassis.add(golfer.root); golfer.root.position.set(-this.seatX, 0.36, -0.12); golfer.root.rotation.set(0, -Math.PI / 2, 0); }
+    if (this.world) this.sync(0); // sit them down straight away, even in a parked cart
+  }
+  passengerExit() { const f = this.forward(), r = { x: -f.z, z: f.x }; return { x: this.x + r.x * 1.3, z: this.z + r.z * 1.3 }; }
 
   // Where the driver steps out (beside the cart, on the driver's side)
   exitPoint() { const f = this.forward(), r = { x: -f.z, z: f.x }; return { x: this.x - r.x * 1.3, z: this.z - r.z * 1.3 }; }
@@ -123,5 +133,6 @@ export class GolfCart {
     for (const w of this.wheels) w.rotation.x += this.speed * dt / WHEEL_R;
     if (this.steeringWheel) this.steeringWheel.rotation.z = -this.steer * 4;
     if (this.driver) this.driver.poseSeated(this.wheelSpec, -this.steer * 4, -this.steer * 1.5);
+    if (this.passenger) this.passenger.poseSeated({ x: 0.32, y: 0.62, tilt: 0.2, r: 0.12 }, 0, 0.3 + Math.sin(performance.now() / 2200) * 0.3);
   }
 }

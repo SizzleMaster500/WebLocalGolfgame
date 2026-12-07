@@ -29,8 +29,9 @@ function bindSeg(id, fn) {
 }
 
 // The "Play a round" screen. onStart(setup) is called with the chosen setup.
-export function showCourseSetup(onStart, onBack) {
+export function showCourseSetup(onStart, onBack, opts = {}) {
   const S = loadSetup();
+  if (opts.online) S.count = 1; // online: just you here; friends join from the link
   const lenOf = (set, tee) => HOLE_SETS[set].reduce((a, n) => a + Math.round(holeLen(n, tee)), 0);
   const parOf = set => HOLE_SETS[set].reduce((a, n) => a + HOLES[n - 1].par, 0);
   function render() {
@@ -41,13 +42,13 @@ export function showCourseSetup(onStart, onBack) {
         <span class="swatches small">${SHIRT_COLORS.map(c => `<button type="button" class="swatch ${c === p.color ? 'on' : ''}" data-i="${i}" data-c="${c}" style="background:${c}" aria-label="colour"></button>`).join('')}</span>
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
       </div>`).join('');
-    ov(`<h2>Play a round</h2>
+    ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
     <p class="small">${COURSE_NAME} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, S.tee), { round: true })} from the ${TEE_NAMES[S.tee].toLowerCase()} tees</p>
     <h3>Holes</h3>${seg('sHoles', S.holes, [['full', 'Full 18'], ['front', 'Front 9'], ['back', 'Back 9']])}
-    <h3>Players</h3>
-    ${seg('sCount', S.count, [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
+    <h3>${opts.online ? 'You' : 'Players'}</h3>
+    ${opts.online ? '' : seg('sCount', S.count, [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
     <div class="pRows">${rows}</div>
-    <p class="small">Local play: everyone takes turns on this computer. R / L: right- or left-handed.</p>
+    <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
     <div class="setupOpts">
       <label><span>Tees</span>${seg('sTee', S.tee, [['forward', 'Forward'], ['middle', 'Middle'], ['back', 'Back']])}</label>
@@ -59,8 +60,8 @@ export function showCourseSetup(onStart, onBack) {
       <label><span>Start turns at my ball</span>${seg('sAuto', S.autoTravel, [['false', 'No, walk'], ['true', 'Yes']])}</label>
       <label><span>Distances</span>${seg('sUnits', settings.units, [['metres', 'Metres'], ['yards', 'Yards']])}</label>
     </div>
-    <p class="small" id="sNote">${S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
-    <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="sStart">Tee off <span>&#x25B6;</span></button><button class="secondary" id="sBack">Back</button></p>`);
+    <p class="small" id="sNote">${!opts.online && S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
+    <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="sStart">${opts.online ? 'Create game' : 'Tee off'} <span>&#x25B6;</span></button><button class="secondary" id="sBack">Back</button></p>`);
     bindSeg('sHoles', v => { S.holes = v; render(); });
     bindSeg('sCount', v => { S.count = +v; render(); });
     bindSeg('sTee', v => { S.tee = v; render(); });
@@ -77,7 +78,7 @@ export function showCourseSetup(onStart, onBack) {
     $('sStart').onclick = () => {
       saveSetup(S);
       if (S.players[0].name !== settings.name) setSetting('name', S.players[0].name);
-      onStart(JSON.parse(JSON.stringify(Object.assign({}, S, { players: S.players.slice(0, S.count), scoring: S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring }))));
+      onStart(JSON.parse(JSON.stringify(Object.assign({}, S, { players: S.players.slice(0, S.count), scoring: !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring }))));
     };
     $('sBack').onclick = onBack;
   }

@@ -2,7 +2,7 @@
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
-import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX } from './physics.js';
+import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById } from './physics.js';
 import { getBag } from './bag.js';
 import { fmtDist, fmtShort, toUnits } from './units.js';
 import { buildRangeWorld, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
@@ -20,6 +20,7 @@ import * as UI from './ui.js';
 import * as SFX from './audio.js';
 import { M_TO_YD } from './units.js';
 import { createCourse } from './course/play.js';
+import { createLobby } from './net/lobby.js';
 
 const $ = UI.$;
 const MAT_TOP = 0.095;
@@ -259,6 +260,15 @@ function strike(r) {
   game.res.seed = seed; game.res.swing = r;
   game.res.spin = r.spin;
   if (game.mode === 'course') course.onStrike(game.res);
+  startFlight(game.res);
+}
+// Plays a shot that has already been worked out: one just hit here, or one sent by another player online
+function startFlight(res) {
+  const r = res.swing, ci = game.bag.findIndex(x => x.id === res.club);
+  if (ci >= 0) game.clubIdx = ci;
+  const c = ci >= 0 ? game.bag[ci] : clubById(res.club);
+  game.res = res; game.pos.set(res.start.x, res.start.y, res.start.z);
+  if (game.state === 'address') { swing.suspend(); ballRing.hide(); UI.hidePractice(); }
   game.t = 0; game.fast = false; game.evIdx = 0; game.landed = false; game.restT = 0;
   game.followT = 0; game.followA = c.putter ? -Math.max(0.2, smoothAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
   game.state = 'flight';
@@ -498,7 +508,7 @@ onSettingsChange((k) => {
 // ---------- menus ----------
 function showMenu() {
   exitAddress();
-  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound() });
+  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound() });
   if (game.mode === 'course' && course.active) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the round <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();
@@ -622,10 +632,11 @@ function frame() {
 const course = createCourse({
   scene, camera, renderer, W, rig, swing, aim, effects, tracers, game, keys, ballRing,
   get world() { return world; }, setWorld, setActor, showRange, groundAt, visualGround,
-  placeBall, placeGolfer, enterAddress, exitAddress, refreshHUD, refreshHints, pickClub, club, setClub, isPutt,
+  placeBall, placeGolfer, enterAddress, exitAddress, startFlight, refreshHUD, refreshHints, pickClub, club, setClub, isPutt,
   finishShotIfNeeded, showMenu, clearTracers() { while (tracers.length) tracers.shift().dispose(); },
 });
 window.__course = course;
+const lobby = createLobby(course, () => showMenu());
 
 // ---------- start ----------
 applySoundSetting();
@@ -635,5 +646,6 @@ golfer.setClub(game.bag[0]);
 placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });
 game.state = 'menu'; rig.setMode('orbit'); rig.snap = true;
 drawDispersion();
-showMenu();
+// opened from a friend's link (#join=CODE): go straight to joining their game
+if (!lobby.openFromLink()) showMenu();
 frame();

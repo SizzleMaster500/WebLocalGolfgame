@@ -191,3 +191,21 @@ table.card.tot{margin-top:10px}
 .setupOpts{display:grid;grid-template-columns:1fr;gap:8px}
 .setupOpts label{display:flex;align-items:center;gap:12px}
 .setupOpts label>span:first-child{width:190px}
+
+/* ---------- online: name tags, emotes, lobby ---------- */
+#tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.ntag{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:3px;transform-origin:50% 100%;white-space:nowrap}
+.ntag .nn{background:rgba(14,30,22,.78);color:#fff;font-weight:800;font-size:13px;padding:2px 9px;border-radius:10px;border-bottom:3px solid}
+.ntag.turn .nn{background:rgba(255,210,63,.95);color:#11261b}
+.ntag .nb{background:#fff;color:#11261b;font-weight:800;font-size:15px;padding:4px 10px;border-radius:14px;box-shadow:0 4px 12px rgba(0,0,0,.25);opacity:0;transform:translateY(6px) scale(.8);transition:opacity .2s,transform .2s}
+.ntag .nb.on{opacity:1;transform:none}
+.lobbyList{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.lobbyList .lp{display:flex;align-items:center;gap:8px;background:#fff;border-radius:10px;padding:6px 10px}
+.lobbyList .lp.empty{color:#7a8a80;font-style:italic;background:transparent;border:2px dashed #cfd9d1}
+.lobbyList .pNum,.pRow .pNum{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:#11261b;border:2px solid #fff;box-shadow:0 0 0 1px #cfd9d1}
+.linkBox{display:flex;gap:8px;margin:8px 0}
+.linkBox input{flex:1;font-size:14px}
+.code{font-size:18px;letter-spacing:.12em}
+@media(max-height:800px){#mapCanvas{width:150px;height:225px}#holeMapPanel{padding:6px}#mapRead{font-size:11.5px}}
+@media(max-height:640px){#holeMapPanel{display:none}}
+#hints{flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 280px)}

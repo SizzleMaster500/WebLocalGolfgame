@@ -9,7 +9,9 @@ This is "Fairway Friends" (golf game v2): a browser golf game built with three.j
 - **The course:** a full 18-hole, par-72 course for 1 to 4 players on one computer. You can walk, drive a golf cart or fast-travel to your ball, with rules, a scorecard and saving.
 - **Part C hooks:** `src/cosmetics.js` holds every look (clothes, clubs, bags, carts), and the round keeps every shot so replays can be added later.
 
-Online play (phase 6) is still to come. The original 6-hole prototype is still playable in `prototype/index.html`.
+- **Online play:** play a round with friends on their own computers by sending them a link (see below).
+
+The original 6-hole prototype is still playable in `prototype/index.html`.
 
 ## Run it on your computer
 
@@ -94,10 +96,18 @@ Each hole starts with a short flyover; click to skip it. Everyone tees off in or
 | Rangefinder (locks onto the flag) | `V` |
 | Slope arrows on the green | `G` |
 | Unplayable lie (one-stroke penalty, drop within two club lengths) | `U` |
+| Mulligan: take a tee shot again (if allowed in the setup) | `R` after the shot |
+| Spin for the next shot: backspin / topspin | `Q` / `E` at the ball |
+| Emotes (with more than one player) | `1` to `6` |
+| Ride in a friend's cart / get out | `E` next to their cart |
 | Scorecard | `Tab` |
 | Metres / yards | the **m / yd** button, top right |
 
 Carts can't go onto greens, tees or bunkers, or into water, and they're slower in the rough. Bridges carry the cart paths over the water.
+
+**Cart paths:** a ball that stops on a cart path gets **free relief**. It's dropped at the nearest spot off the path, no nearer the hole.
+
+**Reading the greens:** on the green, arrows and little rolling dots show which way the ground falls. Blue means nearly flat and red means steep, and the dots roll faster where it's steeper. `G` hides or shows them.
 
 **Rules:**
 - **Water:** a one-stroke penalty, and you drop where the ball went in.
@@ -112,6 +122,24 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 - **Back nine:** 10 The Avenue, 11 Lily Pad, 12 Snake, 13 Headwind Hill, 14 Lakeside, 15 Sahara, 16 The Corner, 17 Peninsula, 18 Clubhouse Return.
 - **Clubhouse:** the clubhouse and its putting green sit by the 1st and 10th tees and behind the 9th and 18th greens.
 - **How the holes load:** each hole is its own area. The next one loads (with its flyover) when you move on, rather than the whole course being one huge map. That keeps it quick in a browser.
+
+## Playing online with friends
+
+1. On the title screen choose **Play online**, then **Host a game**. Pick the round (holes, tees, scoring and so on) and press **Create game**.
+2. You get a link, like `https://<your-user>.github.io/WebLocalGolfgame/#join=K7QXP`. Press **Copy link** and send it to up to three friends. They can also choose **Play online**, then **Join with a code**, and type the five letters.
+3. Your friends open the link, type their name and pick a colour, and appear in your lobby.
+4. Press **Tee off**.
+
+During the round:
+- **Turns:** everyone plays their own golfer on their own computer. When it's someone else's turn you watch them walk, drive, swing and putt.
+- **Name tags and emotes:** names float over every player. Keys `1` to `6` send an emote to everyone: 👋 Hi!, 👏 Nice shot!, 😂 Haha, 😮 Wow!, 🔥 On fire! or 😬 Unlucky.
+- **Riding along:** walk up to a friend's cart and press `E` to hop in as a passenger. You ride along when they drive, and `E` gets you out.
+- **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. If a friend leaves, they pick up on the remaining holes. If the host leaves, the round ends.
+
+**How it connects:** online play uses [PeerJS](https://peerjs.com) (MIT licence, included in `lib/peerjs/`). The browsers connect directly to each other, and the free public PeerJS service is only used to introduce them. A few things to know:
+- **It needs the published site.** Use the GitHub Pages version (or `python -m http.server`), not a claude.ai artifact preview.
+- **Strict networks:** on some strict networks, such as some offices and schools, a direct connection isn't allowed. The usual fix is to add a free TURN relay server.
+- **Your own server:** you can point the game at your own PeerJS server by adding `?peer=yourhost:port` to the page address. Everyone has to use the same address; the join link keeps it automatically.
 
 ## Project layout
 
@@ -134,8 +162,11 @@ src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimm
 src/course/play.js      a round: turns, walking, carts, fast travel, rangefinder, saving
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/cosmetics.js        every look: clothes, club heads, shafts, grips, bags, carts
+src/net/net.js          online connection (PeerJS): host, join, messages
+src/net/lobby.js        online screens: host a game, the link, joining, the lobby
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
+lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
 tests/                  physics and rules tests
 prototype/              the original single-file prototype
 ```
