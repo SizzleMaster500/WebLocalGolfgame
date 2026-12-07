@@ -6,15 +6,17 @@ import { buildTerrain } from './terrainMesh.js';
 import { GrassField } from './grass.js';
 import { buildVegetation } from './vegetation.js';
 import { buildCourseProps } from './courseProps.js';
+import { CUP_R } from '../physics.js';
 
 export function buildHoleView(scene, world, quality, qualityName) {
   const root = new THREE.Group(); root.name = `hole-${world.n}`;
   scene.add(root);
   const b = world.bounds;
   buildHorizon(root, { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }, 7 + world.n);
-  const terrain = buildTerrain(world, { step: qualityName === 'low' ? 1.6 : 1.15, splatRes: 0.6, stripeWidth: 6, matColor: [0.42, 0.40, 0.35], greenStripes: !!world.def.greenStripes });
+  const terrain = buildTerrain(world, { step: qualityName === 'low' ? 1.6 : 1.15, splatRes: 0.6, stripeWidth: 6, matColor: [0.42, 0.40, 0.35], greenPattern: world.def.greenPattern || 'checker' });
   root.add(terrain);
   world.meshHeight = terrain.userData.meshHeight;
+  terrain.userData.setCup(world.cupX, world.cupZ, CUP_R * 0.985); // a real hole in the green
   buildVegetation(root, world.scenery, world);
   const props = buildCourseProps(root, world);
   const grass = new GrassField(root, world, quality);

@@ -72,6 +72,7 @@ export function showOptions(back) {
   <label><span>Wind (range)</span>${seg('oWind', settings.wind, [['true', 'On'], ['false', 'Calm']])}</label>
   <label><span>Show FPS</span>${seg('oFps', settings.showFps, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Camera follows the ball</span>${seg('oFollow', settings.followBall, [['true', 'On'], ['false', 'Off']])}</label>
+  <label><span>Green reading</span>${seg('oGreen', settings.greenRead, [['off', 'Off'], ['key', 'With G'], ['auto', 'Automatic']])}</label>
   <label><span>Watch other players' shots (online)</span>${seg('oWatch', settings.watchShots, [['true', 'On'], ['false', 'Off']])}</label>
   </div>
   <h3>Your bag (${BAG_SIZE} clubs)</h3>
@@ -84,7 +85,7 @@ export function showOptions(back) {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;

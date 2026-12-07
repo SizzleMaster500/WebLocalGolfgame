@@ -38,7 +38,8 @@ export function createTerrainMaterial(splat, opts = {}) {
     uSplatOrigin: { value: splat.origin }, uSplatSize: { value: splat.size },
     uNoise: { value: getNoiseTexture() },
     uStripeW: { value: opts.stripeWidth || 5.5 },
-    uGreenStripes: { value: opts.greenStripes ? 1 : 0 },
+    uGreenChecker: { value: opts.greenPattern === 'plain' ? 0 : 1 },
+    uCup: { value: new THREE.Vector3(0, 0, 0) },
     uMatColor: { value: new THREE.Color().setRGB(...(opts.matColor || [0.22, 0.50, 0.20])) }, // shader colour (linear)
   };
   mat.userData.uniforms = uniforms;
@@ -55,7 +56,14 @@ uniform sampler2D uSplatA, uSplatB, uNoise;
 uniform vec2 uSplatOrigin, uSplatSize;
 uniform float uStripeW;
 uniform vec3 uMatColor;
-uniform float uGreenStripes;
+uniform float uGreenChecker;
+uniform vec3 uCup; // x, z and radius of the hole cut in the green (radius 0: no hole)
+// soft 0/1 bands: a mowing pattern with blurred edges (soft: how wide the blend is, 0..0.5)
+float softBand(float v, float w, float soft) {
+  float f = v / w, fw = min(max(fwidth(f), 1e-4), 0.5);
+  float tri = abs(fract(f * 0.5) * 2.0 - 1.0);
+  return smoothstep(0.5 - soft - fw, 0.5 + soft + fw, tri);
+}
 float bands(float v, float w) {
   // soft-edged 0/1 bands of width w, anti-aliased with screen derivatives
   float f = v / w;
@@ -64,6 +72,9 @@ float bands(float v, float w) {
   return smoothstep(0.5 - fw, 0.5 + fw, tri);
 }`)
       .replace('#include <map_fragment>', `
+// the hole: no ground inside the cup, so you can see down into it
+float cupD = uCup.z > 0.0 ? distance(vWPos.xz, uCup.xy) : 1e3;
+if (cupD < uCup.z) discard;
 vec2 suv = (vWPos.xz - uSplatOrigin) / uSplatSize;
 float inside = step(0.0, suv.x) * step(suv.x, 1.0) * step(0.0, suv.y) * step(suv.y, 1.0);
 vec4 sa = texture2D(uSplatA, suv) * inside;
@@ -82,11 +93,15 @@ float st = bands(dot(xz, sd), uStripeW);
 // fairway: mown stripes
 vec3 cFair = mix(vec3(0.30, 0.56, 0.16), vec3(0.42, 0.70, 0.22), st);
 cFair *= 0.9 + 0.2 * nF.r; cFair *= 0.92 + 0.16 * nL.g;
-// green: one even, rich colour with a very fine, low-contrast grain: short, dense, freshly cut
-// grass close up, a smooth flat colour from far away. Optional faint 1 m stripes in one direction.
+// green: a cooler, deeper emerald than the fairway, mown in a soft checkerboard of ~3 m squares
+// turned 45 degrees to the hole (diamonds from the tee), faded with distance so it doesn't shimmer,
+// with a fine low-contrast grain on top. uGreenChecker = 0 gives a plain cut.
 vec4 nG = texture2D(uNoise, xz * 2.3);
-vec3 cGreen = vec3(0.29, 0.59, 0.18) * (0.975 + 0.045 * nG.r);
-cGreen *= 1.0 + uGreenStripes * 0.035 * (bands(dot(xz, sd), 1.0) * 2.0 - 1.0);
+vec2 dA = (sd + sp) * 0.70710678, dB = (sd - sp) * 0.70710678;
+float chk = abs(softBand(dot(xz, dA), 3.0, 0.16) - softBand(dot(xz, dB), 3.0, 0.16));
+float far = smoothstep(70.0, 190.0, distance(cameraPosition.xz, xz));
+chk = mix(chk, 0.5, far) * uGreenChecker + 0.5 * (1.0 - uGreenChecker);
+vec3 cGreen = mix(vec3(0.20, 0.50, 0.17), vec3(0.30, 0.66, 0.24), chk) * (0.97 + 0.05 * nG.r);
 // fringe / collar: a band of slightly longer grass round the green, darker and a little more yellow
 vec3 cFringe = vec3(0.27, 0.47, 0.12) * (0.92 + 0.14 * nF.r);
 // rough: deep green with dry tan patches
@@ -105,10 +120,11 @@ vec3 cMat = uMatColor * (0.9 + 0.15 * nF.a);
 vec3 col = cFair * wFair + cGreen * wGreen + cSand * wSand + cFringe * wFringe + cMat * wMat + cDirt * wDirt + cOb * wOb + cRough * wRough;
 // a darker grass lip right at the bunker edge
 col *= 1.0 - 0.28 * smoothstep(0.0, 0.35, wSand) * smoothstep(0.95, 0.55, wSand);
+col *= 1.0 - 0.22 * (1.0 - smoothstep(uCup.z, uCup.z + 0.035, cupD)); // a thin ring of trimmed, darker grass round the hole
 diffuseColor.rgb *= col;
 `);
   };
-  mat.customProgramCacheKey = () => 'terrain-splat-v5';
+  mat.customProgramCacheKey = () => 'terrain-splat-v6';
   return mat;
 }
 
@@ -169,5 +185,6 @@ export function buildTerrain(world, opts = {}) {
     return fu + fv <= 1 ? ha + (hc - ha) * fu + (hb - ha) * fv : hd + (hb - hd) * (1 - fu) + (hc - hd) * (1 - fv);
   };
   group.userData.dispose = () => { splat.A.dispose(); splat.B.dispose(); };
+  group.userData.setCup = (x, z, r) => mat.userData.uniforms.uCup.value.set(x, z, r); // cut the hole at the pin
   return group;
 }

@@ -2,7 +2,7 @@
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
-import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById } from './physics.js';
+import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById, CUP_R } from './physics.js';
 import { getBag } from './bag.js';
 import { fmtDist, fmtShort, toUnits } from './units.js';
 import { buildRangeWorld, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
@@ -268,7 +268,7 @@ function startFlight(res) {
   const r = res.swing, ci = game.bag.findIndex(x => x.id === res.club);
   if (ci >= 0) game.clubIdx = ci;
   const c = ci >= 0 ? game.bag[ci] : clubById(res.club);
-  game.res = res; game.pos.set(res.start.x, res.start.y, res.start.z);
+  game.res = res; game.pos.set(res.start.x, res.start.y, res.start.z); game.cupDrop = null;
   if (game.state === 'address') { swing.suspend(); ballRing.hide(); UI.hidePractice(); }
   game.t = 0; game.fast = false; game.evIdx = 0; game.landed = false; game.restT = 0;
   game.followT = 0; game.followA = c.putter ? -Math.max(0.2, smoothAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
@@ -307,6 +307,10 @@ function updateFlight(dt) {
   game.t = Math.min(r.duration, game.t + dt * (game.fast ? 5 : 1));
   const p = samplePath(r, game.t);
   { const lift = visualLift(p[0], p[2]), g = groundAt(p[0], p[2]); ball.set(p[0], p[1] + lift * Math.max(0, 1 - (p[1] - g) / 0.3), p[2], g + lift); }
+  if (world.cupX !== undefined && p[1] - groundAt(p[0], p[2]) < 0.02) { // rolling over the hole: it dips into the edge
+    const d = Math.hypot(p[0] - world.cupX, p[2] - world.cupZ);
+    if (d < CUP_R) ball.sink = 0.018 * (1 - d / CUP_R);
+  }
   if (ball.teed) ball.teed = false;
   game.tracer.push(p[0], p[1], p[2]);
   // events up to now: landings, trees, splash
@@ -316,13 +320,49 @@ function updateFlight(dt) {
     if (name === 'land') { if (speed > 3) effects.puff(q[0], q[1], q[2], surf, Math.min(1.5, speed / 15)); SFX.playLand(surf, speed); }
     if (name === 'splash') { effects.puff(q[0], q[1], q[2], 'water', 1); SFX.playSplash(); }
     if (name === 'tree') SFX.playTree();
-    if (name === 'holed') SFX.playCup();
+    if (name === 'holed') game.cupDrop = makeCupDrop(game.res); // the ball drops in (see below); the sound plays when it hits the bottom
     if (!game.landed && (name === 'land' || name === 'splash')) {
       game.landed = true;
       UI.updateCarryCard({ carry: r.carry, apex: r.apex, total: null, side: r.land ? sideOf(r.land).side : null, sub: $('ccSub').textContent, putt: !!club().putter });
     }
   }
   if (game.t >= r.duration) endShot();
+}
+
+// ---------- the ball dropping into the cup ----------
+// The physics just says "holed"; this shows it: the ball keeps its direction, tips over the edge,
+// falls to the bottom with gravity and rattles once or twice. A fast ball hits the far side of the
+// liner first; one holed from the air drops straight in.
+const CUP_DEPTH = 0.1;
+function makeCupDrop(res) {
+  const cx = world.cupX, cz = world.cupZ, S = res.samples;
+  let i = S.length - 1;
+  while (i > 0 && Math.hypot(S[i][1] - cx, S[i][3] - cz) < CUP_R * 0.6) i--;      // where it came in from
+  const a = S[i], b = S[Math.max(0, i - 3)];
+  const dt = Math.max(1e-3, a[0] - b[0]);
+  let dx = a[1] - b[1], dz = a[3] - b[3]; const sp = Math.hypot(dx, dz) / dt; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  const air = a[2] - groundAt(a[1], a[3]) > 0.05;
+  const fast = !air && sp > 0.8;
+  const ground = visualGround(cx, cz);
+  const rest = { x: cx + dx * 0.012 + (Math.random() - 0.5) * 0.01, z: cz + dz * 0.012 + (Math.random() - 0.5) * 0.01 };
+  return { cx, cz, ground, from: { x: a[1], y: a[2], z: a[3] }, dx, dz, fast, air, rest, sounded: false };
+}
+function cupDropFrame(c, t) {
+  const R = CUP_R - 0.0214, T1 = c.fast ? 0.12 : 0, T2 = T1 + 0.25;
+  let x, z, sink, y = c.ground;
+  if (t < T1) { // a fast ball runs across and hits the far side of the liner
+    const k = t / T1; x = c.cx + c.dx * R * (2 * k - 1); z = c.cz + c.dz * R * (2 * k - 1); sink = 0.015 * k;
+  } else if (t < T2) { // falls to the bottom with gravity
+    const k = (t - T1) / 0.25, s = k * k;
+    const sx = c.fast ? c.cx + c.dx * R : c.from.x, sz = c.fast ? c.cz + c.dz * R : c.from.z;
+    x = sx + (c.rest.x - sx) * k; z = sz + (c.rest.z - sz) * k;
+    if (c.air) { y = c.from.y + (c.ground - c.from.y) * Math.min(1, s * 1.4); sink = CUP_DEPTH * Math.max(0, (s - 0.3) / 0.7); } else sink = CUP_DEPTH * s;
+  } else { // a rattle or two on the bottom
+    const u = t - T2, hop = u < 0.09 ? Math.sin(u / 0.09 * Math.PI) * 0.012 : u < 0.15 ? Math.sin((u - 0.09) / 0.06 * Math.PI) * 0.004 : 0;
+    x = c.rest.x; z = c.rest.z; sink = CUP_DEPTH - hop;
+    if (!c.sounded) { c.sounded = true; SFX.playCup(); }
+  }
+  ball.set(x, y, z, c.ground); ball.sink = Math.max(0, sink - 0.002);
 }
 
 function endShot() {
@@ -580,8 +620,8 @@ function frame() {
     if (game.state === 'flight') updateFlight(dt);
     else {
       game.restT += dt;
-      // a holed ball drops down into the cup, then is gone
-      if (game.res.holed) { const k = Math.min(1, game.restT / 0.35); ball.sink = 0.07 * k * k; if (game.restT > 0.6) ball.setVisible(false); }
+      // a holed ball drops into the cup and stays at the bottom until the turn is over
+      if (game.res.holed) { if (!game.cupDrop) game.cupDrop = makeCupDrop(game.res); cupDropFrame(game.cupDrop, game.restT); }
       if (game.restT > 4.5 && settings.followBall && rig.mode === 'flight') { /* hold on the ball */ }
     }
     // follow-through

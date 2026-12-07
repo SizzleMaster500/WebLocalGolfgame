@@ -284,7 +284,7 @@ export function createCourse(E) {
     C.pendingSync = C.pendingTurn = null; C.watch = false; C.myMode = null; C.onExit = null;
     if ((location.hash || '').startsWith('#join')) history.replaceState(null, '', location.pathname + location.search);
     C.active = false; C.world = null; C.R = null; game.mode = 'range';
-    $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden');
+    $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden'); $('info').classList.remove('course');
   }
 
   function startHole(restore, opts = {}) {
@@ -437,7 +437,9 @@ export function createCourse(E) {
     C.view.props.hole.setPulled(hs.lie === 'green');
     p.beacon.visible = false;
     if (hs.lie === 'sand' && dist < 45 && !C.sandTip) { C.sandTip = true; UI.toast('Bunker shot: the sand takes the pace off, so <b>swing about twice as hard</b> as the distance looks.', 4200); }
-    if (hs.lie === 'green' && C.slopeAuto !== false) C.slopeOn = true; // the slope read shows by itself on the green (G hides it)
+    // Green reading (Options): off, with G (default), or automatic on the green
+    if (settings.greenRead === 'off') C.slopeOn = false;
+    else if (hs.lie === 'green' && settings.greenRead === 'auto' && C.slopeAuto !== false) C.slopeOn = true;
     C.slopeOn = C.slopeOn && hs.lie === 'green';
     updateSlope();
     E.refreshHUD();
@@ -673,52 +675,51 @@ export function createCourse(E) {
     save(); renderPlayers();
   }
 
-  // ---------- reading the green: slope arrows and little balls rolling downhill ----------
-  // Colours go from blue (nearly flat) through yellow to red (steep); the dots roll downhill and
-  // move faster where it is steeper, so the break is easy to see.
-  const slopeCol = (s, c) => c.setHSL(Math.max(0, 0.62 - s * 14), 0.95, 0.58);
+  // ---------- reading the green: little balls rolling downhill ----------
+  // About 320 tiny white balls spread evenly (a jittered grid) over the green and its collar. Each
+  // fades in, rolls a metre or two downhill and fades out, then starts again in its own patch.
+  // On flat parts they hardly move; on steep parts they run. A faint tint shows steepness
+  // (white -> yellow -> orange). Only shown with G (or automatically, in Options), and hidden
+  // while you swing and while the ball rolls.
   function buildSlope() {
-    const W = C.world, g = W.green, R = Math.max(g.rx, g.rz) + 2, cc = new THREE.Color();
-    const pos = [], col = [];
-    for (let x = g.x - R; x <= g.x + R; x += 1.1) for (let z = g.z - R; z <= g.z + R; z += 1.1) {
-      if (W.greenDist(x, z) > -0.4) continue;
-      const gr = W.grad(x, z), s = Math.hypot(gr[0], gr[1]); if (s < 2e-4) continue;
-      const dx = -gr[0] / s, dz = -gr[1] / s, L = Math.min(0.75, 0.2 + s * 14);
-      const y0 = E.visualGround(x, z) + 0.02, x1 = x + dx * L, z1 = z + dz * L, y1 = E.visualGround(x1, z1) + 0.02;
-      slopeCol(s, cc);
-      const hx = -dz, hz = dx, a = 0.1;
-      pos.push(x, y0, z, x1, y1, z1, x1, y1, z1, x1 - dx * a + hx * a * 0.6, y1, z1 - dz * a + hz * a * 0.6, x1, y1, z1, x1 - dx * a - hx * a * 0.6, y1, z1 - dz * a - hz * a * 0.6);
-      for (let i = 0; i < 6; i++) col.push(cc.r, cc.g, cc.b);
-    }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const arrows = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false }));
-    arrows.renderOrder = 7;
-    // the rolling dots
-    const N = 260, dpos = new Float32Array(N * 3), dcol = new Float32Array(N * 3), dots = [];
-    const dgeo = new THREE.BufferGeometry(); dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3)); dgeo.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
-    const pts = new THREE.Points(dgeo, new THREE.PointsMaterial({ size: 0.12, map: dotTexture(), alphaTest: 0.3, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
-    pts.renderOrder = 8; pts.frustumCulled = false;
-    const rnd = mulberry32(W.n * 31 + 7);
-    const spawn = d => { for (let k = 0; k < 30; k++) { const x = g.x + (rnd() - 0.5) * 2 * R, z = g.z + (rnd() - 0.5) * 2 * R; if (W.greenDist(x, z) < -0.5) { d.x = x; d.z = z; d.life = 1 + rnd() * 2.5; d.age = 0; return; } } };
-    for (let i = 0; i < N; i++) { const d = {}; spawn(d); d.age = rnd() * d.life; dots.push(d); }
-    const obj = new THREE.Group(); obj.add(arrows, pts); E.scene.add(obj);
-    C.slope = { obj, dots, dpos, dcol, dgeo, spawn, geos: [geo, dgeo] };
+    const W = C.world, g = W.green, R = Math.max(g.rx, g.rz) + 3;
+    const cells = [];
+    for (let x = g.x - R; x <= g.x + R; x += 1) for (let z = g.z - R; z <= g.z + R; z += 1) if (W.greenDist(x + 0.5, z + 0.5) < 1.0) cells.push([x, z]);
+    const N = Math.min(400, Math.max(250, cells.length)), step = cells.length / N;
+    const geo = new THREE.SphereGeometry(0.013, 8, 6), mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false });
+    const balls = new THREE.InstancedMesh(geo, mat, N); balls.renderOrder = 8; balls.frustumCulled = false;
+    const sgeo = new THREE.CircleGeometry(0.012, 10).rotateX(-Math.PI / 2), smat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
+    const shadows = new THREE.InstancedMesh(sgeo, smat, N); shadows.renderOrder = 7; shadows.frustumCulled = false;
+    const rnd = mulberry32(W.n * 31 + 7), dots = [];
+    const spawn = d => {
+      for (let k = 0; k < 12; k++) { const c = cells[Math.floor(d.cell + rnd() * step) % cells.length]; const x = c[0] + rnd(), z = c[1] + rnd(); if (W.greenDist(x, z) < 1.0) { d.x = x; d.z = z; break; } }
+      d.age = 0; d.dist = 0; d.reach = 1 + rnd(); d.life = 2.5 + rnd() * 1.5;
+    };
+    for (let i = 0; i < N; i++) { const d = { cell: i * step }; spawn(d); d.age = rnd() * d.life; dots.push(d); }
+    const obj = new THREE.Group(); obj.add(shadows, balls); E.scene.add(obj);
+    C.slope = { obj, dots, balls, shadows, spawn, geos: [geo, sgeo] };
   }
+  const slopeM = new THREE.Matrix4(), slopeC = new THREE.Color();
   function updateSlope(dt = 0) {
     if (!C.slope) buildSlope();
-    const S = C.slope, on = C.slopeOn && (game.state === 'aim' || game.state === 'address');
+    const S = C.slope;
+    const at = game.state === 'aim' || (game.state === 'address' && !E.swing.swinging);
+    const on = C.slopeOn && at && myTurn() && game.lie === 'green';
     S.obj.visible = on; if (!on || !dt) return;
-    const W = C.world, cc = new THREE.Color();
+    const W = C.world;
     S.dots.forEach((d, i) => {
       d.age += dt;
       const gr = W.grad(d.x, d.z), s = Math.hypot(gr[0], gr[1]);
-      const v = 0.15 + s * 40; if (s > 1e-5) { d.x -= gr[0] / s * v * dt; d.z -= gr[1] / s * v * dt; }
-      if (d.age > d.life || W.greenDist(d.x, d.z) > -0.2) S.spawn(d);
-      const fade = Math.min(1, d.age * 3, (d.life - d.age) * 3);
-      S.dpos[i * 3] = d.x; S.dpos[i * 3 + 1] = E.visualGround(d.x, d.z) + 0.03; S.dpos[i * 3 + 2] = d.z;
-      slopeCol(s, cc); S.dcol[i * 3] = cc.r * fade + (1 - fade) * 0.3; S.dcol[i * 3 + 1] = cc.g * fade + (1 - fade) * 0.55; S.dcol[i * 3 + 2] = cc.b * fade + (1 - fade) * 0.25;
+      const v = 0.02 + s * 30; // m/s: creeping on the flat, running on steep slopes
+      if (s > 1e-5) { d.x -= gr[0] / s * v * dt; d.z -= gr[1] / s * v * dt; d.dist += v * dt; }
+      if (d.age > d.life || d.dist > d.reach || W.greenDist(d.x, d.z) > 1.2) S.spawn(d);
+      const fade = Math.max(0, Math.min(1, d.age * 2.5, (d.life - d.age) * 2.5, (d.reach - d.dist) * 3));
+      const y = E.visualGround(d.x, d.z);
+      slopeM.makeScale(fade, fade, fade).setPosition(d.x, y + 0.01 * fade, d.z); S.balls.setMatrixAt(i, slopeM);
+      slopeM.makeScale(fade, 1, fade).setPosition(d.x + 0.004, y + 0.002, d.z + 0.004); S.shadows.setMatrixAt(i, slopeM);
+      const k = Math.min(1, s / 0.03); slopeC.setRGB(1, 1 - 0.25 * k, 1 - 0.75 * k); S.balls.setColorAt(i, slopeC);
     });
-    S.dgeo.attributes.position.needsUpdate = true; S.dgeo.attributes.color.needsUpdate = true;
+    S.balls.instanceMatrix.needsUpdate = true; S.shadows.instanceMatrix.needsUpdate = true; if (S.balls.instanceColor) S.balls.instanceColor.needsUpdate = true;
   }
 
   // ---------- rangefinder ----------
@@ -943,18 +944,32 @@ export function createCourse(E) {
   // ---------- HUD ----------
   function refreshInfo() {
     if (!C.active || !C.world) return;
-    const W = C.world, def = W.def, p = curP(), R = C.R;
+    const W = C.world, def = W.def, R = C.R;
     const holes = CU.HOLE_SETS[R.setup.holes].map(n => HOLES[n - 1]);
-    let line2 = '';
-    if (p) {
+    const p = curP();
+    let body = '';
+    if (p && p.hs) {
       const t = totals(R.players[p.id].card, holes, R.players[p.id].picked);
-      const sc = R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? `${toParText(t.toPar)} thru ${t.played}` : 'E';
-      line2 = `<span class="dot" style="background:${p.color}"></span> <b>${UI.esc(p.name)}</b> &middot; ${sc} &middot; ${p.hs.done ? 'holed' : `shot ${p.hs.strokes + 1}`}`;
-      if (!p.hs.done) line2 += `<br>${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin${(game.state === 'aim' || game.state === 'address') && game.lie ? ` &middot; lie: ${game.lie}` : ''}`;
+      // the score badge: like the scorecard, red under par, neutral for level, blue over
+      let badge, cls, sub;
+      if (R.setup.scoring === 'stableford') { badge = `${t.points} pts`; cls = 'even'; sub = t.played ? `thru ${t.played}` : ''; }
+      else { badge = t.played ? toParText(t.toPar) : 'E'; cls = !t.played || t.toPar === 0 ? 'even' : t.toPar < 0 ? 'under' : 'over'; sub = t.played ? `thru ${t.played}` : ''; }
+      const other = C.net && !mine(p);
+      const pin = Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz);
+      const shot = p.hs.done ? (p.hs.picked ? 'Picked up' : `Holed: ${scoreName(p.hs.strokes, def.par)}`) : `Shot ${p.hs.strokes + 1}`;
+      const lie = !p.hs.done && (myTurn() && (game.state === 'aim' || game.state === 'address') ? game.lie : p.hs.teedOff ? p.hs.lie : 'tee');
+      body = `<div class="ip">
+        <div class="ipName" style="color:${p.color}"><span class="dot" style="background:${p.color}"></span>${UI.esc(p.name)}${other ? ' <span class="ipTo">to play</span>' : ''}</div>
+        <div class="ipBadge"><span class="badge ${cls}">${badge}</span>${sub ? `<small>${sub}</small>` : ''}</div>
+      </div>
+      <div class="ipShot"><b>${shot}</b>${p.hs.done ? '' : ` &middot; ${fmtDist(pin, { round: true })} to the pin`}</div>
+      ${lie ? `<div class="ipLie">Lie: ${UI.esc(SURF_NAMES[lie] || lie)}</div>` : ''}`;
     }
-    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}</div>Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}<br>${line2}`;
+    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}</div><div class="ih">Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}</div>${body}`;
+    $('info').classList.add('course');
     renderPlayers();
   }
+  const SURF_NAMES = { tee: 'tee', fairway: 'fairway', fringe: 'fringe', green: 'green', rough: 'rough', sand: 'bunker', path: 'cart path', ob: 'out of bounds', water: 'water' };
   function renderPlayers() { if (C.active && C.P.length && C.P[0].hs) CU.renderPlayers(C.R, C.P, C.cur, C.order); }
   function drawMap() {
     const p = curP(); if (!C.map || !C.world) return;
@@ -1018,7 +1033,7 @@ export function createCourse(E) {
     if (!p) return false;
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
     if (k === 'v' && (st === 'walk' || st === 'cart' || st === 'aim')) { openRangefinder(); return true; }
-    if (k === 'g' && (st === 'aim' || st === 'address')) { if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('The slope grid is for the green', 1200); return true; }
+    if (k === 'g' && (st === 'aim' || st === 'address')) { if (settings.greenRead === 'off') UI.toast('Green reading is off in Options', 1400); else if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('Green reading is for the green', 1200); return true; }
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
     if (st === 'walk') {
       if (k === 'e') {

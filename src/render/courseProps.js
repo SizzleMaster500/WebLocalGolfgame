@@ -148,35 +148,42 @@ function buildClubhouse(group, world) {
 }
 
 // ---------- the hole's flag, the cup and the tee area ----------
-// The inside of the cup, seen from above: a dark hole whose sides catch a little light near the
-// top and fall away to black, with the bottom of the liner just visible, so it reads as deep.
+// The cup, as a real hole: the green has a round opening cut in it (terrainMesh.js), and under it
+// sits an open cylinder seen from the inside: a white plastic liner at the top, then soil getting
+// darker towards the bottom, a dark bottom disc, and the flagstick standing down in the hole.
+export const CUP_DEPTH = 0.1;
 let cupTex = null;
-function cupTexture() {
+function cupWallTexture() {
   if (cupTex) return cupTex;
-  const S = 64, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d'), grd = g.createRadialGradient(S * 0.46, S * 0.44, 0, S / 2, S / 2, S / 2);
-  grd.addColorStop(0, '#050604'); grd.addColorStop(0.55, '#0c0e0a'); grd.addColorStop(0.82, '#2b2f27'); grd.addColorStop(0.97, '#4a4f45'); grd.addColorStop(1, '#4a4f45');
-  g.fillStyle = grd; g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, 7); g.fill();
-  g.strokeStyle = 'rgba(220,224,214,0.35)'; g.lineWidth = 2; g.beginPath(); g.arc(S / 2 + 2, S / 2 + 3, S * 0.24, 0, 7); g.stroke(); // the liner's bottom ring, deep down
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const g = c.getContext('2d'), grd = g.createLinearGradient(0, 64, 0, 0); // v = 0 bottom, 1 top
+  grd.addColorStop(0, '#120c07'); grd.addColorStop(0.55, '#3a2a1b'); grd.addColorStop(0.72, '#4b3622');
+  grd.addColorStop(0.74, '#dcdcd4'); grd.addColorStop(0.97, '#f4f4ee'); grd.addColorStop(1, '#ffffff');
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 64);
   cupTex = new THREE.CanvasTexture(c); cupTex.colorSpace = THREE.SRGBColorSpace; cupTex.userData.keep = true;
   return cupTex;
 }
 
 export class HoleFlag {
   constructor(group) {
-    this.flag = new Flag(0xffd23f, 2.3); group.add(this.flag.group);
+    this.flag = new Flag(0xffd23f, 2.3 + CUP_DEPTH); group.add(this.flag.group);
     this.flag.group.traverse(o => { if (o.isMesh) o.castShadow = true; }); // the flagstick's shadow falls on the green
-    this.cup = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cupTexture(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    this.cup.renderOrder = 3; group.add(this.cup);
-    // the white liner showing round the rim
-    this.rim = new THREE.Mesh(new THREE.RingGeometry(CUP_R, CUP_R * 1.14, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf6f6f0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    this.rim.renderOrder = 3; group.add(this.rim);
-    this.pulled = false;
+    this.cup = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(CUP_R, CUP_R, CUP_DEPTH, 28, 1, true), new THREE.MeshBasicMaterial({ map: cupWallTexture(), side: THREE.BackSide }));
+    wall.position.y = -CUP_DEPTH / 2; this.cup.add(wall);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b0805 }));
+    bottom.position.y = -CUP_DEPTH; this.cup.add(bottom);
+    // the top of the liner, a few millimetres below the grass: the bright rim you see from afar
+    const rim = new THREE.Mesh(new THREE.RingGeometry(CUP_R * 0.9, CUP_R * 0.995, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    rim.position.y = -0.006; this.cup.add(rim);
+    group.add(this.cup);
+    this.rim = rim; this.pulled = false;
   }
   place(world) {
     const x = world.cupX, z = world.cupZ, h = (a, b) => Math.max(world.height(a, b), world.meshHeight ? world.meshHeight(a, b) : -1e9);
     const y = h(x, z);
-    this.flag.group.position.set(x, y, z); this.cup.position.set(x, y + 0.004, z); this.rim.position.set(x, y + 0.004, z);
+    this.y = y;
+    this.flag.group.position.set(x, y - CUP_DEPTH, z); this.cup.position.set(x, y, z);
   }
   // the flag is taken out while putting from close range
   setPulled(on) { this.pulled = on; this.flag.group.visible = !on; }

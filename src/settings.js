@@ -23,7 +23,8 @@ export const DEFAULTS = {
   color: '#e8412c',
   bag: null,               // array of club ids, null = default bag
   followBall: true,
-  watchShots: true,        // online: the camera follows other players' shots, then comes back to you
+  watchShots: true,
+  greenRead: 'key',        // green reading (rolling balls): 'off', 'key' (press G), 'auto' (on the green)        // online: the camera follows other players' shots, then comes back to you
   showFps: false,
 };
 
