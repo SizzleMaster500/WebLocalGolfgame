@@ -1,0 +1,152 @@
+// terrainMesh.js: ground mesh with a "splat" shader that blends surfaces (fairway, rough,
+// fringe, green, sand, dirt, mats) from a surface map, with mowing stripes and noise detail.
+import * as THREE from 'three';
+import { getNoiseTexture } from './textures.js';
+
+const SPLAT_RES = 0.5; // metres per surface-map texel
+
+// Packs surface weights: A = fairway/tee, green, sand, fringe; B = mat, dirt/water bed, stripe angle, out of bounds
+function buildSplat(world, b) {
+  const w = Math.ceil((b.maxX - b.minX) / SPLAT_RES), h = Math.ceil((b.maxZ - b.minZ) / SPLAT_RES);
+  const A = new Uint8Array(w * h * 4), B = new Uint8Array(w * h * 4);
+  for (let j = 0; j < h; j++) {
+    const z = b.minZ + (j + 0.5) * SPLAT_RES;
+    for (let i = 0; i < w; i++) {
+      const x = b.minX + (i + 0.5) * SPLAT_RES, k = (j * w + i) * 4, s = world.surf(x, z);
+      switch (s) {
+        case 'fairway': case 'tee': A[k] = 255; break;
+        case 'green': A[k + 1] = 255; break;
+        case 'sand': A[k + 2] = 255; break;
+        case 'fringe': A[k + 3] = 255; break;
+        case 'mat': B[k] = 255; break;
+        case 'water': B[k + 1] = 255; break;
+        case 'ob': B[k + 3] = 255; break;
+        default: break; // rough
+      }
+      const ang = world.stripeAngle ? world.stripeAngle(x, z) : 0;
+      B[k + 2] = Math.round(((ang % Math.PI) + Math.PI) % Math.PI / Math.PI * 255);
+    }
+  }
+  const mk = d => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
+  return { A: mk(A), B: mk(B), origin: new THREE.Vector2(b.minX, b.minZ), size: new THREE.Vector2(w * SPLAT_RES, h * SPLAT_RES) };
+}
+
+export function createTerrainMaterial(splat, opts = {}) {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const uniforms = {
+    uSplatA: { value: splat.A }, uSplatB: { value: splat.B },
+    uSplatOrigin: { value: splat.origin }, uSplatSize: { value: splat.size },
+    uNoise: { value: getNoiseTexture() },
+    uStripeW: { value: opts.stripeWidth || 5.5 },
+  };
+  mat.userData.uniforms = uniforms;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWPos;
+varying vec3 vWNrm;
+uniform sampler2D uSplatA, uSplatB, uNoise;
+uniform vec2 uSplatOrigin, uSplatSize;
+uniform float uStripeW;
+float bands(float v, float w) {
+  // soft-edged 0/1 bands of width w, anti-aliased with screen derivatives
+  float f = v / w;
+  float fw = min(max(fwidth(f), 1e-4), 0.5);
+  float tri = abs(fract(f * 0.5) * 2.0 - 1.0);
+  return smoothstep(0.5 - fw, 0.5 + fw, tri);
+}`)
+      .replace('#include <map_fragment>', `
+vec2 suv = (vWPos.xz - uSplatOrigin) / uSplatSize;
+float inside = step(0.0, suv.x) * step(suv.x, 1.0) * step(0.0, suv.y) * step(suv.y, 1.0);
+vec4 sa = texture2D(uSplatA, suv) * inside;
+vec4 sb = texture2D(uSplatB, suv) * inside;
+float wFair = sa.r, wGreen = sa.g, wSand = sa.b, wFringe = sa.a, wMat = sb.r, wDirt = sb.g, wOb = sb.a;
+float wRough = max(0.0, 1.0 - (wFair + wGreen + wSand + wFringe + wMat + wDirt + wOb));
+vec2 xz = vWPos.xz;
+vec4 nF = texture2D(uNoise, xz * 0.37);   // fine grain
+vec4 nM = texture2D(uNoise, xz * 0.075);  // medium
+vec4 nL = texture2D(uNoise, xz * 0.012);  // large patches
+float ang = sb.b * 3.14159265;
+vec2 sd = vec2(cos(ang), sin(ang)), sp = vec2(-sd.y, sd.x);
+float st = bands(dot(xz, sd), uStripeW);
+float gc = abs(bands(dot(xz, sd), 3.0) - bands(dot(xz, sp), 3.0));
+// fairway: mown stripes
+vec3 cFair = mix(vec3(0.30, 0.56, 0.16), vec3(0.42, 0.70, 0.22), st);
+cFair *= 0.9 + 0.2 * nF.r; cFair *= 0.92 + 0.16 * nL.g;
+// green: checkerboard mowing, bright
+vec3 cGreen = mix(vec3(0.36, 0.66, 0.20), vec3(0.45, 0.76, 0.25), gc) * (0.95 + 0.1 * nF.r);
+// fringe / collar: darker band around the green
+vec3 cFringe = vec3(0.28, 0.54, 0.15) * (0.9 + 0.2 * nF.r);
+// rough: deep green with dry tan patches
+vec3 cRough = mix(vec3(0.17, 0.38, 0.10), vec3(0.25, 0.47, 0.12), nM.g);
+cRough = mix(cRough, vec3(0.55, 0.52, 0.27), smoothstep(0.58, 0.8, nL.b) * 0.55);
+cRough *= 0.78 + 0.4 * nF.r;
+vec3 cOb = cRough * vec3(0.92, 0.95, 0.85);
+// sand
+vec3 cSand = mix(vec3(0.97, 0.80, 0.46), vec3(1.0, 0.88, 0.58), nF.a) * (0.93 + 0.1 * nM.r);
+float steep = clamp((1.0 - normalize(vWNrm).y) * 6.0, 0.0, 1.0);
+cSand *= 1.0 - steep * 0.25;  // the bunker face is a little darker than its floor
+// dirt / pond bed
+vec3 cDirt = mix(vec3(0.42, 0.33, 0.21), vec3(0.32, 0.26, 0.17), nM.r);
+// artificial turf mat
+vec3 cMat = vec3(0.22, 0.50, 0.20) * (0.9 + 0.15 * nF.a);
+vec3 col = cFair * wFair + cGreen * wGreen + cSand * wSand + cFringe * wFringe + cMat * wMat + cDirt * wDirt + cOb * wOb + cRough * wRough;
+// a darker grass lip right at the bunker edge
+col *= 1.0 - 0.28 * smoothstep(0.0, 0.35, wSand) * smoothstep(0.95, 0.55, wSand);
+diffuseColor.rgb *= col;
+`);
+  };
+  mat.customProgramCacheKey = () => 'terrain-splat-v2';
+  return mat;
+}
+
+function gridGeometry(world, minX, maxX, minZ, maxZ, step, skip, sink) {
+  const nx = Math.ceil((maxX - minX) / step) + 1, nz = Math.ceil((maxZ - minZ) / step) + 1;
+  const pos = new Float32Array(nx * nz * 3);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = minX + i * step, z = minZ + j * step, k = (j * nx + i) * 3;
+    let y = world.height(x, z);
+    if (sink && sink(x, z)) y -= 0.6;
+    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
+  }
+  const idx = [];
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    if (skip) {
+      const x0 = minX + i * step, z0 = minZ + j * step;
+      if (skip(x0, z0, x0 + step, z0 + step)) continue;
+    }
+    const a = j * nx + i, b = a + nx, c = a + 1, d = b + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(nx * nz > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Builds the fine inner terrain (the play area) and a coarse outer skirt out to the hills.
+export function buildTerrain(world, opts = {}) {
+  const b = world.bounds, step = opts.step || 1.0;
+  const splat = buildSplat(world, b);
+  const mat = createTerrainMaterial(splat, opts);
+  const group = new THREE.Group();
+  const inner = new THREE.Mesh(gridGeometry(world, b.minX, b.maxX, b.minZ, b.maxZ, step), mat);
+  inner.receiveShadow = true;
+  group.add(inner);
+  const R = opts.outer || 1100, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, os = 14;
+  const m = 2 * step;
+  const inside = (x, z) => x > b.minX + m && x < b.maxX - m && z > b.minZ + m && z < b.maxZ - m;
+  const outerGeo = gridGeometry(world, cx - R, cx + R, cz - R, cz + R, os,
+    (x0, z0, x1, z1) => x0 > b.minX + m && x1 < b.maxX - m && z0 > b.minZ + m && z1 < b.maxZ - m,
+    inside);
+  const outer = new THREE.Mesh(outerGeo, mat);
+  outer.receiveShadow = true;
+  group.add(outer);
+  group.userData.splat = splat;
+  return group;
+}
