@@ -19,7 +19,7 @@ import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOut
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
-import { Golfer } from '../golfer.js';
+import { Golfer, buildCan } from '../golfer.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook } from '../cosmetics.js';
 import * as UI from '../ui.js';
@@ -57,6 +57,7 @@ export function createCourse(E) {
       wind: game.wind, order: C.order,
       players: C.P.map(p => Object.assign({}, p.hs, { x: p.x, z: p.z, heading: p.heading, inCart: p.inCart, cart: { x: p.cart.x, z: p.cart.z, yaw: p.cart.yaw } })),
     } : null;
+    C.P.forEach(p => { const rp = C.R.players[p.id]; if (rp) { rp.buzz = +(p.buzz || 0).toFixed(3); rp.beers = p.beers || 0; } }); // beer, saved with the round
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(C.R)); } catch (e) { /* ignore */ }
   }
   function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return null; } }
@@ -71,9 +72,9 @@ export function createCourse(E) {
       const cart = new GolfCart(look); E.scene.add(cart.group);
       const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 7, 8, 1, true), new THREE.MeshBasicMaterial({ color: rp.color, transparent: true, opacity: 0.45, depthWrite: false }));
       beacon.renderOrder = 8; beacon.visible = false; E.scene.add(beacon);
-      const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}</span>`;
+      const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}<span class="nbr"></span></span>`;
       $('tags').appendChild(tag);
-      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null };
+      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
     });
   }
   function disposePlayers() {
@@ -120,6 +121,7 @@ export function createCourse(E) {
       }
       if (!(forCart && q === me) && !(q === me && me.inCart)) boxes.push(Object.assign(cartBox(q.cart.x, q.cart.z, q.cart.yaw), { name: q.inCart && q !== me ? q.name : null }));
     }
+    const bc = C.beerCart && C.beerCart.cart; if (bc) boxes.push(Object.assign(cartBox(bc.x, bc.z, bc.yaw), { name: 'the beer cart' }));
     return { circles, boxes };
   }
   const holeNums = () => CU.HOLE_SETS[C.R.setup.holes];
@@ -283,6 +285,117 @@ export function createCourse(E) {
       if (m.t >= dur) { q.emo = null; q.golfer.applyEmote(m.i, m.t, 0); }
     }
   }
+  // ---------- beer (a joke for the owner and friends: funny, harmless, never unplayable) ----------
+  const BUZZ_PER_BEER = 0.25, SOBER_RATE = 0.25 / 180, SIP_T = 3; // a can takes 3 s of holding K; one beer wears off in about 3 minutes
+  const beerOn = () => !(C.R && C.R.setup && C.R.setup.beer === false);
+  const buzzOf = p => (mine(p) ? p.buzz || 0 : (p.net && p.net.bz) || 0);
+  const drunkLevel = p => (p ? Math.max(0, Math.min(1, (buzzOf(p) - 0.5) / 0.5)) : 0); // nothing up to 2 beers, full at 4
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function beerKey(p, st) {
+    if (!beerOn()) { UI.toast('No beer on the course in this game', 1400); return; }
+    if (st === 'aim' || st === 'address') { UI.toast('Not while you are at the ball', 1200); return; }
+    if (!p.can) {
+      const nearCart = p.inCart || p.ride != null || Math.hypot(p.cart.x - p.x, p.cart.z - p.z) < NEAR_CART;
+      const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < 4.5;
+      if (nearCart || nearBeerCart) {
+        p.can = { left: 1, opened: false }; SFX.playClick();
+        UI.toast(`A cold one from the ${nearCart ? 'cooler' : 'beer cart'}. <b>Hold K</b> to drink.`, 1600);
+      } else UI.toast("Press <b>K</b> next to your cart's cooler or the beer cart to grab a beer", 1800);
+      return;
+    }
+    if (p.can.left <= 0) { tossCan(p); return; }
+    p.drinking = true;
+  }
+  // throw the empty can: it bounces on the grass and is gone after a few seconds
+  function tossCan(p) {
+    const g = p.golfer, m = buildCan(), h = g.arms[1].hand.getWorldPosition(new THREE.Vector3());
+    m.position.copy(h); E.scene.add(m);
+    const f = { x: Math.sin(p.heading), z: -Math.cos(p.heading) };
+    (C.cans || (C.cans = [])).push({ m, v: new THREE.Vector3(f.x * 3 + (Math.random() - 0.5), 2.6, f.z * 3 + (Math.random() - 0.5)), t: 0, spin: 6 + Math.random() * 6 });
+    p.can = null; p.drinking = false;
+  }
+  function clearCans() { for (const c of C.cans || []) E.scene.remove(c.m); C.cans = []; }
+  function beerFrame(dt) {
+    const now = performance.now() / 1000;
+    for (const q of C.P) {
+      const g = q.golfer, own = mine(q);
+      if (own && q.buzz > 0) q.buzz = Math.max(0, q.buzz - SOBER_RATE * dt); // sobering up
+      const atBall = own ? (C.cur === q.id && (game.state === 'aim' || game.state === 'address')) : !!(q.net && (q.net.st === 'aim' || q.net.st === 'address'));
+      const hasCan = own ? !!q.can : !!(q.net && q.net.can);
+      const drinking = !atBall && (own ? !!(q.drinking && q.can && q.can.left > 0) : !!(q.net && q.net.can === 2));
+      g.holdCan = hasCan && !atBall && !q.rag; // the can goes away at the ball and comes back afterwards
+      if (own && drinking) {
+        if (!q.can.opened) { q.can.opened = true; SFX.playCanOpen(); }
+        const sip = Math.min(q.can.left, dt / SIP_T); q.can.left -= sip; q.buzz = Math.min(1.25, (q.buzz || 0) + sip * BUZZ_PER_BEER);
+        q.gulpT = (q.gulpT || 0) - dt; if (q.gulpT <= 0) { q.gulpT = 0.5; SFX.playGulp(); }
+        if (q.can.left <= 0) { q.beers = (q.beers || 0) + 1; q.drinking = false; UI.toast(`Empty! Beer number ${q.beers}. Press <b>K</b> to toss the can.`, 1800); }
+      }
+      if (own && q.buzz > 0.05 && q.buzz < 0.6) { q.hicT = (q.hicT == null ? 20 : q.hicT) - dt; if (q.hicT <= 0) { q.hicT = 25 + Math.random() * 30; SFX.playHiccup(0.8); } } // a happy hiccup
+      q.drinkW = Math.max(0, Math.min(1, (q.drinkW || 0) + (drinking ? dt : -dt) * 4));
+      // the name tag shows the beer count
+      const br = own ? q.beers || 0 : (q.net && q.net.br) || 0, nbr = q.tag.querySelector('.nbr'), txt = br ? ` \u{1F37A}${br}` : '';
+      if (nbr.textContent !== txt) nbr.textContent = txt;
+      if (q.rag || q.emo) continue;
+      if (q.drinkW > 0) { q.drinkT = (q.drinkT || 0) + dt; g.applyEmote(8, q.drinkT, q.drinkW); }
+      else if (g.holdCan || g.can.visible) g.applyEmote(-1, 0, 0); // just carry the can
+      // other players wobble a little when they walk with a few beers in them
+      const lv = drunkLevel(q);
+      if (!own && lv > 0 && q.net && q.net.mv && !q.inCart && q.ride == null) g.root.rotation.z = Math.sin(now * 2.1 + q.id) * 0.06 * lv;
+    }
+    // thrown cans
+    for (let i = (C.cans || []).length - 1; i >= 0; i--) {
+      const c = C.cans[i]; c.t += dt; c.v.y -= 9.81 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.6 * dt;
+      const gy = E.visualGround(c.m.position.x, c.m.position.z) + 0.05;
+      if (c.m.position.y < gy) { c.m.position.y = gy; c.v.y = Math.abs(c.v.y) * 0.4; c.v.x *= 0.7; c.v.z *= 0.7; c.spin *= 0.6; if (Math.abs(c.v.y) > 0.6) SFX.playClick(); }
+      if (c.t > 4) { E.scene.remove(c.m); C.cans.splice(i, 1); }
+    }
+    // my own screen: the drunk effects (render/drunkFx.js), and the swing sway
+    const me = ctlP(), lv = drunkLevel(me);
+    const wob = settings.drunkFx === 'off' || reducedMotion ? 0 : settings.drunkFx === 'subtle' ? 0.4 : 1;
+    game.drunk = lv > 0 ? { level: lv, wobble: wob, dbl: Math.max(0, Math.min(1, (buzzOf(me) - 0.9) / 0.3)), sway: lv * (wob > 0 ? 1 : 0.5) } : null;
+    E.swing.drunk = lv;
+    updateBeerHud(me);
+  }
+  // HUD: a beer icon with the count, and a Buzz meter that empties over time
+  const beerHud = document.createElement('div'); beerHud.id = 'beerHud';
+  beerHud.innerHTML = '<span class="bi">\u{1F37A}</span><b></b><span class="bm" title="Buzz"><i></i></span><span class="bl">Buzz</span>';
+  document.body.appendChild(beerHud);
+  function updateBeerHud(p) {
+    const show = C.active && p && (p.beers > 0 || p.buzz > 0.01 || p.can);
+    beerHud.classList.toggle('on', !!show); if (!show) return;
+    beerHud.querySelector('b').textContent = p.beers || 0;
+    beerHud.classList.toggle('can', !!(p.can && p.can.left > 0)); // an open can in hand
+    beerHud.querySelector('i').style.width = `${Math.round(Math.min(1, (p.buzz || 0)) * 100)}%`;
+    beerHud.classList.toggle('drunk', (p.buzz || 0) >= 0.6);
+  }
+  // the beer cart: a staff driver pottering up and down the cart path. Walk up and press K.
+  function setupBeerCart(world) {
+    if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
+    if (!beerOn() || !world.cartPath || world.cartPath.length < 4) return;
+    const look = resolveLook({ color: '#f2c230', look: { cart: 'green', cap: 'white', trousers: 'stone' } }, 2);
+    const cart = new GolfCart(look); cart.maxSpeed = 4;
+    // a sign on the roof
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 40; const x = cv.getContext('2d');
+    x.fillStyle = '#f2c230'; x.fillRect(0, 0, 128, 40); x.fillStyle = '#1f3d26'; x.font = 'bold 26px sans-serif'; x.textAlign = 'center'; x.fillText('\u{1F37A} BEER', 64, 30);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 1.2), [new THREE.MeshLambertMaterial({ map: tex }), new THREE.MeshLambertMaterial({ map: tex }), ...Array(4).fill(new THREE.MeshLambertMaterial({ color: 0xf2c230 }))]);
+    sign.position.set(0, 2.33, -0.05); cart.chassis.add(sign);
+    E.scene.add(cart.group);
+    const cp = world.cartPath, i = Math.floor(cp.length * 0.4), a = cp[i], b = cp[i + 1];
+    cart.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)));
+    const driver = new Golfer({ look }); cart.setDriver(driver, E.scene);
+    C.beerCart = { cart, driver, i, dir: 1, pause: 3 };
+  }
+  function beerCartFrame(dt) {
+    const b = C.beerCart; if (!b || !C.world) return;
+    if (!b.cart.auto) {
+      b.pause -= dt; b.cart.update(dt, { throttle: 0, steer: 0 });
+      if (b.pause <= 0) { // off to the other end of the path, then a rest there
+        const cp = C.world.cartPath, pts = b.dir > 0 ? cp.slice(b.i) : cp.slice(0, b.i + 1).reverse();
+        b.cart.driveTo(pts, () => { b.i = b.dir > 0 ? cp.length - 1 : 0; b.dir = -b.dir; b.pause = 8 + Math.random() * 8; });
+      }
+    } else b.cart.update(dt, {});
+  }
   // ---------- cart knockdowns (render/ragdoll.js) ----------
   const KNOCK_SPEED = 3.3, MAX_RAGDOLLS = 4; // m/s (about 12 km/h): slower than that is just a bump
   const knockOK = () => (C.net && !isHost() ? !(C.R && C.R.knock === false) : settings.cartKnock !== false) && C.P.filter(q => q.rag).length < MAX_RAGDOLLS;
@@ -388,6 +501,7 @@ export function createCourse(E) {
     if (C.view) { C.view.dispose(); C.view = null; }
     if (C.slope) { E.scene.remove(C.slope.obj); C.slope.geos.forEach(g => g.dispose()); C.slope = null; }
     E.clearTracers();
+    clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
   }
   function quit() {
     SFX.setCartSound(0, false);
@@ -395,7 +509,7 @@ export function createCourse(E) {
     if (C.net) { C.net.close(); C.net = null; }   // destroys the PeerJS peer and every connection
     C.pendingSync = C.pendingTurn = null; C.watch = false; C.myMode = null; C.onExit = null;
     if ((location.hash || '').startsWith('#join')) history.replaceState(null, '', location.pathname + location.search);
-    C.active = false; C.world = null; C.R = null; game.mode = 'range';
+    C.active = false; C.world = null; C.R = null; game.mode = 'range'; game.drunk = null; E.swing.drunk = 0; updateBeerHud(null);
     $('coursePanels').classList.add('hidden'); CU.hideBanner(); $('rangefinder').classList.add('hidden'); $('info').classList.remove('course');
   }
 
@@ -406,6 +520,7 @@ export function createCourse(E) {
     const world = buildHoleWorld(def, { pin: C.R.pins[C.R.holeIdx] });
     C.world = world; E.setWorld(world);
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
+    clearCans(); setupBeerCart(world);
     C.map.setHole(world);
     const H = restore ? C.R.hole : null;
     // wind for this hole; the hardest hole plays into a stiff breeze
@@ -911,6 +1026,8 @@ export function createCourse(E) {
     const f = { x: Math.sin(C.camYaw), z: -Math.cos(C.camYaw) }, r = { x: -f.z, z: f.x };
     if (K.w) { fx += f.x; fz += f.z; } if (K.s) { fx -= f.x; fz -= f.z; }
     if (K.d) { fx += r.x; fz += r.z; } if (K.a) { fx -= r.x; fz -= r.z; }
+    const lv = drunkLevel(p);
+    if (lv > 0 && (fx || fz)) { const a = lv * 0.35 * Math.sin(performance.now() / 1000 * 0.8) + lv * 0.12, c = Math.cos(a), s = Math.sin(a); [fx, fz] = [fx * c - fz * s, fx * s + fz * c]; } // the walk wanders
     const l = Math.hypot(fx, fz), run = K.Shift || K.shift;
     const jp = jumpStep(p, dt), air = airborne(p);
     // on the ground you go where the keys say; in the air you keep your speed and can only steer a little
@@ -957,7 +1074,7 @@ export function createCourse(E) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: p.beers || 0,
       inCart: p.inCart, ride: p.ride, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -1023,7 +1140,7 @@ export function createCourse(E) {
     if (me && mv === 'walk' && !UI.ovOpen() && !me.rag) walkFrame(dt, me);
     if (me && mv === 'cart') {
       const K = UI.ovOpen() ? {} : E.keys;
-      const msg = me.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), boost: K.Shift || K.shift },
+      const msg = me.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: Math.max(-1, Math.min(1, (K.d ? 1 : 0) - (K.a ? 1 : 0) + drunkLevel(me) * (0.1 + 0.15 * Math.sin(performance.now() / 1000 * 0.35)))), boost: K.Shift || K.shift },
         { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4), obstacles: obstacles(me, true) });
       const lh = me.cart.lastHit;
       if (lh && lh.o.pid != null && !lh.o.noKnock && lh.speed > KNOCK_SPEED && knockOK()) { knockdown(lh.o.pid, me.id, { vx: lh.vx, vz: lh.vz }, true); SFX.playBump(); }
@@ -1033,6 +1150,7 @@ export function createCourse(E) {
       if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
     for (const q of C.P) if (q.cart.auto) { q.cart.update(dt, {}); }
+    beerCartFrame(dt);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
     if (me) {
@@ -1056,6 +1174,7 @@ export function createCourse(E) {
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
     ragFrame(dt);
     emoteFrame(dt);
+    beerFrame(dt);
     updateTags();
     if (C.slope || C.slopeOn) updateSlope(dt);
     mapT -= dt; if (mapT <= 0) { mapT = 0.25; drawMap(); }
@@ -1159,7 +1278,7 @@ export function createCourse(E) {
       return true;
     }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
-    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes'], ['Tab', 'Card']]);
+    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...(beerOn() ? [['K', 'Beer']] : []), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes'], ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
     else if (st === 'spectate') H([['Tab', 'Scorecard'], ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
     else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
@@ -1198,6 +1317,7 @@ export function createCourse(E) {
     }
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); if (C.wait > 0) C.wait = 0.01; return true; }
     if (!p) return false;
+    if (k === 'k') { if (!e.repeat) beerKey(p, st); return true; }
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
     if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
@@ -1238,7 +1358,7 @@ export function createCourse(E) {
     }
     return false;
   }
-  function keyup(e, k) { if (k === 'b') closeWheel(true); }
+  function keyup(e, k) { if (k === 'b') closeWheel(true); if (k === 'k') { const p = ctlP(); if (p) p.drinking = false; } }
   function escape() {
     if (!C.active) return false;
     if (game.state === 'rangefinder') { closeRangefinder(); return true; }

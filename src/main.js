@@ -1,5 +1,6 @@
 // main.js: starts the game, runs the shot engine (aim, address, swing, flight) shared by the
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
+import { DrunkFx } from './render/drunkFx.js';
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
 import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById, CUP_R } from './physics.js';
@@ -622,7 +623,7 @@ function frame() {
     // the club follows the mouse (smoothed a little, pointer-lock movement arrives in bursts)
     const want = swing.alpha(isPutt());
     smoothAlpha += (want - smoothAlpha) * Math.min(1, dt * 28);
-    golfer.pose(smoothAlpha);
+    golfer.pose(smoothAlpha + (game.drunk ? Math.sin(time * 1.1) * Math.sin(time * 0.43 + 1) * 0.07 * game.drunk.sway : 0)); // the club drifts a little after a few beers
     ballRing.update(game.pos, swing.live, swing.clickMode);
     $('swingPanel').classList.toggle('isLive', swing.live);
   }
@@ -681,8 +682,20 @@ function frame() {
   SFX.tickAmbience(dt);
   const focus = (game.mode === 'course' && course.focus()) || (game.state === 'flight' || game.state === 'rest' ? ball.pos : game.pos);
   updateWorld(W, game.state === 'menu' ? new THREE.Vector3(0, 0, -30) : focus, time);
-  renderer.render(scene, camera);
+  // a few beers too many: the drunk screen pass (render/drunkFx.js), only while it's needed
+  const dk = game.drunk;
+  if (dk && dk.level > 0) {
+    if (!drunkFx) drunkFx = new DrunkFx(renderer);
+    const roll = Math.sin(time * 0.6) * 0.022 * dk.level * dk.wobble, yaw = Math.sin(time * 0.37) * 0.012 * dk.level * dk.wobble;
+    camera.rotateZ(roll); camera.rotateY(yaw); // the camera sways a little
+    drunkFx.render(scene, camera, time, dk.level, dk.wobble, dk.dbl);
+    camera.rotateY(-yaw); camera.rotateZ(-roll);
+  } else {
+    if (drunkFx && drunkFx.target) drunkFx.dispose();
+    renderer.render(scene, camera);
+  }
 }
+let drunkFx = null;
 
 // ---------- the course ----------
 // What the course round (course/play.js) can use from the engine

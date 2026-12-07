@@ -27,7 +27,8 @@ export const DEFAULTS = {
   greenRead: 'key',        // green reading (rolling balls): 'off', 'key' (press G), 'auto' (on the green)        // online: the camera follows other players' shots, then comes back to you
   showFps: false,
   cheekyEmotes: true,
-  cartKnock: true,         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)
+  cartKnock: true,
+  drunkFx: 'on',            // drunk screen effects: 'on', 'subtle', 'off' (off keeps the tint but no wobble or sway)         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)
 };
 
 export const settings = Object.assign({}, DEFAULTS, load());

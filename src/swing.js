@@ -125,6 +125,8 @@ export class SwingInput {
   step(dd) {
     const s = this.s, now = performance.now();
     s.y = (s.y || 0) + dd;
+    // after a few beers the hand sways by itself (this.drunk 0..1, set by the course)
+    const sy = s.y + (this.drunk || 0) * this.accPx * 0.3 * (Math.sin(now * 0.0017) + 0.6 * Math.sin(now * 0.0029 + 1));
     if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
     if (s.phase === 'idle' && s.b > START_PX) {
       Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0, y: 0, track: [[s.b, 0]] });
@@ -132,7 +134,7 @@ export class SwingInput {
     if (s.phase === 'back') {
       if (s.b > s.max) { s.max = s.b; s.tTop = now; }
       // remember the path the hand took on the way back
-      if (s.b > s.track[s.track.length - 1][0] + 2) s.track.push([s.b, s.y]);
+      if (s.b > s.track[s.track.length - 1][0] + 2) s.track.push([s.b, sy]);
       if (s.max > MIN_SWING_PX && s.b < s.max - TURN_PX) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
       else if (s.b < START_PX * 0.5) { s.phase = 'idle'; } // a waggle, not a swing
     } else if (s.phase === 'down') {
@@ -141,7 +143,7 @@ export class SwingInput {
         // The face is read from how far the hand strays from the path it took on the way back.
         // A mouse moved sideways naturally follows a slight arc; coming back along the same arc is
         // straight, so that natural curve doesn't turn every shot into a draw.
-        const off = s.y - this.backPathY(s.b);
+        const off = sy - this.backPathY(s.b);
         s.d = Math.max(-this.accPx * 1.5, Math.min(this.accPx * 1.5, off));
         s.drifts.push(s.d);
         s.acc = this.accFrom(s.d, s.drifts);
@@ -171,7 +173,8 @@ export class SwingInput {
     const s = this.s;
     const tb = Math.max(1, s.tTop - s.t0), td = Math.max(1, now - s.tDown);
     const raw = s.max / this.fullPx;
-    const res = { power: Math.min(1, raw), raw, over: raw > 1.08, acc: s.acc, tempo: tb / td, backMs: tb, downMs: td };
+    const acc = this.drunk ? Math.max(-1.2, Math.min(1.2, s.acc + (Math.random() * 2 - 1) * 0.2 * this.drunk)) : s.acc; // up to 20% extra error
+    const res = { power: Math.min(1, raw), raw, over: raw > 1.08, acc, tempo: tb / td, backMs: tb, downMs: td };
     const live = this.live;
     s.phase = 'through'; s.raw = raw;
     if (live) { this.held = false; this.opts.onStrike(res); }

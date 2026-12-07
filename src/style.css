@@ -236,3 +236,13 @@ table.card.tot{margin-top:10px}
 #emoteWheel .ew.sel span{color:#ffd23f;opacity:1}
 #emoteWheel .ew.off{opacity:.25}
 #emoteWheel .ewMid{position:absolute;left:-40px;top:-10px;width:80px;text-align:center;color:#fff;font-weight:800;font-size:12px;opacity:.8}
+/* beer: count and buzz meter, and the count by name tags */
+#beerHud{position:fixed;left:16px;top:178px;z-index:6;display:none;align-items:center;gap:7px;background:rgba(14,30,22,.78);color:#fff;border-radius:12px;padding:5px 11px 5px 8px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#beerHud.on{display:flex}
+#beerHud .bi{font-size:20px}
+#beerHud.can .bi{filter:drop-shadow(0 0 4px #ffd23f)}
+#beerHud .bm{width:70px;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+#beerHud .bm i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd23f,#e39a2c);transition:width .4s}
+#beerHud.drunk .bm i{background:linear-gradient(90deg,#e39a2c,#c8602c)}
+#beerHud .bl{font-size:11px;opacity:.75;font-weight:700}
+.ntag .nbr{font-size:12px;margin-left:2px}

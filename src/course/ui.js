@@ -13,7 +13,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine' };
+  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true };
   s = Object.assign(d, s || {});
   for (let i = 0; i < 4; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -54,6 +54,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       <label><span>Tees</span>${seg('sTee', S.tee, [['forward', 'Forward'], ['middle', 'Middle'], ['back', 'Back']])}</label>
       <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
+      <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
       <label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>
@@ -67,6 +68,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sTee', v => { S.tee = v; render(); });
     bindSeg('sScore', v => { S.scoring = v; render(); });
     bindSeg('sGimme', v => { S.gimmes = v === 'true'; });
+    bindSeg('sBeer', v => { S.beer = v === 'true'; });
     bindSeg('sWind', v => { S.wind = v === 'true'; });
     bindSeg('sMax', v => { S.maxDouble = v === 'true'; });
     bindSeg('sAuto', v => { S.autoTravel = v === 'true'; });

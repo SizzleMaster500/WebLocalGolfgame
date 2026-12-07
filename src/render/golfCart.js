@@ -89,7 +89,7 @@ export class GolfCart {
     const W = this.world; let msg = null;
     if (this.auto) input = this.autopilot();
     const lie = W.surf(this.x, this.z), rough = lie === 'rough' || lie === 'ob';
-    const top = (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.7 : 1);
+    const top = Math.min(this.maxSpeed || 1e9, (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.7 : 1)); // maxSpeed: the slow beer cart
     if (input.throttle > 0) this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < 0 ? 4 : 1.1));
     else if (input.throttle < 0) this.speed = this.speed > 0.3 ? this.speed - dt * 9 : Math.max(-REVERSE_SPEED, this.speed - dt * 3);
     else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), dt * (rough ? 3.5 : 2));

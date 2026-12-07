@@ -260,3 +260,17 @@ export function playBodyThud(gain = 1) {
   const t = ctx.currentTime + 0.003;
   tone('sine', 85, 40, t, 0.003, 0.3 * gain, 0.2); burst('lowpass', 380, 0.7, t, 0.003, 0.22 * gain, 0.12);
 }
+
+// Beer: a gulp (a low bubbly "glk") and a happy hiccup
+export function playGulp(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  tone('sine', 240, 120, t, 0.01, 0.13 * gain, 0.09);
+  tone('sine', 420, 300, t + 0.05, 0.005, 0.05 * gain, 0.05);
+}
+export function playHiccup(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  tone('triangle', 520, 900, t, 0.005, 0.09 * gain, 0.07);
+  burst('bandpass', 1500, 2, t, 0.003, 0.04 * gain, 0.05);
+}

@@ -43,7 +43,7 @@ const THUMB_GEO = (() => { const g = new THREE.BoxGeometry(0.03, 0.07, 0.03); g.
 const FINGER_GEO = (() => { const g = new THREE.BoxGeometry(0.024, 0.085, 0.024); g.translate(0, 0.085, 0); return g; })();
 // A beer can with our own label: "Fairway Lager", gold with a green band
 let canMats = null;
-function buildCan() {
+export function buildCan() {
   if (!canMats) {
     let map = null;
     if (typeof document !== 'undefined') {
@@ -363,7 +363,7 @@ export class Golfer {
   applyEmote(id, t, w) {
     if (!this._fresh && this._last) this[this._last[0]](...this._last[1]);
     this._fresh = false;
-    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan;
+    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan; this.handBits.rotation.set(0, 0, 0);
     if (w <= 0) { this.placeHandBits(); return; }
     if (w > 0.3) this.club.visible = false;
     const qz = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
@@ -373,6 +373,7 @@ export class Golfer {
     if (id === 5) { lean = 0.08; nod = 0.25; }
     if (id === 6) { lean = -0.18; nod = -0.4; }
     if (id === 7) nod = 0.12;
+    if (id === 8) nod = 0.45; // drinking: head back
     this.torso.quaternion.premultiply(qz(lean * w)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, shake * w));
     this.head.rotation.z += nod * w;
     this.body.updateMatrixWorld(true);
@@ -388,6 +389,7 @@ export class Golfer {
     if (id === 5) for (let i = 0; i < 2; i++) T[i] = new THREE.Vector3(S[i].x + 0.06, S[i].y + 0.58 + 0.03 * Math.sin(t * 14 + i), S[i].z + (i ? 1 : -1) * 0.2);
     if (id === 6) { const f = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.2, 0.15, 0.03))); T[1] = f; }
     if (id === 7) T[1] = new THREE.Vector3(R.x + 0.3, R.y + 0.42, R.z - 0.04);
+    if (id === 8) T[1] = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.23, 0.02, 0.05))); // the can to the mouth
     for (let i = 0; i < 2; i++) {
       const A = this.arms[i], H = A.hand.position.clone();
       if (T[i]) H.lerp(T[i], w);
@@ -396,6 +398,7 @@ export class Golfer {
     }
     this.thumb.visible = id === 1 && w > 0.5; this.finger.visible = id === 3 && w > 0.5;
     if (id === 7 && w > 0.3) this.can.visible = true;
+    if (id === 8) this.handBits.rotation.z = 1.8 * w; // tip the can up
     this.placeHandBits();
   }
   // The 14 ragdoll points (render/ragdoll.js POINTS order), in world space, from the current pose
