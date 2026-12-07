@@ -1553,5 +1553,13 @@ export function createCourse(E) {
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
     debug: () => C,
+    // for automated tests: the player whose turn it is on this screen holes out (a short putt), through the normal shot path
+    testHoleOut() {
+      const p = curP(); if (!p || !mine(p) || !(game.state === 'aim' || game.state === 'address')) return false;
+      const W = C.world, y0 = W.height(p.hs.bx, p.hs.bz), y1 = W.height(W.cupX, W.cupZ);
+      const res = { club: 'P', power: 0.3, acc: 0, swing: { power: 0.3, acc: 0 }, yaw: game.yaw, lie: p.hs.lie, holed: true, water: false, surf: 'green', total: Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz),
+        samples: [[0, p.hs.bx, y0, p.hs.bz], [1.5, W.cupX, y1, W.cupZ]], events: [[1.5, 'holed', 'green', 1]], duration: 1.5, start: { x: p.hs.bx, y: y0, z: p.hs.bz }, end: { x: W.cupX, y: y1 - 0.08, z: W.cupZ }, carry: 0, landT: 0, land: null, apex: 0 };
+      E.exitAddress(); onStrike(res); E.startFlight(res); return true;
+    },
   };
 }
