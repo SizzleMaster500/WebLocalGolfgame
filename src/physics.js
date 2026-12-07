@@ -116,6 +116,16 @@ export function lieFactor(lie, c) {
   return (SURF[lie] || SURF.fairway).power;
 }
 
+// ---------- spin ----------
+// Backspin is a number the ball carries from the strike. On each bounce on firm ground it pushes the
+// ball back along its line (SPIN.bite per unit, up to SPIN.back units of reverse speed) and is used
+// up (SPIN.use); while rolling it keeps pulling back (SPIN.roll) as it wears off (SPIN.decay per s).
+const FIRM = { green: true, fringe: true, fairway: true, tee: true, mat: true, path: true };
+const SPIN_LIE = { tee: 1, mat: 1, fairway: 1, fringe: 0.8, rough: 0.25, green: 1, path: 0.8 };
+// (tuned against the table in PHASE_5_FUN_AND_POLISH.md; see the spin tests)
+export const SPIN = { base: 13.275, q: 0.511, loftPow: 0.651, powPow: 1.21, bite: 1.913, back: 0.045, use: 0.203, roll: 0.152, decay: 5.621,
+  topCut: 0.3, topGrip: 0.008, topBoost: 0.031, flierGrip: 1, roughLoft: 1.3, roughSlope: 0.5, roughLaunch: 0.967, roughQ: 0.72, min: 0.05 };
+
 // ---------- collisions ----------
 function trunk(b, dx, dz) {
   const hd = Math.hypot(dx, dz);
@@ -152,15 +162,21 @@ function landBall(b, H, shot) {
   const sf = SURF[s], n = H.normal(b.x, b.z), vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
   if (vn >= 0) { b.y += 0.002; b.ev = null; return; }
   if (hasCup(H) && Math.hypot(b.x - H.cupX, b.z - H.cupZ) < CUP_R * 1.2 && -vn < 9) { b.holed = true; b.mode = 'rest'; b.x = H.cupX; b.z = H.cupZ; b.ev = 'holed'; return; }
-  let fi = sf.fi; if (!b.bounces) fi = Math.min(0.92, fi + shot.spin * (s === 'green' ? 1.3 : 1));
-  const firm = s === 'green' || s === 'fairway' || s === 'fringe' || s === 'tee';
-  // backspin bites: on the first bounce on a firm surface the ball checks up, or even spins back
-  const bite = !b.bounces && firm && shot.spinCtl > 0 ? shot.spinCtl * shot.spin * 0.75 : 0;
-  const keep = Math.max(-0.1, 1 - fi - bite); // a little spin-back at most, not a boomerang
-  const tx = (b.vx - vn * n[0]) * keep, ty = (b.vy - vn * n[1]) * keep, tz = (b.vz - vn * n[2]) * keep, out = -vn * sf.e;
+  const firm = FIRM[s];
+  // the surface's grip, a little less with topspin (it skids on)
+  // (a "flier" out of the rough also lands with less grip and runs on)
+  const fi = sf.fi * (b.top > 0 ? 1 - SPIN.topGrip * b.top : 1) * (b.flier && !b.bounces ? SPIN.flierGrip : 1);
+  let tx = (b.vx - vn * n[0]) * (1 - fi), ty = (b.vy - vn * n[1]) * (1 - fi), tz = (b.vz - vn * n[2]) * (1 - fi);
+  const out = -vn * sf.e;
+  if (!firm) { b.spin = 0; b.top = 0; }          // rough and sand kill the spin at once
+  else if (b.spin > 0) {
+    // backspin bites: it pushes back along the line of the shot, can stop or reverse the ball, and gets used up
+    const dx = shot.dirX, dz = shot.dirZ, along = tx * dx + tz * dz;
+    const imp = Math.min(b.spin * SPIN.bite, Math.max(0, along) + b.spin * SPIN.back);
+    tx -= dx * imp; tz -= dz * imp; b.spin = Math.max(0, b.spin - imp * SPIN.use);
+  }
+  if (!b.bounces && firm && b.top > 0) { const k = 1 + SPIN.topBoost * b.top; tx *= k; tz *= k; } // topspin runs on
   b.vx = tx + out * n[0]; b.vy = ty + out * n[1]; b.vz = tz + out * n[2];
-  // topspin: the ball keeps running after it lands
-  if (!b.bounces && shot.spinCtl < 0 && firm) { const k = 1 - shot.spinCtl * 0.35; b.vx *= k; b.vz *= k; }
   b.bounces = (b.bounces || 0) + 1;
   b.y = H.height(b.x, b.z) + 0.002;
   if (out < 1.0 || b.bounces > 8) b.mode = 'roll';
@@ -172,6 +188,7 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
   if (b.mode === 'air') {
     const a = airAccel(b.vx, b.vy, b.vz, b.t, wind, shot.cl, shot.curve);
     b.vx += a[0] * dt; b.vy += a[1] * dt; b.vz += a[2] * dt;
+    if (b.spin > 0) b.spin *= 1 - dt / 14; // spin wears off slowly in the air
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.t += dt;
     if (H.trees && H.trees.length) treeHit(b, H, rng);
     const g = H.height(b.x, b.z); if (b.y <= g) { b.y = g; landBall(b, H, shot); }
@@ -181,8 +198,13 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
     const mu = SURF[s].mu, gr = H.grad(b.x, b.z), sp = Math.hypot(b.vx, b.vz), slopeA = G * Math.hypot(gr[0], gr[1]);
     let ax = -G * gr[0], az = -G * gr[1];
     if (sp > 1e-6) { ax -= mu * G * b.vx / sp; az -= mu * G * b.vz / sp; }
+    // spin left over keeps pulling the ball back along its line for a moment (it checks, stops, then
+    // trickles back); soft ground takes it away at once
+    const spinning = b.spin > SPIN.min && FIRM[s];
+    if (spinning) { ax -= shot.dirX * b.spin * SPIN.roll; az -= shot.dirZ * b.spin * SPIN.roll; b.spin = Math.max(0, b.spin - SPIN.decay * dt); }
+    else if (!FIRM[s]) b.spin = 0;
     const nvx = b.vx + ax * dt, nvz = b.vz + az * dt;
-    if ((sp < 0.02 || nvx * b.vx + nvz * b.vz < 0) && slopeA < mu * G) { b.vx = b.vz = 0; b.mode = 'rest'; b.y = H.height(b.x, b.z); return; }
+    if (!spinning && (sp < 0.02 || nvx * b.vx + nvz * b.vz < 0) && slopeA < mu * G) { b.vx = b.vz = 0; b.mode = 'rest'; b.y = H.height(b.x, b.z); return; }
     b.vx = nvx; b.vz = nvz; b.x += b.vx * dt; b.z += b.vz * dt; b.y = H.height(b.x, b.z); b.t += dt;
     if (H.trees) for (const t of H.trees) { const dx = b.x - t.x, dz = b.z - t.z; if (Math.abs(dx) < 0.4 && Math.abs(dz) < 0.4) trunk(b, dx, dz); }
     if (hasCup(H)) {
@@ -212,15 +234,26 @@ export function launchBall(b, club, power, acc, yaw, lie, spinCtl = 0) {
     b.vx = v * Math.sin(y2); b.vz = -v * Math.cos(y2); b.vy = 0; b.mode = 'roll';
   } else {
     const pf = lieFactor(lie, club);
-    const v0 = club.v0 * power * pf, y2 = yaw + acc * 0.07, la = (club.launch + (lie === 'sand' ? 3 : 0)) * Math.PI / 180;
-    shot.curve = acc * club.curve; shot.spin = club.launch / 45 * 0.85 * (lie === 'rough' ? 0.4 : 1);
+    // out of the rough the grass knocks a high-lofted club's launch down a little (it comes out flatter)
+    const lau = lie === 'rough' && club.launch > 24 ? 24 + (club.launch - 24) * SPIN.roughLaunch : club.launch;
+    const v0 = club.v0 * power * pf, y2 = yaw + acc * 0.07, la = (lau + (lie === 'sand' ? 3 : 0)) * Math.PI / 180;
+    shot.curve = acc * club.curve;
     if (lie === 'rough') shot.cl *= 0.75;
-    // Backspin climbs a little higher and grips on landing (and can zip back); topspin flies lower
-    // and runs out. Out of the rough or a bunker you can't put much on it.
-    const sc = Math.max(-1, Math.min(1, spinCtl)) * (lie === 'rough' || lie === 'sand' ? 0.35 : 1);
-    shot.spinCtl = sc; shot.cl *= 1 + 0.22 * sc; shot.spin *= 1 + 0.45 * sc;
+    // Backspin (Q) climbs a little higher, topspin (E) flies lower; carries stay within a few percent.
+    const sc = Math.max(-1, Math.min(1, spinCtl));
+    shot.spinCtl = sc; shot.cl *= 1 + 0.12 * sc * (lie === 'rough' || lie === 'sand' ? 0.35 : 1);
+    // The backspin the ball carries: most with lofted clubs and full swings, from a clean lie,
+    // more again when you ask for it (Q). The rough gives a "flier" with almost none.
+    // from the rough the grass gets between the face and the ball, so loft adds little spin there
+    const lf = clamp((club.launch - 12) / 26, 0, 1);
+    const loft = lie === 'rough' ? SPIN.roughLoft * (1 - SPIN.roughSlope * lf) : Math.pow(lf, SPIN.loftPow);
+    const lieK = SPIN_LIE[lie] ?? (lie === 'sand' ? (club.kind === 'wedge' ? 0.6 : 0.3) : 1);
+    b.spin = SPIN.base * loft * Math.pow(power, SPIN.powPow) * lieK * (sc > 0 ? 1 + SPIN.q * sc * (lie === 'rough' ? SPIN.roughQ : 1) : 1 + SPIN.topCut * sc); // topspin (sc < 0) takes most of it away
+    b.top = sc < 0 ? -sc : 0; b.flier = lie === 'rough';
     const vh = v0 * Math.cos(la); b.vx = vh * Math.sin(y2); b.vz = -vh * Math.cos(y2); b.vy = v0 * Math.sin(la); b.mode = 'air';
   }
+  if (club.putter) { b.spin = 0; b.top = 0; } // putts never have spin
+  shot.dirX = Math.sin(yaw); shot.dirZ = -Math.cos(yaw);
   b.t = 0; b.bounces = 0; b.water = false; b.holed = false; b.lip = false; b.inTree = null; b.treeHits = 0;
   return shot;
 }

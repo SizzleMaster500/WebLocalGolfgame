@@ -133,12 +133,41 @@ test('the same random seed gives the same shot (needed for online replays)', () 
   assert.equal(mid.length, 3);
 });
 
-test('spin: backspin stops shorter, topspin runs further, from about the same carry', () => {
-  const W = flatWorld('green');
-  const shot = spin => simulateShot(W, { x: 0, y: 0, z: 0 }, clubById('PW'), { power: 0.9, acc: 0, tempo: 2, spin }, 0, 'fairway', { x: 0, z: 0 }, mulberry32(5));
-  const back = shot(1), none = shot(0), top = shot(-1);
-  assert.ok(back.total < none.total - 1, `backspin ${back.total.toFixed(1)} vs ${none.total.toFixed(1)}`);
-  assert.ok(top.total > none.total + 1, `topspin ${top.total.toFixed(1)} vs ${none.total.toFixed(1)}`);
-  assert.ok(Math.abs(back.carry - none.carry) < none.carry * 0.15 && Math.abs(top.carry - none.carry) < none.carry * 0.15, 'carry stays close');
-  assert.ok(back.apex > top.apex, 'backspin flies higher');
+// Backspin, from the table in PHASE_5_FUN_AND_POLISH.md: a flat, firm green, no wind. Distances are
+// from where the ball first lands to where it stops (negative = it came back).
+const afterLanding = (id, power, spin, lie = 'fairway') => {
+  const r = simulateShot(flatWorld('green'), { x: 0, y: 0, z: 0 }, clubById(id), { power, acc: 0, tempo: 2, spin }, 0, lie, { x: 0, z: 0 }, mulberry32(5));
+  return { after: -(r.end.z - r.land.z), carry: r.carry };
+};
+const SPIN_TABLE = [
+  ['full lob wedge, max backspin', 'LW', 1, 1, 'fairway', -6, -3],
+  ['full sand wedge, max backspin', 'SW', 1, 1, 'fairway', -5, -2],
+  ['full pitching wedge, max backspin', 'PW', 1, 1, 'fairway', -4, -1],
+  ['full pitching wedge, normal: it checks', 'PW', 1, 0, 'fairway', -1, 2],
+  ['half pitching wedge, max backspin: stops dead', 'PW', 0.5, 1, 'fairway', -1, 1],
+  ['full 9 iron, max backspin', '9i', 1, 1, 'fairway', -1, 2],
+  ['full 7 iron, normal', '7i', 1, 0, 'fairway', 4, 10],
+  ['full 7 iron, max backspin', '7i', 1, 1, 'fairway', 0, 4],
+  ['driver, max backspin: never goes backwards', 'D', 1, 1, 'fairway', 0.01, 1000],
+  ['sand wedge from the rough, max backspin: rolls on', 'SW', 1, 1, 'rough', 3, 8],
+  ['pitching wedge from the rough, max backspin: rolls on', 'PW', 1, 1, 'rough', 3, 8],
+  ['lob wedge from the rough, max backspin: rolls on', 'LW', 1, 1, 'rough', 3, 8],
+];
+for (const [name, id, power, spin, lie, lo, hi] of SPIN_TABLE) {
+  test(`backspin: ${name} stops ${lo}..${hi} m from where it lands`, () => {
+    const { after } = afterLanding(id, power, spin, lie);
+    assert.ok(after >= lo && after <= hi, `${after.toFixed(2)} m`);
+  });
+}
+test('topspin rolls further than normal, and spin changes carry by no more than 5%', () => {
+  for (const id of ['LW', 'SW', 'PW', '9i', '7i', '5i', 'D']) {
+    const n = afterLanding(id, 1, 0), t = afterLanding(id, 1, -1), b = afterLanding(id, 1, 1);
+    assert.ok(t.after > n.after, `${id}: topspin ${t.after.toFixed(1)} vs ${n.after.toFixed(1)}`);
+    assert.ok(Math.abs(b.carry / n.carry - 1) <= 0.05 && Math.abs(t.carry / n.carry - 1) <= 0.05, `${id} carry`);
+  }
+});
+test('putts never have spin', () => {
+  const a = simulateShot(flatWorld('green'), { x: 0, y: 0, z: 0 }, clubById('P'), { power: 0.3, acc: 0, spin: 1 }, 0, 'green', { x: 0, z: 0 }, mulberry32(1));
+  const b = simulateShot(flatWorld('green'), { x: 0, y: 0, z: 0 }, clubById('P'), { power: 0.3, acc: 0, spin: 0 }, 0, 'green', { x: 0, z: 0 }, mulberry32(1));
+  assert.ok(Math.abs(a.total - b.total) < 1e-9);
 });

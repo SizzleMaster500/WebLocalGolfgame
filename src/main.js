@@ -374,7 +374,7 @@ function endShot() {
   const tree = r.treeHits ? ' · hit a tree!' : '';
   UI.updateCarryCard({
     carry: c.putter ? r.total : r.carry, apex: c.putter ? null : r.apex, total: r.total, side: c.putter ? fin.side : land.side,
-    sub: `${c.name} · finished on ${surfName}${tree}${r.holed ? ' · IN THE HOLE!' : ''}`, putt: !!c.putter,
+    sub: `${c.name} · finished on ${surfName}${tree}${r.holed ? ' · IN THE HOLE!' : ''}${spinNote(r, land, fin)}`, putt: !!c.putter,
   });
   if (game.mode === 'course') { course.onShotEnd(r); refreshHints(); return; }
   if (!c.putter) {
@@ -385,6 +385,15 @@ function endShot() {
   game.last = { x: r.end.x, z: r.end.z };
   if (!r.water) addOldBall(r.end);
   refreshHints();
+}
+// What the spin did after landing, for the carry card: "Backspin: pulled back 3 m"
+function spinNote(r, land, fin) {
+  if (!r.land || r.water || r.holed || clubById(r.club).putter) return '';
+  const after = fin.along - land.along;
+  if (r.spin > 0 && after < -0.4) return ` · Backspin: pulled back ${fmtDist(-after, { round: true })}`;
+  if (r.spin > 0 && after < 1.5) return ' · Backspin: checked up';
+  if (r.spin < 0) return ` · Topspin: ran on ${fmtDist(Math.max(0, after), { round: true })}`;
+  return '';
 }
 function finishShotIfNeeded() {
   if (game.state === 'flight') { game.t = game.res.duration; updateFlight(0); }
