@@ -1,5 +1,5 @@
 // ui.js: the HUD (carry card, swing meters, key hints, bag, dispersion map) and the menus.
-import { settings, setSetting, DEFAULTS } from './settings.js';
+import { settings, setSetting, saveSettings, localeUnits, DEFAULTS } from './settings.js';
 import { fmtDist, fmtShort, toUnits, unitLabel } from './units.js';
 import { CLUBS, carryAt, clubById } from './physics.js';
 import { getBag, BAG_SIZE, DEFAULT_BAG } from './bag.js';
@@ -57,6 +57,7 @@ export function showOptions(back) {
   <label><span>Plays</span>${seg('oHand', settings.handed, [['right', 'Right-handed'], ['left', 'Left-handed']])}</label>
   <h3>Game</h3>
   <div class="cols">
+  <label><span>Mouse</span>${seg('oInput', settings.swingInput, [['live', 'Moves the club'], ['click', 'Click to swing']])}</label>
   <label><span>Swing</span>${seg('oSwing', settings.swingStyle, [['horizontal', 'Horizontal'], ['vertical', 'Vertical']])}</label>
   <label><span>Distances</span>${seg('oUnits', settings.units, [['yards', 'Yards'], ['metres', 'Metres']])}</label>
   <label><span>Graphics</span>${seg('oQuality', settings.quality, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
@@ -73,7 +74,7 @@ export function showOptions(back) {
   $('oColors').querySelectorAll('.swatch').forEach(b => b.onclick = () => {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
-  bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
+  bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
   bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
@@ -83,23 +84,32 @@ export function showOptions(back) {
   };
   $('oBag').querySelectorAll('input').forEach(i => i.onchange = bagMsg);
   $('oDone').onclick = back;
-  $('oReset').onclick = () => { for (const k of Object.keys(DEFAULTS)) if (k !== 'name' && k !== 'color') setSetting(k, DEFAULTS[k]); setSetting('bag', DEFAULT_BAG.slice()); showOptions(back); };
+  $('oReset').onclick = () => {
+    for (const k of Object.keys(DEFAULTS)) if (k !== 'name' && k !== 'color' && k !== 'unitsChosen') setSetting(k, k === 'units' ? localeUnits() : DEFAULTS[k]);
+    settings.unitsChosen = false; saveSettings();
+    setSetting('bag', DEFAULT_BAG.slice()); showOptions(back);
+  };
 }
 
 export function showHelp(back) {
   const L = settings.handed === 'left';
-  const h = settings.swingStyle === 'vertical';
+  const V = settings.swingStyle === 'vertical';
+  const bk = V ? 'down' : L ? 'left' : 'right', th = V ? 'up' : L ? 'right' : 'left';
+  const live = settings.swingInput === 'live';
   ov(`<h2>How to play</h2>
+  <h3>Step up to the ball</h3>
+  <p>Behind the golfer you look down the target line and aim with <kbd>&larr;</kbd> <kbd>&rarr;</kbd>. To swing, step up to the ball: press <kbd>F</kbd>, click the ball, or roll the mouse wheel forward. The camera moves down to the club head. <kbd>F</kbd>, <kbd>Esc</kbd> or the wheel back steps you out again.</p>
   <h3>Swing</h3>
-  <p>${h ? 'Hold the left mouse button, pull the mouse <b>down</b> for the backswing (further = more power), then push it back <b>up</b> past where you started. Drifting sideways on the way up curves the ball that way.'
-    : `Hold the left mouse button and drag <b>${L ? 'left' : 'right'}</b> for the backswing: the further you drag, the more power. Then drag back <b>${L ? 'right' : 'left'}</b>. The ball is struck when the mouse crosses the point where you started.`}</p>
-  ${h ? '' : `<p><b>Accuracy:</b> keep the mouse level on the way through. Drifting <b>up</b> hooks or pulls the ball, drifting <b>down</b> slices or pushes it. The meter under the power bar shows where you are heading; the green zone is straight.</p>`}
-  <p><b>Tempo:</b> a smooth downswing, a bit quicker than the backswing, gives a small accuracy bonus. Snatching it very fast adds a little error. Going past 100% (overswing) adds random error. Let go of the button mid-swing to cancel.</p>
-  <p><b>Putting</b> uses the same gesture: 100% rolls about 30 m on a flat green, and a preview line shows the length.</p>
+  ${live ? `<p>At the ball the mouse pointer disappears and <b>the mouse moves the club</b>: ${bk} takes it back (further means more power), ${th} brings it through.</p>
+  <p><b>Practice swing:</b> swing without pressing anything. The club passes over the ball and a faded note shows the power, tempo, the face and how far it would have gone. Practise as often as you like.</p>
+  <p><b>Real swing:</b> <b>hold the left mouse button</b> at any point in the backswing. The bar turns red and says <b>LIVE</b>, and the club turns solid. The ball is struck when the club comes through. Let go before impact to cancel.</p>
+  <p class="small">If your browser won't hide the pointer, the game falls back to <i>click to swing</i>, which you can also choose in Options.</p>`
+  : `<p>Hold the left mouse button and drag <b>${bk}</b> for the backswing (further means more power), then drag back <b>${th}</b>. The ball is struck when the mouse crosses the point where you started. Let go of the button to cancel.</p>`}
+  <p><b>Accuracy:</b> keep the mouse level on the way through. Drifting ${V ? '<b>sideways</b> curves the ball that way' : '<b>up</b> hooks or pulls the ball, drifting <b>down</b> slices or pushes it'}. <b>Tempo:</b> a smooth downswing, a bit quicker than the backswing, gives a small bonus; snatching it adds error, and so does going past 100%.</p>
   <h3>Keys</h3>
-  <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> aim (hold <kbd>Shift</kbd> for fine aim) &middot; <kbd>&uarr;</kbd> <kbd>&darr;</kbd> change club (or click a club in the bag) &middot; mouse wheel or <kbd>Z</kbd> zoom down to the club head &middot; <kbd>V</kbd> overview &middot; <kbd>Space</kbd> fast-forward the ball &middot; <kbd>T</kbd> follow the ball on/off &middot; <kbd>M</kbd> mute &middot; <kbd>O</kbd> options &middot; <kbd>Esc</kbd> menu</p>
+  <p><kbd>F</kbd> step up to the ball / step back / next ball &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> aim (<kbd>Shift</kbd> for fine aim) &middot; <kbd>&uarr;</kbd> <kbd>&darr;</kbd> or <kbd>Shift</kbd>+wheel change club &middot; <kbd>V</kbd> overview &middot; <kbd>Space</kbd> fast-forward the ball &middot; <kbd>T</kbd> follow the ball on/off &middot; <kbd>U</kbd> metres/yards &middot; <kbd>M</kbd> mute &middot; <kbd>O</kbd> options &middot; <kbd>Esc</kbd> step back or menu</p>
   <h3>Driving range</h3>
-  <p>Unlimited balls. <kbd>F</kbd> takes the next ball on your mat. <kbd>R</kbd> drops a ball where your last shot finished, so you can chip or putt from there. The coloured flags sit at 60, 100, 140, 180 and 220 yards; boards mark the distances. Your last 10 shots appear on the little map, bottom right.</p>
+  <p>Unlimited balls, all hit from your mat: <kbd>F</kbd> after a shot puts a new ball down. The coloured flags sit at 60, 100, 140, 180 and 220 yards (55 to 200 m), and the boards mark the distances. Your last 10 shots appear on the little map, bottom right.</p>
   <p style="margin-top:16px"><button class="primary" id="hBack">Got it</button></p>`);
   $('hBack').onclick = back;
 }
@@ -134,7 +144,9 @@ export function showCarryCard(info) {
   c.style.animation = 'none'; void c.offsetWidth; c.style.animation = '';
   updateCarryCard(info);
 }
+let lastCard = null;
 export function updateCarryCard(info) {
+  lastCard = info;
   $('ccCarry').textContent = info.carry == null ? '...' : Math.round(toUnits(info.carry));
   $('ccUnit').textContent = unitLabel();
   $('ccPeak').textContent = info.apex == null ? '-' : fmtShort(info.apex);
@@ -145,6 +157,15 @@ export function updateCarryCard(info) {
   $('carryCard').querySelector('.ccLabel').textContent = info.putt ? 'PUTT' : 'CARRY';
 }
 export function hideCarryCard() { $('carryCard').classList.add('hidden'); }
+export function refreshCarryCard() { if (lastCard && !$('carryCard').classList.contains('hidden')) updateCarryCard(lastCard); }
+
+// ---------- practice swing readout ----------
+let practiceT = 0;
+export function showPractice(html) {
+  const p = $('practice'); p.innerHTML = html; p.classList.add('show');
+  clearTimeout(practiceT); practiceT = setTimeout(() => p.classList.remove('show'), 7000);
+}
+export function hidePractice() { $('practice').classList.remove('show'); }
 
 // ---------- swing meters ----------
 export function setupSwingPanel(handed, vertical) {
@@ -161,11 +182,16 @@ export function setupSwingPanel(handed, vertical) {
 }
 
 const accTrail = [];
-export function updateSwingPanel(s, est) {
-  const dirLeft = $('swingPanel').dataset.dir === 'left';
+// s: the swing in progress (null when not swinging); est: text under the bar;
+// opts.live: the swing will hit the ball; opts.mode: 'live' | 'click' | 'waiting' | 'behind'
+export function updateSwingPanel(s, est, opts = {}) {
+  const P = $('swingPanel');
+  if (opts.mode) P.className = 'mode-' + opts.mode + (opts.live ? ' isLive' : '');
+  $('liveTag').textContent = opts.live ? 'LIVE' : 'PRACTICE';
+  const dirLeft = P.dataset.dir === 'left';
   const back = $('fillBack'), down = $('fillDown');
   if (!s) {
-    back.style.width = '0'; down.style.width = '0'; $('sReadout').textContent = est || 'Hold the mouse button and swing';
+    back.style.width = '0'; down.style.width = '0'; $('sReadout').innerHTML = est || '';
     $('lblL').classList.remove('on'); $('lblR').classList.remove('on');
     accTrail.length = 0; drawAcc(null); return;
   }

@@ -60,6 +60,15 @@ export function matTexture() {
   });
 }
 
+// Artificial turf for the hitting deck around the mats (tiles seamlessly)
+export function turfTexture() {
+  return canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#3c6d36'; g.fillRect(0, 0, w, h);
+    const rnd = mulberry32(12);
+    for (let i = 0; i < 5000; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(18,55,20,0.35)' : 'rgba(120,180,100,0.22)'; g.fillRect(rnd() * w, rnd() * h, 1.2, 2.5); }
+  }, { repeat: true });
+}
+
 export function woodTexture(base = '#9a6a3c') {
   return canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);

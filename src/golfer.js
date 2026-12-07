@@ -70,7 +70,7 @@ export class Golfer {
     this.mats = {
       shirt: mat(opts.shirt || 0xe8412c), trousers: mat(opts.trousers || 0x2b3550), skin: mat(SKIN),
       shoe: mat(0xf7f7f2), cap: mat(opts.cap || 0xffffff), glove: mat(0xffffff), hair: mat(0x4a3322),
-      dark: mat(0x1d1f23), shaft: mat(0xc9ced6),
+      dark: mat(0x1d1f23), shaft: mat(0xc9ced6), grip: mat(0x1d1f23),
     };
     const M = this.mats;
     // feet
@@ -133,7 +133,7 @@ export class Golfer {
     while (this.club.children.length) this.club.remove(this.club.children[0]);
     const shaft = mesh(new THREE.CylinderGeometry(0.0055, 0.0075, len - 0.25, 6), this.mats.shaft);
     shaft.position.y = -(0.25 + (len - 0.25) / 2); this.club.add(shaft);
-    const grip = mesh(new THREE.CylinderGeometry(0.0125, 0.011, 0.27, 8), this.mats.dark); grip.position.y = -0.12; this.club.add(grip);
+    const grip = mesh(new THREE.CylinderGeometry(0.0125, 0.011, 0.27, 8), this.mats.grip); grip.position.y = -0.12; this.club.add(grip);
     // posture for this club: more bend for short clubs, putter most upright arms
     this.tilt = putt ? 0.62 : club.kind === 'wood' ? 0.4 : club.kind === 'wedge' ? 0.52 : 0.46;
     this.stanceW = putt ? 0.16 : club.kind === 'wood' ? 0.29 : club.kind === 'wedge' ? 0.19 : 0.24;
@@ -160,6 +160,7 @@ export class Golfer {
     head.rotation.z = -phi;
     this.club.add(head);
     head.add(this.clubHeadAnchor);
+    this.applyGhost();
     this.clubHeadAnchor.position.set(kind2off(club.kind), 0.025, 0);
     this.pose(this.lastAlpha || 0);
   }
@@ -244,4 +245,54 @@ export class Golfer {
   }
 
   clubHeadWorld(out) { return this.clubHeadAnchor.getWorldPosition(out); }
+
+  // A see-through club for practice swings; solid when the swing is live.
+  setGhost(on) { if (this.ghost === on) return; this.ghost = on; this.applyGhost(); }
+  applyGhost() {
+    const on = !!this.ghost;
+    this.club.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      m.transparent = on; m.opacity = on ? 0.42 : 1; m.depthWrite = !on; m.needsUpdate = true;
+      o.castShadow = !on;
+    });
+  }
+
+  // Sitting in a vehicle with both hands on the steering wheel. Body space: y = 0 is the floor
+  // of the vehicle, the seat is about 0.45 m up, the golfer faces +X.
+  // wheel: { x, y (hub, body space), tilt (axis angle back from straight up), r }, steer: wheel turn (radians), headYaw: radians
+  poseSeated(wheel, steer = 0, headYaw = 0) {
+    this.club.visible = false;
+    this.pelvis.position.set(-0.05, 0.55, 0);
+    this.pelvis.rotation.set(0, 0, 0);
+    this.torso.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.1); // leaning back a little
+    this.head.rotation.set(0, headYaw, -0.08);
+    this.body.updateMatrixWorld(true);
+    // hands on the rim of the wheel, at ten to two, turning with it
+    const axis = new THREE.Vector3(-Math.sin(wheel.tilt), Math.cos(wheel.tilt), 0); // wheel axis (towards the driver, up)
+    const c = new THREE.Vector3(wheel.x, wheel.y, 0);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const rim = new THREE.Vector3(0, 0, side * wheel.r); // left/right of the hub
+      const up2 = new THREE.Vector3(Math.cos(wheel.tilt), Math.sin(wheel.tilt), 0); // towards the top of the wheel
+      rim.addScaledVector(up2, wheel.r * 0.35);
+      rim.applyAxisAngle(axis, steer);
+      const H = c.clone().add(rim);
+      const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+      const E = elbow(S, H, new THREE.Vector3(-0.3, -1, side * 0.7));
+      const a = this.arms[i];
+      setLimb(a.upper, S, E, 0.062); setLimb(a.fore, E, H, 0.048);
+      a.elbow.position.copy(E); a.hand.position.copy(H);
+    }
+    // legs: thighs along the seat, shins down to the pedals
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
+      const knee = new THREE.Vector3(0.38, 0.56, side * 0.15);
+      const foot = new THREE.Vector3(0.5, 0.09, side * 0.16);
+      const L = this.legs[i];
+      setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
+      const f = this.feet[i]; f.position.set(0.56, 0.05, side * 0.16); f.rotation.set(0, 0, 0.25);
+    }
+  }
 }

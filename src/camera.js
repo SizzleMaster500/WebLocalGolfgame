@@ -1,6 +1,6 @@
 // camera.js: camera modes.
-//  address  - behind the golfer looking down the target line; "zoom" blends down to a top-down
-//             close-up of the ball and club head (target on the left for a right-hander).
+//  address  - zoom 0: behind the golfer looking down the target line (look around and aim).
+//             zoom 1: the close-up at the ball where you swing (target on the left for a right-hander).
 //  flight   - follows the ball, then cuts to a camera near where the ball will land.
 //  overview - high above, looking at the area between the ball and the target.
 //  orbit    - slow circle for the title screen.
@@ -21,8 +21,6 @@ export class CameraRig {
     this.fov = 50;
   }
   setMode(m) { if (m !== this.mode) { this.mode = m; if (m === 'flight') this.landCam = null; } }
-  toggleZoom() { this.zoomTarget = this.zoomTarget > 0.5 ? 0 : 1; }
-  wheel(dy) { this.zoomTarget = Math.max(0, Math.min(1, this.zoomTarget + (dy < 0 ? 0.25 : -0.25))); }
   get zoomed() { return this.zoomTarget > 0.01 || this.zoom > 0.02; }
 
   update(dt, ctx) {
@@ -33,25 +31,30 @@ export class CameraRig {
     const right = new THREE.Vector3(Math.cos(ctx.yaw), 0, Math.sin(ctx.yaw));
     const s = ctx.handed === 'left' ? -1 : 1;
     if (this.mode === 'address') {
-      this.zoom += (this.zoomTarget - this.zoom) * damp(6, dt);
+      this.zoom = this.snap ? this.zoomTarget : this.zoom + (this.zoomTarget - this.zoom) * damp(6, dt);
       const putt = ctx.putt;
       // behind the golfer
       const bp = new THREE.Vector3(b.x, b.y, b.z)
         .addScaledVector(f, putt ? -3.3 : -4.2).addScaledVector(right, s * (putt ? 0.45 : 0.35));
       bp.y = Math.max(b.y + (putt ? 1.55 : 1.85), W.height(bp.x, bp.z) + 1.0);
-      const lookDist = putt ? Math.max(3, Math.min(9, ctx.targetDist || 6)) : 28;
+      const lookDist = putt ? Math.max(3, Math.min(9, ctx.targetDist || 6)) : 26;
       const bl = new THREE.Vector3(b.x, 0, b.z).addScaledVector(f, lookDist).addScaledVector(right, s * (putt ? 0.1 : 0.3));
-      bl.y = W.height(bl.x, bl.z) + (putt ? 0 : 1.4);
-      // top-down close-up of the ball and club head
-      const center = new THREE.Vector3(b.x, b.y, b.z).addScaledVector(right, -s * 0.12).addScaledVector(f, 0.12);
-      const tp = center.clone(); tp.y += putt ? 1.5 : 2.0; tp.addScaledVector(right, -s * 0.05);
-      const tl = center.clone();
+      bl.y = W.height(bl.x, bl.z) + (putt ? 0 : 0.5); // tilted down a little so the ball sits clear of the HUD
+      // address close-up: above the ball and club head, a little behind the ball, looking a little
+      // along the target line. Screen-up points away from the golfer, so the target is on the left
+      // for a right-hander and the backswing goes to the right, like the mouse.
+      const center = new THREE.Vector3(b.x, b.y, b.z);
+      // the camera sits over the far side of the ball (away from the golfer) so his cap stays out of the way
+      const tp = center.clone().addScaledVector(f, putt ? -0.08 : -0.12).addScaledVector(right, s * (putt ? 0.3 : 0.42));
+      tp.y += putt ? 1.5 : 1.9;
+      const tl = center.clone().addScaledVector(f, putt ? 0.1 : 0.14).addScaledVector(right, -s * (putt ? 0.12 : 0.2));
       const tu = right.clone().multiplyScalar(s);
+      // ease in and out; the camera rises a little mid-way so it never dips into the bay walls
       const z = this.zoom * this.zoom * (3 - 2 * this.zoom);
-      pos.lerpVectors(bp, tp, z);
+      pos.lerpVectors(bp, tp, z); pos.y += Math.sin(z * Math.PI) * 0.6;
       look.lerpVectors(bl, tl, z);
       up.lerpVectors(UP, tu, Math.min(1, z * 1.3)).normalize();
-      fov = 50 - z * 8;
+      fov = 50 - z * 4;
       k = 7;
     } else if (this.mode === 'flight') {
       const t = ctx.flightT, res = ctx.shot;

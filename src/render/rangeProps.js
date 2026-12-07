@@ -2,9 +2,10 @@
 // a small shed, practice balls scattered on the grass and the ball-picker cart.
 import * as THREE from 'three';
 import { mulberry32 } from '../physics.js';
-import { matTexture, woodTexture, signTexture, netTexture } from './textures.js';
+import { matTexture, turfTexture, woodTexture, signTexture, netTexture } from './textures.js';
 import { BAY_COUNT, BAY_SPACING, bayX, TARGETS, RANGE, BOARD_YARDS, BOARD_METRES, fieldHalfWidth, height } from '../range.js';
 import { M_TO_YD } from '../units.js';
+import { PickerCart } from './pickerCart.js';
 
 const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
 function box(w, h, d, m, x, y, z, cast = true) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = true; return o; }
@@ -47,7 +48,8 @@ function buildBays(group) {
   const matMat = lam(0xffffff, { map: matTex });
   const wood = woodTexture('#9a6a3c'); wood.repeat.set(1, 1);
   const woodMat = lam(0xffffff, { map: wood });
-  const deckMat = lam(0x8b8f86);
+  const turf = turfTexture(); turf.repeat.set(18, 3);
+  const deckMat = lam(0xffffff, { map: turf }); // artificial turf, so the close-up at the ball is green, not grey concrete
   const totalW = BAY_COUNT * BAY_SPACING + 2;
   // concrete deck the mats sit on, and a rubber kerb in front
   group.add(box(totalW, 0.12, 5.2, deckMat, 0, 0.0, 0.8, false));
@@ -159,55 +161,6 @@ function buildRangeBalls(group, world) {
   const m = new THREE.Matrix4();
   list.forEach((p, i) => { m.makeTranslation(p[0], p[1], p[2]); mesh.setMatrixAt(i, m); });
   group.add(mesh);
-}
-
-// Ball-picker cart: a little tractor with a cage cab towing a picker gang, driving loops.
-export class PickerCart {
-  constructor(scene, world) {
-    this.world = world;
-    const g = new THREE.Group();
-    const body = lam(0xf2c230), dark = lam(0x2b2f33), cage = lam(0x3d4440);
-    g.add(box(1.3, 0.55, 2.0, body, 0, 0.6, 0));
-    g.add(box(1.1, 0.35, 0.8, body, 0, 0.6, -1.2));
-    g.add(box(1.2, 0.08, 1.4, cage, 0, 2.0, 0.15));
-    for (const sx of [-0.55, 0.55]) for (const sz of [-0.5, 0.8]) g.add(box(0.06, 1.1, 0.06, cage, sx, 1.45, sz));
-    const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 12).rotateZ(Math.PI / 2);
-    this.wheels = [];
-    for (const sx of [-0.72, 0.72]) for (const sz of [-0.9, 0.75]) { const w = new THREE.Mesh(wheelGeo, dark); w.position.set(sx, 0.33, sz); w.castShadow = true; g.add(w); this.wheels.push(w); }
-    // picker gang behind
-    const gang = new THREE.Group(); gang.position.z = 2.2;
-    gang.add(box(2.6, 0.1, 0.1, cage, 0, 0.45, -0.4));
-    for (let i = 0; i < 4; i++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 10).rotateZ(Math.PI / 2), lam(0x6d7570)); d.position.set(-0.9 + i * 0.6, 0.22, 0); d.castShadow = true; gang.add(d); }
-    g.add(gang);
-    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    scene.add(g);
-    this.group = g;
-    // route: a loop down the left, across, up the right
-    this.route = [[-40, -40], [-48, -120], [-35, -200], [0, -235], [35, -200], [50, -120], [38, -45], [0, -70]];
-    this.s = 0; this.speed = 3.2;
-    let L = 0; this.cum = [0];
-    for (let i = 0; i < this.route.length; i++) { const a = this.route[i], b = this.route[(i + 1) % this.route.length]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); this.cum.push(L); }
-    this.len = L;
-  }
-  pointAt(s) {
-    s = ((s % this.len) + this.len) % this.len;
-    for (let i = 0; i < this.route.length; i++) if (s <= this.cum[i + 1]) {
-      const a = this.route[i], b = this.route[(i + 1) % this.route.length], t = (s - this.cum[i]) / (this.cum[i + 1] - this.cum[i]);
-      // smooth corners with a quadratic blend towards the next segment
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    }
-    return this.route[0];
-  }
-  update(dt) {
-    this.s += this.speed * dt;
-    const p = this.pointAt(this.s), q = this.pointAt(this.s + 4);
-    const y = this.world.height(p[0], p[1]);
-    this.group.position.set(p[0], y, p[1]);
-    const want = Math.atan2(q[0] - p[0], q[1] - p[1]) + Math.PI;
-    let d = want - this.group.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.group.rotation.y += d * Math.min(1, dt * 2);
-    for (const w of this.wheels) w.rotation.x -= this.speed * dt / 0.33;
-  }
 }
 
 export function buildRangeProps(scene, world, units) {

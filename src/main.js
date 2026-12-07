@@ -21,6 +21,7 @@ import { M_TO_YD } from './units.js';
 
 const $ = UI.$;
 const MAT_TOP = 0.095;
+const MAT_BALL = { x: bayX(MY_BAY) + 0.42, z: -0.35 }; // where the ball sits on your mat
 
 // ---------- build the world ----------
 const W = createWorld($('game'), settings.quality);
@@ -56,7 +57,7 @@ function addOldBall(p) {
 
 // ---------- game state ----------
 const game = {
-  state: 'menu', // menu | aim | swing | flight | rest
+  state: 'menu', // menu | aim (behind view) | address (at the ball, swinging) | flight | rest
   bag: getBag(), clubIdx: 0, yaw: 0, lie: 'mat',
   pos: new THREE.Vector3(), teed: false,
   wind: { x: 0, z: 0 },
@@ -107,33 +108,19 @@ function placeBall(x, z, lie, opts = {}) {
   ball.set(x, gy, z, gy); ball.teed = game.teed; ball.setVisible(true);
   golfer.root.visible = true;
   game.state = 'aim'; game.overview = false;
-  rig.setMode('address'); if (opts.snap) rig.snap = true;
+  rig.setMode('address'); rig.zoomTarget = 0; if (opts.snap) rig.snap = true;
   aim.clearClubTracer();
   placeGolfer();
   pathKey = '';
   refreshHUD();
 }
-function nextBall() {
-  if (game.res && game.state !== 'aim') finishShotIfNeeded();
+// F after a shot: a new ball on your mat, and straight back to the ball (every range shot is hit from the mat)
+function nextBall(gesture) {
+  if (game.res && (game.state === 'flight' || game.state === 'rest')) finishShotIfNeeded();
   if (club().putter) game.clubIdx = Math.max(0, game.bag.findIndex(c => c.id === (game.lastFull || '7i')));
-  game.yaw = 0;
-  placeBall(bayX(MY_BAY) + 0.42, -0.35, 'mat', { snap: false });
+  placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: false });
   UI.hideCarryCard();
-}
-function dropBall() {
-  if (!game.last) { UI.toast('Hit a shot first: <b>R</b> drops a ball where it finished.'); return; }
-  if (game.res && game.state !== 'aim') finishShotIfNeeded();
-  const e = game.last;
-  let lie = world.surf(e.x, e.z);
-  if (lie === 'water') lie = 'rough';
-  placeBall(e.x, e.z, lie, { snap: true });
-  const t = aimTarget() || nearestTarget();
-  if (t) { game.yaw = Math.atan2(t.t.flagX - e.x, -(t.t.flagZ - e.z)); game.clubIdx = pickClub(Math.hypot(t.t.flagX - e.x, t.t.flagZ - e.z), lie); }
-  game.teed = false; ball.teed = false;
-  placeGolfer(); rig.snap = true;
-  UI.hideCarryCard();
-  refreshHUD();
-  UI.toast(`Ball dropped: <b>${SURF[lie].name}</b>`, 1500);
+  enterAddress(gesture);
 }
 function nearestTarget() {
   let best = null;
@@ -149,7 +136,7 @@ function placeGolfer() {
 
 // ---------- club and aim ----------
 function setClub(i) {
-  if (game.state !== 'aim') return;
+  if (!(game.state === 'aim' || game.state === 'address') || swing.swinging) return;
   game.clubIdx = Math.max(0, Math.min(game.bag.length - 1, i));
   game.teed = game.lie === 'mat' && club().kind === 'wood'; ball.teed = game.teed;
   placeGolfer(); pathKey = '';
@@ -158,14 +145,68 @@ function setClub(i) {
 
 // ---------- the swing ----------
 const swing = new SwingInput(renderer.domElement, {
-  canStart: () => game.state === 'aim' && !UI.ovOpen() && !game.overview,
+  mode: () => settings.swingInput,
   style: () => settings.swingStyle,
   handed: () => settings.handed,
-  onStart: () => { game.state = 'swing'; aim.clearClubTracer(); refreshHints(); },
-  onUpdate: s => { UI.updateSwingPanel(s, swingEstimate(s)); },
-  onCancel: () => { game.state = 'aim'; golfer.pose(0); UI.updateSwingPanel(null); UI.toast('Swing cancelled', 900); refreshHints(); },
+  onUpdate: s => swingUpdate(s),
   onStrike: r => strike(r),
+  onPractice: r => practice(r),
+  onCancel: () => { if (game.state === 'address') UI.toast('Button released: no shot', 900); },
+  onLockChange: () => refreshHints(),
+  onLockLost: () => { if (game.state === 'address') exitAddress(); },  // Esc frees the mouse and steps back
+  onLockError: () => {
+    if (!game.lockWarned) UI.toast('This browser would not lock the mouse, so swing by <b>holding the button and dragging</b>.', 4200);
+    game.lockWarned = true; refreshHints();
+  },
 });
+let lastPhase = 'idle';
+function swingUpdate(s) {
+  if (game.state !== 'address') return;
+  if (s.phase === 'back' && lastPhase !== 'back' && lastPhase !== 'down') { aim.clearClubTracer(); UI.hidePractice(); }
+  lastPhase = s.phase;
+  const swinging = s.phase === 'back' || s.phase === 'down';
+  UI.updateSwingPanel(swinging ? s : null, swinging ? swingEstimate(s) : swingIdleText(), { live: swing.live, mode: inputMode() });
+}
+// which way the mouse is working right now: live (pointer locked), waiting for a click to lock, or click-and-drag
+function inputMode() { return swing.clickMode ? 'click' : swing.locked ? 'live' : 'waiting'; }
+
+// ---------- stepping up to the ball ----------
+function enterAddress(gesture) {
+  if (game.state !== 'aim' || UI.ovOpen()) return;
+  game.state = 'address'; game.overview = false;
+  rig.setMode('address'); rig.zoomTarget = 1;
+  aim.clearClubTracer(); UI.hidePractice(); lastPhase = 'idle';
+  swing.enable(gesture);
+  golfer.setGhost(settings.swingInput === 'live');
+  if (!game.addressHelped && settings.swingInput === 'live') {
+    game.addressHelped = true;
+    UI.toast('Move the mouse to move the club: a <b>practice swing</b>. <b>Hold the left button</b> and swing to hit it for real.', 5200);
+  }
+  refreshHUD();
+}
+function exitAddress() {
+  if (game.state !== 'address') return;
+  swing.disable();
+  game.state = 'aim'; rig.zoomTarget = 0;
+  golfer.setGhost(false); golfer.pose(0); smoothAlpha = 0;
+  aim.clearClubTracer(); UI.hidePractice();
+  refreshHUD();
+}
+
+// A practice swing: show what it would have done, without hitting the ball
+function practice(r) {
+  const c = club();
+  const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
+  const res = simulateShot(world, start, c, r, game.yaw, game.lie, { x: 0, z: 0 }, mulberry32(7));
+  const fx = Math.sin(game.yaw), fz = -Math.cos(game.yaw);
+  const L = res.land || res.end, side = (L.x - start.x) * -fz + (L.z - start.z) * fx;
+  const face = Math.abs(r.acc) < 0.1 ? 'square face' : r.acc < 0 ? (r.acc < -0.5 ? 'face very closed (hook)' : 'face closed (draw)') : (r.acc > 0.5 ? 'face very open (slice)' : 'face open (fade)');
+  const tempo = r.tempo > 6 ? 'rushed' : r.tempo >= 1.2 && r.tempo <= 4 ? 'smooth' : r.tempo < 1.2 ? 'slow down' : 'a bit quick';
+  const dist = c.putter ? `would have rolled about <b>${fmtDist(res.total, { round: true })}</b>`
+    : `would have carried about <b>${fmtDist(res.carry, { round: true })}</b>${Math.abs(side) >= 2 ? `, ${fmtDist(Math.abs(side), { round: true })} ${side < 0 ? 'left' : 'right'}` : ''}`;
+  UI.showPractice(`<b>Practice swing</b> &middot; ${Math.round(r.raw * 100)}%${r.over ? ' (overswing)' : ''} &middot; tempo ${r.tempo.toFixed(1)}:1, ${tempo} &middot; ${face}<br>${dist}`);
+  SFX.playWhoosh(r.power);
+}
 function swingEstimate(s) {
   if (!s) return '';
   const c = club(), p = Math.min(1, s.raw || 0);
@@ -173,13 +214,16 @@ function swingEstimate(s) {
 }
 
 function strike(r) {
+  if (game.state !== 'address') return;
+  swing.suspend();
+  golfer.setGhost(false); UI.hidePractice();
   const c = club();
   const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
   const seed = (Math.random() * 2 ** 31) | 0;
   game.res = simulateShot(world, start, c, r, game.yaw, game.lie, game.wind, mulberry32(seed));
   game.res.seed = seed; game.res.swing = r;
   game.t = 0; game.fast = false; game.evIdx = 0; game.landed = false; game.restT = 0;
-  game.followT = 0; game.followA = c.putter ? -Math.max(0.2, lastAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
+  game.followT = 0; game.followA = c.putter ? -Math.max(0.2, smoothAlpha * 1.05) : -(1.6 + 1.0 * Math.min(1, r.power + 0.1));
   game.state = 'flight';
   if (!c.putter) game.lastFull = c.id;
   SFX.playStrike(c.kind, r.power);
@@ -192,7 +236,7 @@ function strike(r) {
   game.camDelay = rig.zoom > 0.3 ? 0.6 : 0;
   if (!game.camDelay) { rig.setMode(settings.followBall ? 'flight' : 'address'); rig.zoomTarget = 0; }
   rig.landCam = null;
-  UI.updateSwingPanel(null);
+  UI.updateSwingPanel(null, '', { live: false, mode: 'flight' });
   UI.showCarryCard({ carry: null, apex: null, total: null, side: null, sub: `${c.name}${r.over ? ' · overswing' : ''}${tempoNote(r)}`, putt: c.putter });
   refreshHints();
 }
@@ -268,21 +312,31 @@ function refreshHUD() {
     ${t ? `Aiming at the <b>${t.t.name.toLowerCase()} flag</b>: <b>${fmtDist(t.dist, { round: true })}</b>` : 'Aim with <b>&larr;</b> <b>&rarr;</b>'}`;
   $('lieInfo').innerHTML = `Lie: <b>${SURF[game.lie] ? SURF[game.lie].name : game.lie}</b>${lieMul(c) < 1 && !c.putter ? ` (&minus;${Math.round((1 - lieMul(c)) * 100)}% distance)` : ''}${game.teed ? ' &middot; teed up' : ''}`;
   UI.setupSwingPanel(settings.handed, settings.swingStyle === 'vertical');
-  if (game.state === 'aim') UI.updateSwingPanel(null, swingIdleText());
+  if (game.state === 'aim' || (game.state === 'address' && !swing.swinging)) UI.updateSwingPanel(null, swingIdleText(), { live: false, mode: game.state === 'aim' ? 'behind' : inputMode() });
+  $('btnUnits').textContent = settings.units === 'metres' ? 'm' : 'yd';
   refreshHints();
 }
 function swingIdleText() {
-  const L = settings.handed === 'left';
-  if (settings.swingStyle === 'vertical') return 'Hold the button: pull DOWN, then push UP';
-  return `Hold the button: drag ${L ? 'LEFT' : 'RIGHT'}, then back ${L ? 'RIGHT' : 'LEFT'}`;
+  const L = settings.handed === 'left', V = settings.swingStyle === 'vertical';
+  const back = V ? 'DOWN' : L ? 'LEFT' : 'RIGHT', thru = V ? 'UP' : L ? 'RIGHT' : 'LEFT';
+  if (game.state === 'aim') return 'Press F or click the ball to step up to it';
+  const m = inputMode();
+  if (m === 'waiting') return 'Click to take hold of the club';
+  if (m === 'click') return `Hold the button: drag ${back}, then back ${thru}`;
+  return `Mouse ${back} then ${thru}: practice swing &middot; hold the button to hit`;
 }
 function refreshHints() {
-  const L = settings.handed === 'left', drag = settings.swingStyle === 'vertical' ? '&#x2195;' : (L ? '&#x2190; &#x2192;' : '&#x2192; &#x2190;');
-  const st = game.state;
-  if (st === 'aim') UI.setHints([['Drag', ' Swing'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['Z', rig.zoomTarget > 0.5 ? 'Zoom out' : 'Zoom to ball'], ['V', game.overview ? 'Back' : 'Overview'], ['F', 'Next ball'], ['R', 'Drop a ball']]);
-  else if (st === 'swing') UI.setHints([[drag.replace(/&#x2192; &#x2190;|&#x2190; &#x2192;|&#x2195;/, m => m), ' Swing through the start point'], ['Release', ' Cancel']]);
-  else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], ['T', settings.followBall ? 'Stop following' : 'Follow the ball'], ['F', 'Next ball']]);
-  else if (st === 'rest') UI.setHints([['F', 'Next ball'], ['R', 'Drop a ball here'], ['T', settings.followBall ? 'Stop following' : 'Follow the ball']]);
+  const st = game.state, follow = ['T', settings.followBall ? 'Stop following' : 'Follow the ball'];
+  if (st === 'aim') UI.setHints([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', game.overview ? 'Back' : 'Overview'], ['O', 'Options']]);
+  else if (st === 'address') {
+    const m = inputMode();
+    if (swing.swinging) UI.setHints(m === 'click' ? [['Release', ' Cancel']] : [['Hold', ' button: hit it'], ['Release', ' Cancel the shot']]);
+    else if (m === 'waiting') UI.setHints([['Click', 'Take hold of the club'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
+    else if (m === 'click') UI.setHints([['Drag', ' Swing'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
+    else UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F Esc', ' Step back']]);
+  }
+  else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], follow, ['F', 'Next ball']]);
+  else if (st === 'rest') UI.setHints([['F', 'Next ball'], follow]);
   else UI.setHints([]);
 }
 function drawDispersion() { UI.drawDispersion(game.shots, settings.units === 'metres' ? BOARD_METRES : BOARD_YARDS.map(y => y / M_TO_YD)); }
@@ -305,50 +359,75 @@ function updatePlannedPath() {
 
 // ---------- input ----------
 const keys = {};
-let lastAlpha = 0;
+let smoothAlpha = 0;
 window.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   SFX.unlockAudio();
   const k = e.key.toLowerCase();
   keys[e.key] = true; keys.shift = e.shiftKey;
-  if (k === 'escape') { e.preventDefault(); if (UI.ovOpen() && game.state !== 'menu') { UI.closeOv(); } else if (game.state !== 'menu') showMenu(); return; }
+  if (k === 'escape') {
+    e.preventDefault();
+    // the browser uses Esc to give the mouse back: that press only steps back, it doesn't open the menu
+    if ((swing.locked && game.state !== 'address') || performance.now() - swing.lostAt < 400) return;
+    if (UI.ovOpen() && game.state !== 'menu') UI.closeOv();
+    else if (game.state === 'address') exitAddress();
+    else if (game.state !== 'menu') showMenu();
+    return;
+  }
   if (UI.ovOpen()) return;
   if (game.state === 'menu') return;
   if (k === 'm') toggleMute();
+  if (k === 'u') toggleUnits();
   if (k === 'o') { openOptions(); return; }
-  if (k === 'h') { UI.showHelp(() => UI.closeOv()); return; }
-  if (k === 'f') { nextBall(); return; }
-  if (k === 'r') { dropBall(); return; }
+  if (k === 'h') { exitAddress(); UI.showHelp(() => UI.closeOv()); return; }
+  if (k === 'f') {
+    if (game.state === 'aim') enterAddress(true);
+    else if (game.state === 'address') { if (!swing.swinging) exitAddress(); }
+    else nextBall(true);
+    return;
+  }
   if (k === 't') { setSetting('followBall', !settings.followBall); if (game.state === 'flight') rig.setMode(settings.followBall ? 'flight' : 'address'); refreshHints(); UI.toast(settings.followBall ? 'Camera follows the ball' : 'Camera stays with the golfer', 1200); }
   if (e.key === ' ') { e.preventDefault(); if (game.state === 'flight') { game.fast = !game.fast; refreshHints(); } }
-  if (game.state === 'aim') {
+  if (game.state === 'aim' || game.state === 'address') {
     if (e.key === 'ArrowUp' || k === 'w') { e.preventDefault(); setClub(game.clubIdx - 1); }
     if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); setClub(game.clubIdx + 1); }
-    if (k === 'z') { rig.toggleZoom(); refreshHints(); }
-    if (k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
   }
+  if (game.state === 'aim' && k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
 });
 window.addEventListener('keyup', e => { keys[e.key] = false; keys.shift = e.shiftKey; });
 window.addEventListener('mousedown', () => SFX.unlockAudio());
+// In the behind view, clicking on (or near) the ball steps up to it. Clicking anywhere else does nothing.
+renderer.domElement.addEventListener('mousedown', e => {
+  if (e.button !== 0 || game.state !== 'aim' || UI.ovOpen()) return;
+  const p = game.pos.clone(); p.y += 0.03; p.project(camera);
+  const r = renderer.domElement.getBoundingClientRect();
+  const sx = (p.x + 1) / 2 * r.width + r.left, sy = (1 - p.y) / 2 * r.height + r.top;
+  if (Math.hypot(e.clientX - sx, e.clientY - sy) < 90 || game.overview) enterAddress(true);
+  else UI.toast('Click the ball, or press <b>F</b>, to step up to it', 1400);
+});
 renderer.domElement.addEventListener('wheel', e => {
-  if (game.state !== 'aim' && game.state !== 'swing') return;
+  if (game.state !== 'aim' && game.state !== 'address') return;
   e.preventDefault();
-  if (e.shiftKey) { if (game.state === 'aim') setClub(game.clubIdx + (e.deltaY > 0 ? 1 : -1)); return; }
-  rig.wheel(e.deltaY); refreshHints();
+  if (e.shiftKey) { setClub(game.clubIdx + (e.deltaY > 0 ? 1 : -1)); return; }
+  if (e.deltaY < 0 && game.state === 'aim') enterAddress(false);         // wheel forward: step up to the ball
+  else if (e.deltaY > 0 && game.state === 'address' && !swing.swinging) exitAddress(); // wheel back: step back
 }, { passive: false });
-$('bagPanel').addEventListener('wheel', e => { e.preventDefault(); if (game.state === 'aim') setClub(game.clubIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
+$('bagPanel').addEventListener('wheel', e => { e.preventDefault(); setClub(game.clubIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
 $('clubPrev').onclick = () => setClub(game.clubIdx - 1);
 $('clubNext').onclick = () => setClub(game.clubIdx + 1);
 $('btnMute').onclick = toggleMute;
 $('btnOptions').onclick = openOptions;
 $('btnMenu').onclick = showMenu;
+$('btnUnits').onclick = toggleUnits;
 function toggleMute() { setSetting('sound', !settings.sound); }
-function openOptions() { UI.showOptions(() => { UI.closeOv(); }); }
+function toggleUnits() { setSetting('units', settings.units === 'metres' ? 'yards' : 'metres'); UI.toast(`Distances in <b>${settings.units}</b>`, 1100); }
+function openOptions() { exitAddress(); UI.showOptions(() => { UI.closeOv(); }); }
 
 // ---------- settings changes ----------
 function applySoundSetting() { SFX.setMuted(!settings.sound); $('btnMute').innerHTML = settings.sound ? '&#x1F50A;' : '&#x1F507;'; }
 onSettingsChange((k) => {
-  if (k === 'units') { props.setUnits(settings.units); drawDispersion(); }
+  if (k === 'units') { props.setUnits(settings.units); drawDispersion(); UI.refreshCarryCard(); }
+  if (k === 'swingInput' && game.state === 'address') { exitAddress(); }
   if (k === 'quality') { applyQuality(W, settings.quality); grass.setQuality(W.quality); }
   if (k === 'handed') { golfer.setHanded(settings.handed); placeGolfer(); pathKey = ''; }
   if (k === 'color') golfer.setColors(settings.color);
@@ -361,7 +440,7 @@ onSettingsChange((k) => {
 
 // ---------- menus ----------
 function showMenu() {
-  if (game.state === 'swing') swing.cancel();
+  exitAddress();
   UI.showTitle({ range: startRange });
   if (game.started) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the range <span>&#x25B6;</span>';
@@ -380,10 +459,9 @@ function startRange() {
   newWind();
   $('hud').classList.remove('hidden');
   game.yaw = 0;
-  placeBall(bayX(MY_BAY) + 0.42, -0.35, 'mat', { snap: true });
-  rig.zoomTarget = 0;
+  placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });
   UI.hideCarryCard();
-  UI.toast('Welcome to the range! Drag the mouse to swing.', 3000);
+  UI.toast('Welcome to the range! Aim with <b>&larr; &rarr;</b>, then press <b>F</b> or click the ball to step up to it.', 4000);
 }
 
 // ---------- main loop ----------
@@ -395,16 +473,20 @@ function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; time += dt;
   fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
 
-  if (game.state === 'aim' && !UI.ovOpen()) {
+  if ((game.state === 'aim' || (game.state === 'address' && !swing.swinging)) && !UI.ovOpen()) {
     const sp = (keys.Shift || keys.shift ? 0.08 : 0.5) * dt;
     let ch = 0;
     if (keys.ArrowLeft || keys.a) ch -= sp;
     if (keys.ArrowRight || keys.d) ch += sp;
     if (ch) { game.yaw += ch; placeGolfer(); refreshHUD(); }
   }
-  if (game.state === 'swing') {
-    lastAlpha = swing.alpha(isPutt());
-    golfer.pose(lastAlpha);
+  if (game.state === 'address') {
+    // the club follows the mouse (smoothed a little, pointer-lock movement arrives in bursts)
+    const want = swing.alpha(isPutt());
+    smoothAlpha += (want - smoothAlpha) * Math.min(1, dt * 28);
+    golfer.pose(smoothAlpha);
+    golfer.setGhost(!swing.live && !swing.clickMode);
+    $('swingPanel').classList.toggle('isLive', swing.live);
   }
   if (game.state === 'flight' || game.state === 'rest') {
     if (game.camDelay > 0) { game.camDelay -= dt; if (game.camDelay <= 0) { rig.zoomTarget = 0; rig.setMode(settings.followBall ? 'flight' : 'address'); } }
@@ -418,28 +500,28 @@ function frame() {
     const k = Math.min(1, game.followT / (isPutt() ? 0.45 : 0.55)), e = 1 - Math.pow(1 - k, 3);
     golfer.pose(game.followA * e);
   }
-  if (game.state === 'swing' || (game.state === 'flight' && game.followT < 0.6)) {
+  if ((game.state === 'address' && swing.s.phase !== 'idle') || (game.state === 'flight' && game.followT < 0.6)) {
     golfer.root.updateMatrixWorld(true);
     aim.addClubPoint(golfer.clubHeadWorld(new THREE.Vector3()));
   }
 
   // overlays on the ground while aiming
-  if ((game.state === 'aim' || game.state === 'swing') && game.state !== 'menu') {
+  if (game.state === 'aim' || game.state === 'address') {
     const c = club();
     const len = c.putter ? Math.max(1, Math.min(PUTT_MAX, (nearestTarget() || { dist: 6 }).dist)) : carryAt(c, 1) * lieFactor(game.lie, c);
     if (rig.zoom > 0.5) aim.drawAim(groundWorld, game.pos, game.yaw, Math.min(len, 12), camera, { ring: false });
     else aim.drawAim(groundWorld, game.pos, game.yaw, len, camera, { ring: !c.putter });
     if (rig.zoom > 0.15) updatePlannedPath(); else aim.hide(['path']);
-    if (c.putter && game.state === 'swing' && swing.s) aim.drawPutt(groundWorld, game.pos, game.yaw, Math.min(1, swing.s.raw) * PUTT_MAX, camera);
+    if (c.putter && game.state === 'address' && swing.swinging) aim.drawPutt(groundWorld, game.pos, game.yaw, Math.min(1, swing.s.raw) * PUTT_MAX, camera);
     else aim.hide(['putt']);
   }
-  if (game.state === 'swing' || game.state === 'flight' || game.state === 'rest') aim.drawClubTracer(camera, game.state === 'rest' ? Math.max(0, 1 - game.restT) : 1);
+  if (game.state === 'address' || game.state === 'flight' || game.state === 'rest') aim.drawClubTracer(camera, game.state === 'rest' ? Math.max(0, 1 - game.restT) : 1);
 
   // camera
   const putt = isPutt();
   const vel = game.res && game.state === 'flight' ? (() => { const a = samplePath(game.res, game.t), b = samplePath(game.res, game.t + 0.05); return new THREE.Vector3(b[0] - a[0], 0, b[2] - a[2]); })() : null;
   const camBall = (game.state === 'flight' || game.state === 'rest') && rig.mode === 'flight' ? ball.pos : game.pos;
-  window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer;
+  window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer; window.__dbg.cart = props.cart;
   if (window.__camOverride) { const o = window.__camOverride; camera.position.set(...o.pos); camera.up.set(0, 1, 0); camera.lookAt(...o.look); } else rig.update(dt, {
     world: { height: groundAt }, ball: camBall, yaw: game.yaw, handed: settings.handed, putt,
     targetDist: (nearestTarget() || { dist: 6 }).dist, shot: game.res, flightT: game.t, ballVel: vel, landCamOn: true,
@@ -464,7 +546,7 @@ function frame() {
 applySoundSetting();
 $('fps').classList.toggle('hidden', !settings.showFps);
 golfer.setClub(game.bag[0]);
-placeBall(bayX(MY_BAY) + 0.42, -0.35, 'mat', { snap: true });
+placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });
 game.state = 'menu'; rig.setMode('orbit'); rig.snap = true;
 drawDispersion();
 showMenu();

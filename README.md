@@ -4,7 +4,7 @@ Just a free local web golf game for me and my friends.
 
 This is "Fairway Friends" (golf game v2): a browser golf game built with three.js. It's plain ES modules with no build step, so it runs straight from GitHub Pages.
 
-**Status: phases 1 and 2 of the brief are done.** The driving range is playable, with the full visual style, the golfer, the address view, the horizontal swing, the full bag and the carry card. The 18-hole course comes next, in phase 3. The original 6-hole prototype is still playable in `prototype/index.html`.
+**Status:** phases 1 and 2 of the brief are done, and so is Part A of the phase 3 brief (`PHASE_3_BRIEF.md`): range fixes. You swing only from the address view, the mouse moves the club as soon as you're at the ball, there are practice swings, the ball-picker has a driver, and distances default to metres outside the US. The 18-hole course (Part B) comes next. The original 6-hole prototype is still playable in `prototype/index.html`.
 
 ## Run it on your computer
 
@@ -39,23 +39,32 @@ Nothing needs building. Every file, including three.js in `lib/`, is served as i
 
 ## How to play (driving range)
 
+**Two views.** Behind the golfer you look down the target line and aim. To swing, step up to the ball: press `F`, click the ball, or roll the mouse wheel forward. The camera moves down to the club head. `F`, `Esc` or the wheel back steps you out again.
+
+**Swinging (default: "Mouse moves the club").** At the ball the mouse pointer disappears (the browser "locks" it), and moving the mouse moves the club: **right** takes it back, **left** brings it through (mirrored for left-handers).
+- **Practice swing:** just swing the mouse. The club passes over the ball, and a faded note shows the power, tempo, the face (open or closed) and how far it would have gone.
+- **Real swing:** **hold the left mouse button** at any point in the backswing. The bar turns red and says **LIVE**, and the see-through club turns solid. The ball is struck when the club comes through. Let go before impact to cancel.
+- `Esc` always gives you the mouse back. If the browser won't lock the pointer, the game switches to *click to swing* by itself.
+
+**Click to swing** (Options > Mouse) is the phase 2 way: hold the button, drag right for the backswing, then drag back left; the ball is struck when the mouse crosses where you started.
+
+**Accuracy:** keep the mouse level on the way through. Drifting **up** hooks or pulls the ball, drifting **down** slices or pushes it. **Tempo:** a smooth downswing, a bit quicker than the backswing, gives a small bonus; a snatch or an overswing (past 100%) adds error.
+
 | Action | Control |
 |---|---|
-| Swing (right-handed) | Hold the left mouse button and drag **right** for the backswing (further means more power), then drag back **left**. The ball is struck when the mouse crosses the start point. |
-| Accuracy | Keep the mouse level on the way through. Drifting **up** hooks or pulls the ball; drifting **down** slices or pushes it. |
-| Tempo | A smooth downswing, a bit quicker than the backswing, gives a small bonus. A very fast snatch adds a little error. Going past 100% (overswing) adds random error. |
-| Cancel a swing | Let go of the button before you swing through |
+| Step up to the ball / step back | `F`, click the ball, or mouse wheel forward / back |
 | Aim | `←` `→` (hold `Shift` for fine aim) |
 | Club | `↑` `↓`, `Shift` + mouse wheel, or click a club in the bag panel |
-| Zoom to the club head | mouse wheel or `Z` |
-| Overview | `V` |
+| Next ball on your mat (after a shot) | `F` |
+| Overview (from behind the golfer) | `V` |
 | Fast-forward the ball | `Space` |
 | Follow the ball on/off | `T` |
-| Next ball on your mat | `F` |
-| Drop a ball where the last shot finished (to chip or putt) | `R` |
+| Metres / yards | `U`, or the **m / yd** button top right |
 | Mute / Options / Menu | `M` / `O` / `Esc` |
 
-In **Options** you can set your name and shirt colour, play left-handed (which mirrors the swing and the golfer), switch to the old vertical swing (pull down, push up), choose yards or metres, set the graphics quality (low, medium or high), and pick which 14 clubs go in your bag. All 15 clubs are available; the default bag leaves out the 3 Iron.
+Every range shot is hit from your mat. Distances are in metres unless your browser is set to US English; the quick **m / yd** button switches everything (boards, carry card, bag, wind, shot map).
+
+In **Options** you can also set your name and shirt colour, play left-handed (which mirrors the swing and the golfer), switch to the old vertical swing (pull down, push up), set the graphics quality (low, medium or high), and pick which 14 clubs go in your bag. All 15 clubs are available; the default bag leaves out the 3 Iron.
 
 ## Project layout
 
@@ -66,13 +75,13 @@ src/main.js             starts the game and runs the driving range
 src/physics.js          ball flight, bounce, roll, cup, trees, clubs (no rendering code; tested in Node)
 src/range.js            driving range layout, height and surface functions
 src/golfer.js           low-poly golfer, clubs and the swing pose
-src/swing.js            mouse swing input (horizontal, vertical, left-handed)
+src/swing.js            mouse swing: live club with pointer lock, practice swings, click-to-swing
 src/camera.js           camera modes: behind, address zoom, ball flight, landing, overview
 src/ui.js               HUD, carry card, swing meters, bag, dispersion map, menus
 src/audio.js            synthesised sounds
 src/settings.js         saved options
 src/units.js, bag.js    yards/metres, and the 14-club bag
-src/render/*.js         sky, terrain shader, grass, trees, range props, ball and tracer, aim lines
+src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 tests/                  physics tests
 prototype/              the original single-file prototype

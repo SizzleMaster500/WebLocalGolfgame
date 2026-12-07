@@ -1,60 +1,138 @@
-// swing.js: reads the mouse swing.
-// Horizontal (default, right-handed): hold the left button, drag RIGHT for the backswing
-// (distance = power), then drag back LEFT; the ball is struck when the mouse crosses the start point.
-// Vertical drift on the way down sets the face: up = hook/pull, down = slice/push.
-// Left-handed mirrors the directions. The old vertical swing (pull down, push up) is an option.
+// swing.js: reads the mouse swing at the ball (the address view).
+//
+// Two ways to play (Options > "Mouse"):
+//  live  (default): stepping up to the ball locks the mouse pointer. From then on the mouse moves
+//        the club: right takes it back, left brings it through (mirrored for left-handers).
+//        Swinging without the button is a PRACTICE swing. Hold the left button at any point in the
+//        backswing and the swing is LIVE: the ball is struck when the club comes through.
+//        Letting go before impact cancels the shot.
+//  click: the phase 2 way. The mouse only moves the club while the button is held; letting go
+//        cancels. Also used automatically if the browser refuses to lock the pointer.
+//
+// Vertical drift on the downswing sets the face: up = hook/pull, down = slice/push.
+// The old vertical swing (pull down, push up) is still an option (settings.swingStyle).
 
 const ACC_PX = 110;     // pixels of drift for a full "1.0" accuracy error
 const TURN_PX = 10;     // how far back from the top you must move to start the downswing
+const START_PX = 8;     // movement back from the ball before a swing starts
+const MIN_SWING_PX = 22; // smaller than this is a waggle, not a swing
 
 export class SwingInput {
+  // opts: { mode(), style(), handed(), onUpdate(s), onStrike(res), onPractice(res), onCancel(),
+  //         onLockChange(locked), onLockLost(), onLockError() }
   constructor(el, opts) {
-    this.el = el; this.opts = opts; // opts: { canStart(), onStart(), onUpdate(s), onStrike(result), onCancel(), style(), handed(), isPutt() }
-    this.s = null;
+    this.el = el; this.opts = opts;
+    this.enabled = false; this.locked = false; this.fallback = false; this.held = false;
+    this.exiting = false; this.wantLock = false; this.lostAt = -1e9;
+    this.reset();
     el.addEventListener('mousedown', e => this.down(e));
     window.addEventListener('mousemove', e => this.move(e));
     window.addEventListener('mouseup', e => this.up(e));
-    window.addEventListener('blur', () => this.cancel());
+    window.addEventListener('blur', () => { this.held = false; if (this.clickMode) this.resetToIdle(true); });
+    document.addEventListener('pointerlockchange', () => this.lockChanged());
+    document.addEventListener('pointerlockerror', () => this.lockError());
   }
-  get active() { return !!this.s; }
+
+  reset() { this.s = { phase: 'idle', b: 0, d: 0, max: 0, raw: 0, acc: 0, live: false, cancelled: false, drifts: [] }; }
   get vertical() { return this.opts.style() === 'vertical'; }
   get sign() { return this.opts.handed() === 'left' ? -1 : 1; }
   // pixels of backswing for 100% power
   get fullPx() { return this.vertical ? Math.max(150, Math.min(300, window.innerHeight * 0.32)) : Math.max(170, Math.min(340, window.innerWidth * 0.22)); }
+  // click-to-swing: chosen in Options, or the pointer could not be locked
+  get clickMode() { return this.opts.mode() === 'click' || this.fallback; }
+  get swinging() { return this.s.phase === 'back' || this.s.phase === 'down'; }
+  get live() { return this.clickMode ? this.held : (this.held && this.s.live && !this.s.cancelled); }
 
-  // backswing coordinate (positive = further back) and drift coordinate for a mouse event
-  coords(e) {
-    if (this.vertical) return { b: e.clientY - this.s.y0, d: e.clientX - (this.s.xTop ?? this.s.x0) };
-    return { b: (e.clientX - this.s.x0) * this.sign, d: e.clientY - (this.s.yTop ?? this.s.y0) };
-  }
-
-  down(e) {
-    if (e.button !== 0 || this.s || !this.opts.canStart()) return;
-    e.preventDefault();
-    this.s = { x0: e.clientX, y0: e.clientY, t0: performance.now(), phase: 'back', max: 0, b: 0, tTop: 0, drifts: [], acc: 0, raw: 0 };
-    this.opts.onStart();
+  // ---- entering and leaving the address view ----
+  enable(gesture) {
+    this.enabled = true; this.fallback = false; this.held = false; this.reset();
+    if (this.opts.mode() === 'live' && !this.locked && gesture) this.requestLock();
     this.emit();
   }
+  disable() {
+    this.enabled = false; this.held = false; this.reset();
+    if (this.locked) { this.exiting = true; document.exitPointerLock(); }
+  }
+  // after a real shot: stop reading the swing but keep hold of the mouse for the next ball
+  suspend() { this.enabled = false; this.held = false; this.reset(); }
+  requestLock() {
+    this.wantLock = true;
+    try {
+      const p = this.el.requestPointerLock();
+      if (p && p.catch) p.catch(() => {}); // the pointerlockerror event handles it
+    } catch (e) { this.lockError(); }
+  }
+  lockChanged() {
+    const was = this.locked;
+    this.locked = document.pointerLockElement === this.el;
+    if (this.locked) { this.fallback = false; this.wantLock = false; this.reset(); }
+    if (was && !this.locked) {
+      this.held = false; this.lostAt = performance.now();
+      if (this.enabled && !this.exiting) this.opts.onLockLost(); // Esc pressed: the browser took the pointer back
+      this.reset();
+    }
+    this.exiting = false;
+    this.opts.onLockChange(this.locked);
+    this.emit();
+  }
+  lockError() {
+    if (!this.wantLock) return;
+    this.wantLock = false;
+    if (this.enabled) { this.fallback = true; this.opts.onLockError(); this.emit(); }
+  }
+
+  // ---- mouse events ----
+  down(e) {
+    if (e.button !== 0 || !this.enabled) return;
+    e.preventDefault();
+    if (!this.clickMode && !this.locked) { this.requestLock(); return; } // the first click takes hold of the club
+    this.held = true;
+    if (this.clickMode) { this.reset(); this.s.live = true; }
+    else if (this.swinging) this.s.live = true; // pressed during the backswing: this one counts
+    this.emit();
+  }
+  up(e) {
+    if (e.button !== 0) return;
+    const wasHeld = this.held; this.held = false;
+    if (!this.enabled || !wasHeld) return;
+    if (this.clickMode) { if (this.swinging) this.opts.onCancel(); this.resetToIdle(); return; }
+    if (this.swinging && this.s.live && !this.s.cancelled) { this.s.cancelled = true; this.opts.onCancel(); }
+    this.emit();
+  }
+  resetToIdle(silent) { this.reset(); if (!silent) this.emit(); }
 
   move(e) {
-    const s = this.s; if (!s) return;
-    const { b } = this.coords(e);
-    s.b = b;
+    if (!this.enabled) return;
+    if (this.clickMode ? !this.held : !this.locked) return;
+    const clampM = v => Math.max(-250, Math.min(250, v || 0));
+    const mx = clampM(e.movementX), my = clampM(e.movementY);
+    const s = this.s;
+    const db = this.vertical ? my : mx * this.sign;
+    const dd = this.vertical ? mx : my;
+    s.b = Math.max(-this.fullPx * 1.1, Math.min(this.fullPx * 1.35, s.b + db));
+    this.step(dd);
+  }
+
+  step(dd) {
+    const s = this.s, now = performance.now();
+    if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
+    if (s.phase === 'idle' && s.b > START_PX) {
+      Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0 });
+    }
     if (s.phase === 'back') {
-      if (b > s.max) { s.max = b; s.tTop = performance.now(); }
-      if (s.max > 12 && b < s.max - TURN_PX) {
-        s.phase = 'down'; s.xTop = e.clientX; s.yTop = e.clientY; s.tDown = performance.now();
+      if (s.b > s.max) { s.max = s.b; s.tTop = now; }
+      if (s.max > MIN_SWING_PX && s.b < s.max - TURN_PX) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
+      else if (s.b < START_PX * 0.5) { s.phase = 'idle'; } // a waggle, not a swing
+    } else if (s.phase === 'down') {
+      if (s.b > s.max) { s.phase = 'back'; s.max = s.b; s.tTop = now; }
+      else {
+        s.d = Math.max(-ACC_PX * 1.5, Math.min(ACC_PX * 1.5, s.d + dd));
+        s.drifts.push(s.d);
+        s.acc = this.accFrom(s.d, s.drifts);
+        if (s.b <= 0) return this.impact(now);
       }
     }
     s.raw = s.max / this.fullPx;
-    if (s.phase === 'down') {
-      const { d } = this.coords(e);
-      s.drift = d;
-      s.drifts.push(d);
-      s.acc = this.accFrom(d, s.drifts);
-      s.progress = Math.max(0, Math.min(1, 1 - b / s.max));
-      if (b <= 0) return this.strike();
-    }
     this.emit();
   }
 
@@ -66,25 +144,31 @@ export class SwingInput {
     return Math.abs(v) < 0.05 ? 0 : v;
   }
 
-  strike() {
-    const s = this.s; this.s = null;
-    const now = performance.now();
+  impact(now) {
+    const s = this.s;
     const tb = Math.max(1, s.tTop - s.t0), td = Math.max(1, now - s.tDown);
     const raw = s.max / this.fullPx;
     const res = { power: Math.min(1, raw), raw, over: raw > 1.08, acc: s.acc, tempo: tb / td, backMs: tb, downMs: td };
-    this.opts.onStrike(res);
+    const live = this.live;
+    s.phase = 'through'; s.raw = raw;
+    if (live) { this.held = false; this.opts.onStrike(res); }
+    else if (!s.cancelled) this.opts.onPractice(res);
+    if (this.clickMode) { this.held = false; this.reset(); }
+    this.emit();
   }
 
-  up() { if (this.s) this.cancel(); }
-  cancel() { if (!this.s) return; this.s = null; this.opts.onCancel(); }
-  emit() { this.opts.onUpdate(this.s); }
+  cancel() { if (this.swinging) { this.reset(); this.opts.onCancel(); this.emit(); } }
+  emit() { this.opts.onUpdate(this.s, this); }
 
-  // Golfer swing angle for the current mouse position (see golfer.js)
+  // Golfer swing angle for the club's current position (see golfer.js)
   alpha(putt) {
-    const s = this.s; if (!s) return 0;
-    const raw = Math.min(1.3, s.max / this.fullPx);
-    const top = putt ? 0.12 + raw * 0.5 : Math.min(2.7, raw * 2.35);
-    if (s.phase === 'back') return top * Math.max(0, s.b) / Math.max(1, s.max);
-    return top * Math.max(0, s.b) / Math.max(1, s.max);
+    const s = this.s, full = this.fullPx;
+    if (s.b < 0) return -Math.min(putt ? 0.9 : 2.6, (-s.b) / full * (putt ? 1.0 : 2.6));
+    if (s.phase === 'back' || s.phase === 'down') {
+      const raw = Math.min(1.3, s.max / full);
+      const top = putt ? 0.12 + raw * 0.5 : Math.min(2.7, raw * 2.35);
+      return top * Math.max(0, s.b) / Math.max(1, s.max);
+    }
+    return Math.min(putt ? 0.15 : 0.3, s.b / full * 2.35); // little waggle before the swing starts
   }
 }

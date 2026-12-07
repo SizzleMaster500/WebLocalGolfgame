@@ -1,10 +1,20 @@
 // settings.js: options saved in the browser (localStorage).
 const KEY = 'fairway-friends-settings-v2';
 
+// Metres unless the browser is set to US English (golf in the US is played in yards).
+export function localeUnits() {
+  try {
+    const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']);
+    return String(langs[0] || '').toLowerCase() === 'en-us' ? 'yards' : 'metres';
+  } catch (e) { return 'metres'; }
+}
+
 export const DEFAULTS = {
-  units: 'yards',          // 'yards' or 'metres'
+  units: localeUnits(),    // 'yards' or 'metres'
+  unitsChosen: false,      // true once the player picks units; until then they follow the browser's language
   handed: 'right',         // 'right' or 'left'
   swingStyle: 'horizontal',// 'horizontal' or 'vertical'
+  swingInput: 'live',      // 'live': the mouse moves the club at the ball; 'click': only while the button is held
   quality: 'medium',       // 'low', 'medium', 'high'
   sound: true,
   wind: true,
@@ -16,6 +26,7 @@ export const DEFAULTS = {
 };
 
 export const settings = Object.assign({}, DEFAULTS, load());
+if (!settings.unitsChosen) settings.units = localeUnits();
 
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; }
@@ -27,7 +38,8 @@ export function saveSettings() {
 const listeners = [];
 export function onSettingsChange(fn) { listeners.push(fn); }
 export function setSetting(k, v) {
-  if (settings[k] === v) return;
+  if (k === 'units') settings.unitsChosen = true;
+  if (settings[k] === v) { if (k === 'units') saveSettings(); return; }
   settings[k] = v; saveSettings();
   for (const fn of listeners) fn(k, v);
 }

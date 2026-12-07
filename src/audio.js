@@ -52,6 +52,13 @@ export function playStrike(kind, power = 1) {
   if (kind === 'wedge') burst('lowpass', 600, 0.8, t + 0.01, 0.005, 0.25 * p, 0.12); // a bit of turf
 }
 
+// A practice swing: just the swish of the club through the air
+export function playWhoosh(power = 1) {
+  if (!ensure() || muted) return;
+  const t = ctx.currentTime + 0.005, p = 0.3 + 0.7 * Math.min(1, power);
+  burst('bandpass', 700 + 900 * p, 1.4, t, 0.06, 0.22 * p, 0.18);
+}
+
 export function playLand(surf, speed = 10) {
   if (!ensure() || muted) return;
   const t = ctx.currentTime + 0.005, v = Math.min(1, speed / 30) * 0.8 + 0.1;
