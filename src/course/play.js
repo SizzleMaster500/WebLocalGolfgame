@@ -18,6 +18,7 @@ import { buildHoleWorld } from './hole.js';
 import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals } from './rules.js';
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
+import { Ragdoll } from '../render/ragdoll.js';
 import { Golfer } from '../golfer.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook } from '../cosmetics.js';
@@ -112,7 +113,10 @@ export function createCourse(E) {
       if (C.R.players[q.id] && C.R.players[q.id].left) continue;
       if (q !== me && !q.inCart && q.ride == null) {
         const atBall = mine(q) ? (C.cur === q.id && myTurn() && (game.state === 'aim' || game.state === 'address')) : (q.net && (q.net.st === 'aim' || q.net.st === 'address'));
-        if (!atBall) circles.push({ x: q.golfer.root.position.x, z: q.golfer.root.position.z, r: GOLFER_R, name: q.name });
+        const gp = q.golfer.root.position;
+        if (q.rag) { /* lying on the ground: drive round them */ }
+        else if (!atBall) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id });
+        else if (forCart) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id, noKnock: true }); // at the ball: a bump, never a knockdown
       }
       if (!(forCart && q === me) && !(q === me && me.inCart)) boxes.push(Object.assign(cartBox(q.cart.x, q.cart.z, q.cart.yaw), { name: q.inCart && q !== me ? q.name : null }));
     }
@@ -123,7 +127,7 @@ export function createCourse(E) {
 
   // stand a golfer (not playing right now) on the ground, facing heading
   function standGolfer(p, t = 0) {
-    if (p.inCart || p.ride != null) return;
+    if (p.inCart || p.ride != null || p.rag) return;
     const g = p.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
     g.root.position.set(p.x, E.visualGround(p.x, p.z), p.z); g.root.rotation.set(0, Math.PI / 2 - p.heading, 0);
     g.poseStand(t);
@@ -133,7 +137,7 @@ export function createCourse(E) {
   function start(setup) {
     UI.closeOv();
     const rnd = Math.random;
-    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false,
+    C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, card: {}, picked: {} })), hole: null };
     begin();
     startHole(false);
@@ -172,7 +176,8 @@ export function createCourse(E) {
       if (m.a === 'mulligan') mulligan();
     });
     net.on('emote', m => showEmote(m.pid, m.e));
-    net.on('cfg', m => { if (!net.isHost && C.R) C.R.cheeky = m.cheeky; });
+    net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
+    net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
     net.on('left', m => { if (!net.isHost) markLeft(m.pid); });
     net.on('peer-left', (m, from) => { if (!net.isHost || !C.R) return; C.R.players.forEach((rp, i) => { if (rp.owner === from && !rp.left) { markLeft(i); send('left', { pid: i }); } }); });
     const hostGone = why => {
@@ -263,7 +268,7 @@ export function createCourse(E) {
   function emoteFor(p, i) { showEmote(p.id, i); send('emote', { pid: p.id, e: i }, true); }
   function emoteFrame(dt) {
     for (const q of C.P) {
-      const m = q.emo; if (!m) continue;
+      const m = q.emo; if (!m || q.rag) continue;
       const dur = EMOTES[m.i][3];
       if (swingingNow(q)) { q.emo = null; continue; }
       m.t += dt;
@@ -276,6 +281,57 @@ export function createCourse(E) {
         r.y = E.visualGround(r.x, r.z) + (u > 0 && u < 1 ? Math.sin(Math.PI * u) * 0.22 : 0);
       }
       if (m.t >= dur) { q.emo = null; q.golfer.applyEmote(m.i, m.t, 0); }
+    }
+  }
+  // ---------- cart knockdowns (render/ragdoll.js) ----------
+  const KNOCK_SPEED = 3.3, MAX_RAGDOLLS = 4; // m/s (about 12 km/h): slower than that is just a bump
+  const knockOK = () => (C.net && !isHost() ? !(C.R && C.R.knock === false) : settings.cartKnock !== false) && C.P.filter(q => q.rag).length < MAX_RAGDOLLS;
+  // pid is knocked over by by's cart; imp is the cart's velocity. The driver's computer detects it and tells everyone.
+  function knockdown(pid, by, imp, local) {
+    const q = C.P[pid], d = C.P[by]; if (!q || q.rag || q.inCart || q.ride != null || !C.world) return;
+    if (C.P.filter(o => o.rag).length >= MAX_RAGDOLLS) return;
+    if (local) send('knockdown', { pid, by, imp }, true);
+    const g = q.golfer, gain = emoteGain(q);
+    if (q.emo) { q.emo = null; } q.jump = null;
+    if (g.root.parent !== E.scene) E.scene.add(g.root);
+    const sp = Math.hypot(imp.vx, imp.vz);
+    const vel = { x: imp.vx * 0.85, y: 3 + Math.min(1, sp / 12), z: imp.vz * 0.85 };
+    const doll = new Ragdoll(g.ragdollPoints(), vel, (Math.random() - 0.5) * 5, (x, z) => E.visualGround(x, z), () => SFX.playBodyThud(gain));
+    q.rag = { doll, t: 0, phase: 'fly' };
+    SFX.playOof(gain);
+    const b = q.tag.querySelector('.nb'); b.textContent = '\u{1F915}'; b.classList.add('on');
+    clearTimeout(q.emoteT); q.emoteT = setTimeout(() => b.classList.remove('on'), 2200);
+    if (mine(q)) game.slowT = 0.5; // a moment of slow motion on the knocked-over player's screen
+    UI.toast(`<b>${UI.esc(d ? d.name : 'A cart')}</b> ran over <b>${UI.esc(q.name)}</b>!`, 2200);
+    if (d && (!C.net || isHost())) { const rp = C.R.players[by]; rp.ranOver = (rp.ranOver || 0) + 1; }
+  }
+  function ragFrame(dt) {
+    for (const q of C.P) {
+      const r = q.rag; if (!r) continue;
+      const g = q.golfer;
+      // never in the way of a shot: if it's their turn at the ball, they're straight back up
+      if ((mine(q) && C.cur === q.id && ['aim', 'address'].includes(game.state)) || (!mine(q) && q.net && ['aim', 'address'].includes(q.net.st))) { q.rag = null; continue; }
+      r.t += dt;
+      if (r.phase === 'fly') {
+        r.doll.update(dt); g.poseFromPoints(r.doll.p);
+        if ((r.doll.still > 1.2 && r.t > 2.0) || r.t > 4) {
+          // get up where the body lies (on my own computer: a free, dry spot; the others hear it in my presence)
+          const hl = r.doll.point('hipL'), hr = r.doll.point('hipR');
+          let x = (hl.x + hr.x) / 2, z = (hl.z + hr.z) / 2;
+          if (mine(q)) { const s = freeSpot(x, z, obstacles(q, false), { minR: 0, maxR: 6, ok: (a, b) => C.world.surf(a, b) !== 'water' }); if (s) { x = s.x; z = s.z; } }
+          const from = r.doll.p.map(v => v.clone());
+          q.x = x; q.z = z;
+          g.root.position.set(x, E.visualGround(x, z), z); g.root.rotation.set(0, Math.PI / 2 - q.heading, 0);
+          g.poseStand(0); const to = g.ragdollPoints();
+          Object.assign(r, { phase: 'up', u: 0, from, to });
+          g.poseFromPoints(from);
+        }
+      } else {
+        r.u += dt / 0.6;
+        const k = Math.min(1, r.u), e = k * k * (3 - 2 * k);
+        g.poseFromPoints(r.from.map((v, i) => v.clone().lerp(r.to[i], e)));
+        if (k >= 1) { q.rag = null; g.poseStand(0); }
+      }
     }
   }
   // the emote wheel: hold B, point with the mouse, let go
@@ -575,7 +631,7 @@ export function createCourse(E) {
     if (last) {
       clearSave();
       CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
-      const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R); $('ovBox').insertBefore(w, $('ovBox').children[1]);
+      const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]);
       SFX.playCup();
     } else {
       try { localStorage.setItem(SAVE_KEY, JSON.stringify(R)); } catch (e) { /* ignore */ }
@@ -584,6 +640,11 @@ export function createCourse(E) {
   }
 
   // The scorecard between holes in an online round (the host moves everyone on)
+  // fun stats for the end of the round
+  function funStats(R) {
+    const hit = R.players.filter(p => p.ranOver).map(p => `${UI.esc(p.name)} ${p.ranOver}`);
+    return hit.length ? `<br><small>Pedestrians hit: ${hit.join(', ')}</small>` : '';
+  }
   function showHoleEnd(last) {
     const R = C.R, n = holeNums()[R.holeIdx - 1];
     E.exitAddress(); game.state = 'between'; E.refreshHints();
@@ -594,7 +655,7 @@ export function createCourse(E) {
         : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave];
     CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
     if (!host) $('scB0').disabled = true;
-    if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup(); }
+    if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup(); }
   }
 
   // ---------- riding in someone else's cart ----------
@@ -903,7 +964,7 @@ export function createCourse(E) {
   function netFrame(dt) {
     const me = myPlayer();
     // the host's Cheeky emotes option counts for everyone in the game
-    if (isHost() && C.R && C.R.cheeky !== (settings.cheekyEmotes !== false)) { C.R.cheeky = settings.cheekyEmotes !== false; send('cfg', { cheeky: C.R.cheeky }); }
+    if (isHost() && C.R && (C.R.cheeky !== (settings.cheekyEmotes !== false) || C.R.knock !== (settings.cartKnock !== false))) { C.R.cheeky = settings.cheekyEmotes !== false; C.R.knock = settings.cartKnock !== false; send('cfg', { cheeky: C.R.cheeky, knock: C.R.knock }); }
     C.presT -= dt;
     if (me && C.presT <= 0) {
       C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
@@ -912,7 +973,7 @@ export function createCourse(E) {
     }
     // smooth the other players towards what they last sent
     for (const q of C.P) {
-      const n = q.net; if (!n || mine(q)) continue;
+      const n = q.net; if (!n || mine(q) || q.rag) continue;
       const k = Math.min(1, dt * 12);
       if (n.inCart) {
         q.cart.x += (n.cart[0] - q.cart.x) * k; q.cart.z += (n.cart[1] - q.cart.z) * k;
@@ -959,12 +1020,14 @@ export function createCourse(E) {
     C.view.update(dt, time, game.wind, E.camera);
     if (C.fly) { C.fly.t += dt; if (C.fly.t >= C.fly.dur) endFlyover(); }
     const me = ctlP(), mv = moveState();
-    if (me && mv === 'walk' && !UI.ovOpen()) walkFrame(dt, me);
+    if (me && mv === 'walk' && !UI.ovOpen() && !me.rag) walkFrame(dt, me);
     if (me && mv === 'cart') {
       const K = UI.ovOpen() ? {} : E.keys;
       const msg = me.cart.update(dt, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), boost: K.Shift || K.shift },
         { onPath: (x, z) => W.cartPath.some(c => c.bridge && Math.hypot(c.x - x, c.z - z) < 4), obstacles: obstacles(me, true) });
-      if (msg && (!C.cartToast || performance.now() - C.cartToast > 2500)) { C.cartToast = performance.now(); UI.toast(msg, 1400); SFX.playBump(); }
+      const lh = me.cart.lastHit;
+      if (lh && lh.o.pid != null && !lh.o.noKnock && lh.speed > KNOCK_SPEED && knockOK()) { knockdown(lh.o.pid, me.id, { vx: lh.vx, vz: lh.vz }, true); SFX.playBump(); }
+      else if (msg && (!C.cartToast || performance.now() - C.cartToast > 2500)) { C.cartToast = performance.now(); UI.toast(msg, 1400); SFX.playBump(); }
       me.x = me.cart.x; me.z = me.cart.z;
       SFX.setCartSound(me.cart.speed, true);
       if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
@@ -991,6 +1054,7 @@ export function createCourse(E) {
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
     if (C.net) { netFrame(dt); }
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
+    ragFrame(dt);
     emoteFrame(dt);
     updateTags();
     if (C.slope || C.slopeOn) updateSlope(dt);
@@ -1115,6 +1179,7 @@ export function createCourse(E) {
     const other = C.net && !myTurn();          // online, and someone else is hitting
     const st = other && ['flight', 'rest'].includes(game.state) ? moveState() : game.state;
     const p = ctlP();                          // the golfer these keys move: always your own online
+    if (p && p.rag && k !== 'tab') return true; // knocked over: wait to get up
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
     if (/^[1-8]$/.test(k) && st !== 'address') { emote(+k - 1); return true; }
     if (k === 'b' && st !== 'address' && st !== 'rangefinder') { if (!e.repeat) openWheel(); return true; }

@@ -398,6 +398,50 @@ export class Golfer {
     if (id === 7 && w > 0.3) this.can.visible = true;
     this.placeHandBits();
   }
+  // The 14 ragdoll points (render/ragdoll.js POINTS order), in world space, from the current pose
+  ragdollPoints() {
+    this.root.updateMatrixWorld(true);
+    const w = (o, x, y, z) => o.localToWorld(new THREE.Vector3(x, y, z));
+    const sh = this.shoulderAnchors.map(a => w(a, 0, 0, 0));
+    const el = this.arms.map(a => a.elbow.getWorldPosition(new THREE.Vector3()));
+    const ha = this.arms.map(a => a.hand.getWorldPosition(new THREE.Vector3()));
+    const hip = [-1, 1].map(sd => w(this.pelvis, 0, -0.04, sd * 0.11));
+    const kn = this.legs.map(L => L.knee.getWorldPosition(new THREE.Vector3()));
+    const ft = this.feet.map(f => f.localToWorld(ANKLE.clone()));
+    return [w(this.head, 0.02, 0.15, 0), w(this.torso, 0, 0.32, 0), sh[0], sh[1], el[0], el[1], ha[0], ha[1], hip[0], hip[1], kn[0], kn[1], ft[0], ft[1]];
+  }
+  // Pose the body to follow ragdoll points (world space, POINTS order). The root stays where it is.
+  poseFromPoints(P) {
+    this.club.visible = false;
+    this.root.updateMatrixWorld(true);
+    const L = P.map(v => this.body.worldToLocal(v.clone()));
+    const [head, chest, , , elL, elR, haL, haR, hipL, hipR, knL, knR, ftL, ftR] = L;
+    // pelvis and torso: one stiff block from the hips to the chest
+    const mid = hipL.clone().add(hipR).multiplyScalar(0.5);
+    const up = chest.clone().sub(mid).normalize(), side = hipR.clone().sub(hipL);
+    side.addScaledVector(up, -side.dot(up)).normalize();
+    const fwd = new THREE.Vector3().crossVectors(up, side).normalize();
+    const m = new THREE.Matrix4().makeBasis(fwd, up, side);
+    this.pelvis.position.copy(mid).addScaledVector(up, 0.04);
+    this.pelvis.quaternion.setFromRotationMatrix(m);
+    this.torso.quaternion.identity();
+    // the head leans towards where the head point is
+    const hd = head.clone().sub(chest); this.head.rotation.set(0, 0, Math.max(-0.6, Math.min(0.6, hd.dot(fwd) * 2)));
+    this.body.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) {
+      const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+      const E = i ? elR : elL, H = i ? haR : haL, A = this.arms[i];
+      setLimb(A.upper, S, E, 0.062); setLimb(A.fore, E, H, 0.048); A.elbow.position.copy(E); A.hand.position.copy(H);
+      const hipP = new THREE.Vector3(0, -0.04, (i ? 1 : -1) * 0.11).applyMatrix4(this.pelvis.matrix);
+      const K = i ? knR : knL, F = i ? ftR : ftL, G = this.legs[i];
+      setLimb(G.thigh, hipP, K, 0.083); setLimb(G.shin, K, F, 0.07); G.knee.position.copy(K);
+      // the shoe hangs off the end of the shin
+      const f = this.feet[i], dir = F.clone().sub(K).normalize();
+      f.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir); f.userData.toe.rotation.z = 0;
+      f.position.copy(F).sub(ANKLE.clone().applyQuaternion(f.quaternion));
+    }
+    this.placeHandBits();
+  }
   placeHandBits() { this.handBits.position.copy(this.arms[1].hand.position); }
 
   poseJump(crouch = 0, tuck = 0, arms = 0) {

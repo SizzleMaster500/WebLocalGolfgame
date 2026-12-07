@@ -75,6 +75,7 @@ export function showOptions(back) {
   <label><span>Green reading</span>${seg('oGreen', settings.greenRead, [['off', 'Off'], ['key', 'With G'], ['auto', 'Automatic']])}</label>
   <label><span>Watch other players' shots (online)</span>${seg('oWatch', settings.watchShots, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Cheeky emotes (online: the host decides)</span>${seg('oCheeky', settings.cheekyEmotes, [['true', 'On'], ['false', 'Off']])}</label>
+  <label><span>Cart knockdowns (online: the host decides)</span>${seg('oKnock', settings.cartKnock, [['true', 'On'], ['false', 'Off']])}</label>
   </div>
   <h3>Your bag (${BAG_SIZE} clubs)</h3>
   <p class="small">The rules allow 14 clubs, and there are 15 to choose from, so leave one out. The putter always comes.</p>
@@ -86,7 +87,7 @@ export function showOptions(back) {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;

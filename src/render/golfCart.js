@@ -106,6 +106,7 @@ export class GolfCart {
     const tree = W.trees && W.trees.find(t => Math.abs(t.x - px) < 0.9 && Math.abs(t.z - pz) < 0.9);
     // golfers and other carts (opts.obstacles, from course/collide.js)
     const hit = opts.obstacles && Math.abs(this.speed) > 0.05 ? cartHits(cartBox(nx, nz, ny), opts.obstacles) : null;
+    this.lastHit = hit ? { o: hit, speed: Math.abs(this.speed), vx: f.x * this.speed, vz: f.z * this.speed } : null; // for knockdowns (course/play.js)
     if ((!this.auto && !onPath && BLOCKED[ahead]) || tree || hit) {
       msg = tree ? 'Bump! A tree.' : hit ? (hit.name ? `Watch out for ${hit.name}!` : 'Bump!') : BLOCKED[ahead];
       this.speed = -this.speed * 0.25; this.blockedT = 0.3;

@@ -244,3 +244,19 @@ export function playCanOpen(gain = 1) {
   tone('square', 1800, 900, t, 0.001, 0.03 * gain, 0.015);
   burst('highpass', 4500, 0.6, t + 0.01, 0.01, 0.12 * gain, 0.35);
 }
+
+// Knocked over by a cart: a vocal "oof", then a thud when the body hits the ground
+export function playOof(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.005, f0 = 150 + Math.random() * 40;
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0 * 1.3, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.75, t + 0.28);
+  env(g, t, 0.02, 1, 0.26); o.connect(g);
+  for (const [fq, q, v] of [[520, 5, 0.12], [900, 6, 0.05]]) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; const vg = ctx.createGain(); vg.gain.value = v * gain; g.connect(bp); bp.connect(vg); vg.connect(master); }
+  o.start(t); o.stop(t + 0.35);
+}
+export function playBodyThud(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  tone('sine', 85, 40, t, 0.003, 0.3 * gain, 0.2); burst('lowpass', 380, 0.7, t, 0.003, 0.22 * gain, 0.12);
+}

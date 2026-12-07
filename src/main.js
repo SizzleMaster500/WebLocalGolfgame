@@ -605,7 +605,9 @@ let time = 0, fpsAcc = 0, fpsN = 0;
 const camFwd = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; time += dt;
+  const now = performance.now(); let dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (game.slowT > 0) { game.slowT -= dt; dt *= 0.5; } // a moment of slow motion (knocked over by a cart)
+  time += dt;
   fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
 
   if ((game.state === 'aim' || (game.state === 'address' && !swing.swinging)) && !UI.ovOpen()) {
