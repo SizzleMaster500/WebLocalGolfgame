@@ -16,6 +16,40 @@ export const CLUB_LEN = { D: 1.13, '3W': 1.07, '5W': 1.05, '7W': 1.03, '3i': 0.9
 function mat(color, opts = {}) { return new THREE.MeshLambertMaterial(Object.assign({ color }, opts)); }
 function mesh(geo, m, cast = true) { const o = new THREE.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = false; return o; }
 
+// A golf shoe. Its origin is the ball of the foot, on the bottom of the sole; the toe points +X.
+// The front part sits on its own pivot (userData.toe) so the toe can bend when the heel lifts.
+const SHOE_GEO = (() => {
+  const box = (w, h, d, x, y) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, 0); return g; };
+  const toeBox = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  toeBox.scale(0.105, 0.075, 0.064); toeBox.translate(0.0, 0.022, 0);
+  const collar = new THREE.CylinderGeometry(0.06, 0.064, 0.05, 12); collar.scale(1.25, 1, 1); collar.translate(-0.125, 0.115, 0);
+  return {
+    sole: box(0.205, 0.024, 0.138, -0.1, 0.012), heel: box(0.075, 0.016, 0.13, -0.162, 0.012),
+    upper: box(0.215, 0.08, 0.124, -0.0925, 0.064), collar,
+    stripe: box(0.12, 0.016, 0.127, -0.085, 0.06), laces: box(0.085, 0.012, 0.06, -0.035, 0.104),
+    toeSole: box(0.105, 0.022, 0.134, 0.052, 0.011), toeBox,
+  };
+})();
+function buildShoe(M) {
+  const G = SHOE_GEO, f = new THREE.Group(), toe = new THREE.Group();
+  f.rotation.order = 'YXZ'; // yaw, then roll, then pitch about the shoe's own width
+  const heel = mesh(G.heel, M.sole); heel.position.y = -0.008; // a raised heel: the rear sole sits a little higher
+  f.add(mesh(G.sole, M.sole), heel, mesh(G.upper, M.shoe), mesh(G.collar, M.shoe), mesh(G.stripe, M.shoeTrim), mesh(G.laces, M.shoeTrim), toe);
+  toe.add(mesh(G.toeSole, M.sole), mesh(G.toeBox, M.shoe));
+  f.userData.toe = toe;
+  return f;
+}
+const ANKLE = new THREE.Vector3(-0.125, 0.11, 0); // where the shin meets the shoe, in shoe space
+// Place a shoe: ball of the foot at (x, y, z) in body space. pitch > 0 lifts the toe (rocking on the heel),
+// pitch < 0 lifts the heel (rocking on the ball); bend flexes the toe back towards flat. Returns the ankle point.
+function placeShoe(f, x, y, z, yaw, pitch, bend = 0, roll = 0, out = new THREE.Vector3()) {
+  if (pitch > 0) { x -= 0.2 * (1 - Math.cos(pitch)); y += 0.2 * Math.sin(pitch); } // pivot on the heel, not the ball
+  f.position.set(x, y, z); f.rotation.set(roll, yaw, pitch);
+  f.userData.toe.rotation.z = bend;
+  f.updateMatrix();
+  return out.copy(ANKLE).applyMatrix4(f.matrix);
+}
+
 const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
 const Y = new THREE.Vector3(0, 1, 0);
 // Stretch a unit cylinder between two points
@@ -72,12 +106,12 @@ export class Golfer {
     this.look = opts.look || resolveLook({ color: opts.shirt });
     this.mats = {
       shirt: mat(opts.shirt || this.look.shirt), trousers: mat(opts.trousers || this.look.trousers), skin: mat(SKIN),
-      shoe: mat(0xf7f7f2), cap: mat(opts.cap || this.look.cap), glove: mat(0xffffff), hair: mat(0x4a3322),
+      shoe: mat(this.look.shoe || 0xf7f7f2), shoeTrim: mat(this.look.shoeTrim || 0x2a2f3a), sole: mat(0xc9ccd0), cap: mat(opts.cap || this.look.cap), glove: mat(0xffffff), hair: mat(0x4a3322),
       dark: mat(0x1d1f23), shaft: mat(this.look.shaft), grip: mat(this.look.grip),
     };
     const M = this.mats;
     // feet
-    this.feet = [mesh(new THREE.BoxGeometry(0.3, 0.1, 0.13), M.shoe), mesh(new THREE.BoxGeometry(0.3, 0.1, 0.13), M.shoe)];
+    this.feet = [buildShoe(M), buildShoe(M)];
     this.feet.forEach(f => this.body.add(f));
     // legs: thigh and shin on each side, with a knee ball
     this.legs = [0, 1].map(() => ({ thigh: mesh(UNIT_CYL, M.trousers), shin: mesh(UNIT_CYL, M.trousers), knee: mesh(new THREE.SphereGeometry(0.085, 8, 6), M.trousers) }));
@@ -245,13 +279,11 @@ export class Golfer {
       const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
       // in the finish the trail knee drives towards the target and its heel lifts
       const drive = i === 1 ? smooth(0.6, 2.2, thru) : 0;
-      const foot = new THREE.Vector3(0.02, 0.1 + drive * 0.06, side * sw);
+      // both feet flat at address; the lead toe flares towards the target, the trail foot pivots up onto its toe
+      const foot = placeShoe(this.feet[i], 0.14 - drive * 0.03, 0, side * sw, -side * 0.14 + drive * 0.75, -drive * 0.7, drive * 0.62);
       const knee = new THREE.Vector3(0.11 + drive * 0.05, 0.5, side * (sw * 0.75 + 0.03) - drive * 0.18);
       const L = this.legs[i];
       setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
-      const f = this.feet[i];
-      f.position.set(0.06, 0.05 + drive * 0.05, side * sw);
-      f.rotation.set(-drive * 0.5 * side, side * 0.15 - drive * 0.6, drive * 0.7);
     }
   }
 
@@ -268,14 +300,17 @@ export class Golfer {
     this.head.rotation.set(0, sw * 0.1 * k, 0.02);
     this.body.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1, a = Math.sin(phase + (i ? Math.PI : 0)) * (0.25 + 0.4 * k);
+      const still = speed <= 0 ? 0 : 1; // standing: both feet flat on the ground
+      const side = i === 0 ? -1 : 1, a = Math.sin(phase + (i ? Math.PI : 0)) * (0.25 + 0.4 * k) * still;
       const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
-      const lift = Math.max(0, Math.cos(phase + (i ? Math.PI : 0))) * 0.12 * (0.4 + k);
-      const foot = new THREE.Vector3(hipP.x + Math.sin(a) * 0.78, 0.06 + lift, side * 0.12);
+      const lift = Math.max(0, Math.cos(phase + (i ? Math.PI : 0))) * 0.12 * (0.4 + k) * still;
+      // heel strike (toe up) just before the foot lands, roll through, then toe-off (heel up, toe bent) as it leaves
+      const c = phase + (i ? Math.PI : 0), toeUp = Math.max(0, Math.sin(c + 0.25)) ** 4, heelUp = Math.max(0, -Math.sin(c - 0.3)) ** 3;
+      const kk = (0.6 + 0.5 * k) * still, pitch = kk * (0.32 * toeUp - 0.75 * heelUp);
+      const foot = placeShoe(this.feet[i], hipP.x + Math.sin(a) * 0.78 + 0.13, lift, side * 0.12, 0, pitch, kk * 0.7 * heelUp);
       const knee = new THREE.Vector3((hipP.x + foot.x) / 2 + 0.05 + lift * 0.6, (hipP.y + foot.y) / 2 + 0.01, side * 0.12);
       const L = this.legs[i];
       setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
-      const f = this.feet[i]; f.position.set(foot.x + 0.04, Math.max(0.05, foot.y - 0.01), foot.z); f.rotation.set(0, 0, -a * 0.4);
       // arms swing opposite to the legs
       const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
       const H = new THREE.Vector3(S.x - Math.sin(a) * 0.32 + 0.03, S.y - 0.56, S.z + side * 0.05);
@@ -320,10 +355,9 @@ export class Golfer {
       const side = i === 0 ? -1 : 1;
       const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
       const knee = new THREE.Vector3(0.38, 0.56, side * 0.15);
-      const foot = new THREE.Vector3(0.5, 0.09, side * 0.16);
+      const foot = placeShoe(this.feet[i], 0.62, -0.01, side * 0.16, 0, 0.25);
       const L = this.legs[i];
       setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
-      const f = this.feet[i]; f.position.set(0.56, 0.05, side * 0.16); f.rotation.set(0, 0, 0.25);
     }
   }
 }
