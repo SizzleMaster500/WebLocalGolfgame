@@ -1,0 +1,187 @@
+// roundState.js: the rules of a round, kept apart from drawing.
+//
+// One object, the hole state H, says everything about the game in progress: the hole, whose turn
+// it is, the phase, every player's ball, lie and strokes, and a sequence number (seq) that goes up
+// on every change. Together with the round R (setup, scorecards, players) it's the whole game.
+//
+// Online, only the host changes it, with the functions below, and sends all of it to everyone
+// after each change ("state"). Guests never change it: they show the newest state they have.
+// Nothing here waits for animations or the render loop: the host moves the game on with timers
+// ("has enough time passed since the shot?"), so it keeps going even when its tab is hidden.
+//
+// Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
+import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName } from './rules.js';
+
+export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
+export const RESULT_PAUSE = 1500;   // ms after the ball stops, to read the result
+export const NEXT_HOLE_WAIT = 20000; // ms: the host moves everyone on after this, ready or not
+
+const copyHs = h => Object.assign({}, h, h.prev ? { prev: Object.assign({}, h.prev) } : {});
+const bump = H => { H.seq++; return H; };
+
+// A fresh hole. R: the round ({ setup, holeIdx, order, lastScores, players }), W: the hole world.
+export function newHole(R, W, { seq = 0, wind = { x: 0, z: 0 }, now = 0 } = {}) {
+  const tee = W.tees[R.setup.tee];
+  const H = {
+    seq, holeIdx: R.holeIdx, n: W.n, phase: 'teeing', cur: -1, turnNo: 0, shotNo: 0,
+    order: teeOrder(R.order, R.lastScores), wind,
+    hs: R.players.map(rp => (rp.left
+      ? { strokes: strokeLimit(W.par, true), bx: tee.x, bz: tee.z, lie: 'tee', teedOff: true, done: true, picked: true }
+      : { strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: false, done: false, picked: false })),
+    shot: null, until: 0, msg: '', msgNo: 0, mull: null, ready: {}, holeEndAt: 0, emote: null,
+  };
+  nextTurn(H, R, W, now);
+  return bump(H);
+}
+
+// Is this player away (disconnected)? Their turn is skipped until they're back.
+const away = (R, pid) => !!(R.players[pid] && R.players[pid].away);
+
+// Whose turn: everyone tees off in order, then furthest from the hole. Players who are away are
+// skipped while anyone else can play; when nobody else can, the hole waits for them (holeEnd()
+// gives them the stroke limit if the hole has to end without them).
+export function nextTurn(H, R, W, now = 0) {
+  const all = H.hs.map((h, id) => ({ id, done: h.done, teedOff: h.teedOff, x: h.bx, z: h.bz }));
+  const here = all.filter(p => !away(R, p.id));
+  const id = nextToPlay(here, H.order, { x: W.cupX, z: W.cupZ });
+  if (id == null) {
+    if (all.some(p => !p.done)) { H.cur = -1; H.phase = 'playing'; return H; } // only absent players left: wait for them
+    return endHole(H, R, W, now);
+  }
+  H.cur = id; H.turnNo++; H.phase = H.hs[id].teedOff ? 'playing' : 'teeing'; H.shot = null;
+  return H;
+}
+
+// A shot. res is the finished simulation (physics.js simulateShot): where it ended, water, out of
+// bounds, holed. The rules are applied straight away from it; the turn moves on at H.until.
+// Returns false (and changes nothing) if it isn't that player's turn.
+export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
+  if (pid !== H.cur || (H.phase !== 'playing' && H.phase !== 'teeing')) return false;
+  const hs = H.hs[pid], def = W.def || { par: W.par };
+  // a tee shot can be taken again (a mulligan): remember how things were before it
+  H.mull = !hs.teedOff ? { pid, hs: copyHs(hs) } : (H.mull && H.mull.pid === pid ? null : H.mull);
+  hs.prev = { x: res.start.x, z: res.start.z, lie: hs.lie }; // for stroke and distance
+  hs.strokes += 1; hs.teedOff = true;
+  const name = R.players[pid].name;
+  let msg = '', pen = 0, kind = 'ok';
+  if (res.holed) {
+    hs.done = true; hs.bx = W.cupX; hs.bz = W.cupZ; hs.lie = 'green';
+    msg = `<b>${scoreName(hs.strokes, def.par)}</b> ${name} holes out in ${hs.strokes}.`; kind = hs.strokes <= def.par - 1 ? 'birdie' : 'holed';
+  } else if (res.water) {
+    pen = 1; const d = waterDrop(W, res); hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie;
+    msg = 'Splash! <b>One-stroke penalty</b>: drop where it went in.'; kind = 'water';
+  } else if (isOutOfBounds(res)) {
+    pen = 1; hs.bx = hs.prev.x; hs.bz = hs.prev.z; hs.lie = hs.prev.lie;
+    msg = '<b>Out of bounds</b>: stroke and distance. Play again from where you were.'; kind = 'ob';
+  } else {
+    hs.bx = res.end.x; hs.bz = res.end.z; hs.lie = res.surf;
+    if (hs.lie === 'path') { // free relief from the cart path
+      const d = cartPathRelief(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ });
+      if (d) { hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie; msg = '<b>Free relief</b> from the cart path: dropped beside it, no nearer the hole.'; }
+    }
+  }
+  hs.strokes += pen;
+  const cupD = Math.hypot(hs.bx - W.cupX, hs.bz - W.cupZ);
+  if (!hs.done && hs.lie === 'green' && isGimme(cupD, R.setup.gimmes)) { hs.strokes += 1; hs.done = true; msg = `Gimme! <b>${name}</b> is in for ${hs.strokes} (${scoreName(hs.strokes, def.par).toLowerCase()}).`; }
+  const lim = strokeLimit(def.par, R.setup.maxDouble);
+  if (!hs.done && hs.strokes >= lim) { hs.strokes = lim; hs.done = true; hs.picked = true; msg = `${name} picks up at double par (${lim}).`; }
+  if (!hs.done && !msg) msg = `@dist:${cupD.toFixed(1)}`; // the screen writes the distance in the player's units
+  // the pause: the flight, then a moment to read the result (longer when a mulligan is on offer).
+  // On one computer (local) the shooter's own replay ends the pause instead (see resolveShot).
+  const mullOffer = H.mull && H.mull.pid === pid && mulligansLeft(R, W, pid) > 0;
+  const pause = RESULT_PAUSE + (hs.done ? 1300 : 0) + (mullOffer ? 1700 : 0);
+  H.phase = 'shotInFlight';
+  H.shotNo++; H.shot = { pid, no: H.shotNo, kind, pause };
+  H.until = local ? Infinity : now + Math.round((res.duration || 0) * 1000) + pause;
+  H.msg = msg; H.msgNo = H.shotNo;
+  return bump(H);
+}
+
+// The pause after a shot is over: next player (or the end of the hole).
+export function resolveShot(H, R, W, now = 0) {
+  if (H.phase !== 'shotInFlight') return false;
+  H.until = 0; nextTurn(H, R, W, now);
+  return bump(H);
+}
+
+// Mulligans: one per nine, unlimited, or none (R.setup.mulligans)
+export function mulligansLeft(R, W, pid) {
+  const m = R.setup.mulligans || 'off'; if (m === 'off') return 0; if (m === 'any') return Infinity;
+  const used = R.players[pid].mulligans || {}, nine = W.n <= 9 ? 'out' : 'in';
+  return used[nine] ? 0 : 1;
+}
+// Take the tee shot again, no penalty. Allowed until that player hits again.
+export function applyMulligan(H, R, W, pid, now = 0) {
+  const M = H.mull; if (!M || M.pid !== pid || H.phase === 'holeEnd' || H.phase === 'roundEnd') return false;
+  if (mulligansLeft(R, W, pid) <= 0) return false;
+  const rp = R.players[pid], nine = W.n <= 9 ? 'out' : 'in';
+  rp.mulligans = rp.mulligans || {}; rp.mulligans[nine] = (rp.mulligans[nine] || 0) + 1;
+  H.hs[pid] = copyHs(M.hs); H.mull = null;
+  H.cur = pid; H.turnNo++; H.phase = 'teeing'; H.shot = null; H.until = 0;
+  H.msg = `<b>Mulligan!</b> ${rp.name} hits again from the tee, no penalty.`; H.msgNo = H.shotNo + 0.5;
+  return bump(H);
+}
+// Unplayable: one-stroke penalty, drop within two club lengths. Only on your turn, before you hit.
+export function applyUnplayable(H, R, W, pid, now = 0) {
+  if (pid !== H.cur || (H.phase !== 'playing' && H.phase !== 'teeing')) return false;
+  const hs = H.hs[pid]; if (hs.done || (hs.lie === 'tee' && !hs.teedOff)) return false;
+  const d = unplayableDrop(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ }, hs.lie === 'sand' ? 'sand' : null);
+  if (!d) return false;
+  hs.strokes += 1; hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie;
+  H.turnNo++; // the same player plays again, from the drop
+  H.msg = `Unplayable: <b>one-stroke penalty</b>. Dropped within two club lengths (${d.lie}).`; H.msgNo = H.shotNo + 0.25;
+  return bump(H);
+}
+
+// The hole is over: scores onto the cards. Anyone who hasn't finished (left, or away) gets the stroke limit.
+export function endHole(H, R, W, now = 0) {
+  const n = W.n;
+  R.lastScores = {};
+  H.hs.forEach((h, id) => {
+    if (!h.done) { h.done = true; h.picked = true; h.strokes = Math.max(h.strokes, strokeLimit(W.par, true)); }
+    R.players[id].card[n] = h.strokes; if (h.picked) R.players[id].picked[n] = true; R.lastScores[id] = h.strokes;
+  });
+  R.order = H.order.slice();
+  H.cur = -1; H.shot = null; H.until = 0; H.mull = null; H.ready = {}; H.holeEndAt = now;
+  H.phase = R.holeIdx + 1 >= holeCount(R) ? 'roundEnd' : 'holeEnd';
+  return H;
+}
+export const holeCount = R => (R.setup.holeNums ? R.setup.holeNums.length : { full: 18, front: 9, back: 9 }[R.setup.holes] || 18);
+
+// "Next hole" pressed by a player at the end of a hole
+export function markReady(H, pid) { if (H.phase !== 'holeEnd' || H.ready[pid]) return false; H.ready[pid] = true; return bump(H); }
+// Should the host move everyone on? Every connected player is ready, or the wait is over.
+export function readyForNextHole(H, R, now) {
+  if (H.phase !== 'holeEnd') return false;
+  const live = R.players.map((rp, i) => i).filter(i => !R.players[i].left && !R.players[i].away);
+  return live.every(i => H.ready[i]) || now - H.holeEndAt >= NEXT_HOLE_WAIT;
+}
+
+// A player's connection: away (disconnected) or back. Returns true if anything changed.
+export function setAway(H, R, W, pid, isAway, now = 0) {
+  const rp = R.players[pid]; if (!rp || !!rp.away === !!isAway) return false;
+  rp.away = !!isAway; rp.awaySince = isAway ? now : 0;
+  // if it was their turn, the next player goes; if only they were left, the hole waits for them
+  if (H && (H.phase === 'playing' || H.phase === 'teeing') && (H.cur === pid || H.cur === -1)) nextTurn(H, R, W, now);
+  if (H) bump(H);
+  return true;
+}
+// A player who has left for good: they pick up on this hole and every hole after.
+export function setLeft(H, R, W, pid, now = 0) {
+  const rp = R.players[pid]; if (!rp || rp.left) return false;
+  rp.left = true; rp.away = false;
+  if (H && H.hs[pid] && !H.hs[pid].done) Object.assign(H.hs[pid], { done: true, picked: true, strokes: strokeLimit(W.par, true) });
+  if (H && (H.phase === 'playing' || H.phase === 'teeing') && (H.cur === pid || H.cur === -1)) nextTurn(H, R, W, now);
+  if (H) bump(H);
+  return true;
+}
+
+// The host's clock: move the game on when it's time. Returns what happened, or null.
+export function tick(H, R, W, now) {
+  if (H.phase === 'shotInFlight' && now >= H.until) { resolveShot(H, R, W, now); return 'turn'; }
+  if (H.phase === 'holeEnd' && readyForNextHole(H, R, now)) return 'nextHole';
+  return null;
+}
+
+// A guest keeps only the newest state: returns true if this one should replace what it has.
+export const isNewer = (incoming, current) => !current || incoming.seq > current.seq || (incoming.holeIdx > current.holeIdx);
