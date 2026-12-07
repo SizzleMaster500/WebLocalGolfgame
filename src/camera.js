@@ -43,18 +43,17 @@ export class CameraRig {
       // address close-up: above the ball and club head, a little behind the ball, looking a little
       // along the target line. Screen-up points away from the golfer, so the target is on the left
       // for a right-hander and the backswing goes to the right, like the mouse.
-      const center = new THREE.Vector3(b.x, b.y, b.z);
-      // the camera sits over the far side of the ball (away from the golfer) so his cap stays out of the way
-      const tp = center.clone().addScaledVector(f, putt ? -0.08 : -0.12).addScaledVector(right, s * (putt ? 0.3 : 0.42));
-      tp.y += putt ? 1.5 : 1.9;
-      const tl = center.clone().addScaledVector(f, putt ? 0.1 : 0.14).addScaledVector(right, -s * (putt ? 0.12 : 0.2));
+      // straight above the ball and club head, from the golfer's side (the phase 2 view)
+      const center = new THREE.Vector3(b.x, b.y, b.z).addScaledVector(right, -s * 0.12).addScaledVector(f, 0.12);
+      const tp = center.clone(); tp.y += putt ? 1.5 : 2.0; tp.addScaledVector(right, -s * 0.05);
+      const tl = center.clone();
       const tu = right.clone().multiplyScalar(s);
       // ease in and out; the camera rises a little mid-way so it never dips into the bay walls
       const z = this.zoom * this.zoom * (3 - 2 * this.zoom);
       pos.lerpVectors(bp, tp, z); pos.y += Math.sin(z * Math.PI) * 0.6;
       look.lerpVectors(bl, tl, z);
       up.lerpVectors(UP, tu, Math.min(1, z * 1.3)).normalize();
-      fov = 50 - z * 4;
+      fov = 50 - z * 8;
       k = 7;
     } else if (this.mode === 'flight') {
       const t = ctx.flightT, res = ctx.shot;

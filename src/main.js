@@ -43,6 +43,19 @@ const ball = new Ball(scene);
 const effects = new Effects(scene);
 const aim = new AimOverlay(scene);
 const rig = new CameraRig(camera);
+// A ring round the ball at address: faint while you practise, solid red when the swing is live
+const ballRing = (() => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.062, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
+  m.renderOrder = 9; m.visible = false; scene.add(m);
+  return {
+    update(p, live, click) {
+      m.visible = !click || live; m.position.set(p.x, p.y + 0.004, p.z);
+      m.material.color.set(live ? 0xe8412c : 0xffffff); m.material.opacity = live ? 0.95 : 0.35;
+      const k = live ? 1 + 0.08 * Math.sin(performance.now() / 90) : 1; m.scale.set(k, 1, k);
+    },
+    hide() { m.visible = false; },
+  };
+})();
 const tracers = [];
 
 // balls from earlier shots stay where they stopped
@@ -146,6 +159,7 @@ function setClub(i) {
 // ---------- the swing ----------
 const swing = new SwingInput(renderer.domElement, {
   mode: () => settings.swingInput,
+  sens: () => settings.swingSens,
   style: () => settings.swingStyle,
   handed: () => settings.handed,
   onUpdate: s => swingUpdate(s),
@@ -177,7 +191,6 @@ function enterAddress(gesture) {
   rig.setMode('address'); rig.zoomTarget = 1;
   aim.clearClubTracer(); UI.hidePractice(); lastPhase = 'idle';
   swing.enable(gesture);
-  golfer.setGhost(settings.swingInput === 'live');
   if (!game.addressHelped && settings.swingInput === 'live') {
     game.addressHelped = true;
     UI.toast('Move the mouse to move the club: a <b>practice swing</b>. <b>Hold the left button</b> and swing to hit it for real.', 5200);
@@ -188,7 +201,7 @@ function exitAddress() {
   if (game.state !== 'address') return;
   swing.disable();
   game.state = 'aim'; rig.zoomTarget = 0;
-  golfer.setGhost(false); golfer.pose(0); smoothAlpha = 0;
+  golfer.pose(0); smoothAlpha = 0; ballRing.hide();
   aim.clearClubTracer(); UI.hidePractice();
   refreshHUD();
 }
@@ -216,7 +229,7 @@ function swingEstimate(s) {
 function strike(r) {
   if (game.state !== 'address') return;
   swing.suspend();
-  golfer.setGhost(false); UI.hidePractice();
+  ballRing.hide(); UI.hidePractice();
   const c = club();
   const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
   const seed = (Math.random() * 2 ** 31) | 0;
@@ -485,7 +498,7 @@ function frame() {
     const want = swing.alpha(isPutt());
     smoothAlpha += (want - smoothAlpha) * Math.min(1, dt * 28);
     golfer.pose(smoothAlpha);
-    golfer.setGhost(!swing.live && !swing.clickMode);
+    ballRing.update(game.pos, swing.live, swing.clickMode);
     $('swingPanel').classList.toggle('isLive', swing.live);
   }
   if (game.state === 'flight' || game.state === 'rest') {

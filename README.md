@@ -43,7 +43,7 @@ Nothing needs building. Every file, including three.js in `lib/`, is served as i
 
 **Swinging (default: "Mouse moves the club").** At the ball the mouse pointer disappears (the browser "locks" it), and moving the mouse moves the club: **right** takes it back, **left** brings it through (mirrored for left-handers).
 - **Practice swing:** just swing the mouse. The club passes over the ball, and a faded note shows the power, tempo, the face (open or closed) and how far it would have gone.
-- **Real swing:** **hold the left mouse button** at any point in the backswing. The bar turns red and says **LIVE**, and the see-through club turns solid. The ball is struck when the club comes through. Let go before impact to cancel.
+- **Real swing:** **hold the left mouse button** at any point in the backswing. The bar turns red and says **LIVE**, and the ring round the ball turns red. The ball is struck when the club comes through. Let go before impact to cancel.
 - `Esc` always gives you the mouse back. If the browser won't lock the pointer, the game switches to *click to swing* by itself.
 
 **Click to swing** (Options > Mouse) is the phase 2 way: hold the button, drag right for the backswing, then drag back left; the ball is struck when the mouse crosses where you started.

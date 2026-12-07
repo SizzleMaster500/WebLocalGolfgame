@@ -16,6 +16,8 @@ const ACC_PX = 110;     // pixels of drift for a full "1.0" accuracy error
 const TURN_PX = 10;     // how far back from the top you must move to start the downswing
 const START_PX = 8;     // movement back from the ball before a swing starts
 const MIN_SWING_PX = 22; // smaller than this is a waggle, not a swing
+// Live club sensitivity: how much more mouse travel a full swing needs than with click-to-swing
+export const SENS = { low: 2.2, medium: 1.6, high: 1.0 };
 
 export class SwingInput {
   // opts: { mode(), style(), handed(), onUpdate(s), onStrike(res), onPractice(res), onCancel(),
@@ -37,7 +39,11 @@ export class SwingInput {
   get vertical() { return this.opts.style() === 'vertical'; }
   get sign() { return this.opts.handed() === 'left' ? -1 : 1; }
   // pixels of backswing for 100% power
-  get fullPx() { return this.vertical ? Math.max(150, Math.min(300, window.innerHeight * 0.32)) : Math.max(170, Math.min(340, window.innerWidth * 0.22)); }
+  get fullPx() { return this.basePx * this.sens; }
+  get basePx() { return this.vertical ? Math.max(150, Math.min(300, window.innerHeight * 0.32)) : Math.max(170, Math.min(340, window.innerWidth * 0.22)); }
+  // the live club reads raw mouse movement, which is quicker than the on-screen pointer: scale it down
+  get sens() { return this.clickMode ? 1 : (SENS[this.opts.sens ? this.opts.sens() : 'medium'] || 1.6); }
+  get accPx() { return ACC_PX * this.sens; }
   // click-to-swing: chosen in Options, or the pointer could not be locked
   get clickMode() { return this.opts.mode() === 'click' || this.fallback; }
   get swinging() { return this.s.phase === 'back' || this.s.phase === 'down'; }
@@ -116,17 +122,17 @@ export class SwingInput {
   step(dd) {
     const s = this.s, now = performance.now();
     if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
-    if (s.phase === 'idle' && s.b > START_PX) {
+    if (s.phase === 'idle' && s.b > START_PX * this.sens) {
       Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0 });
     }
     if (s.phase === 'back') {
       if (s.b > s.max) { s.max = s.b; s.tTop = now; }
-      if (s.max > MIN_SWING_PX && s.b < s.max - TURN_PX) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
-      else if (s.b < START_PX * 0.5) { s.phase = 'idle'; } // a waggle, not a swing
+      if (s.max > MIN_SWING_PX * this.sens && s.b < s.max - TURN_PX * this.sens) { s.phase = 'down'; s.tDown = now; s.d = 0; s.drifts = []; }
+      else if (s.b < START_PX * 0.5 * this.sens) { s.phase = 'idle'; } // a waggle, not a swing
     } else if (s.phase === 'down') {
       if (s.b > s.max) { s.phase = 'back'; s.max = s.b; s.tTop = now; }
       else {
-        s.d = Math.max(-ACC_PX * 1.5, Math.min(ACC_PX * 1.5, s.d + dd));
+        s.d = Math.max(-this.accPx * 1.5, Math.min(this.accPx * 1.5, s.d + dd));
         s.drifts.push(s.d);
         s.acc = this.accFrom(s.d, s.drifts);
         if (s.b <= 0) return this.impact(now);
@@ -138,7 +144,7 @@ export class SwingInput {
 
   accFrom(d, list) {
     const mean = list.reduce((a, v) => a + v, 0) / list.length;
-    let v = (0.6 * d + 0.4 * mean) / ACC_PX;
+    let v = (0.6 * d + 0.4 * mean) / this.accPx;
     if (!this.vertical) v *= this.sign; // horizontal: up = hook (left for a right-hander, right for a left-hander)
     v = Math.max(-1.2, Math.min(1.2, v));
     return Math.abs(v) < 0.05 ? 0 : v;

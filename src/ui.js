@@ -58,6 +58,7 @@ export function showOptions(back) {
   <h3>Game</h3>
   <div class="cols">
   <label><span>Mouse</span>${seg('oInput', settings.swingInput, [['live', 'Moves the club'], ['click', 'Click to swing']])}</label>
+  <label><span>Club sensitivity</span>${seg('oSens', settings.swingSens, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
   <label><span>Swing</span>${seg('oSwing', settings.swingStyle, [['horizontal', 'Horizontal'], ['vertical', 'Vertical']])}</label>
   <label><span>Distances</span>${seg('oUnits', settings.units, [['yards', 'Yards'], ['metres', 'Metres']])}</label>
   <label><span>Graphics</span>${seg('oQuality', settings.quality, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
@@ -74,7 +75,7 @@ export function showOptions(back) {
   $('oColors').querySelectorAll('.swatch').forEach(b => b.onclick = () => {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
-  bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
+  bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
   bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
@@ -102,7 +103,7 @@ export function showHelp(back) {
   <h3>Swing</h3>
   ${live ? `<p>At the ball the mouse pointer disappears and <b>the mouse moves the club</b>: ${bk} takes it back (further means more power), ${th} brings it through.</p>
   <p><b>Practice swing:</b> swing without pressing anything. The club passes over the ball and a faded note shows the power, tempo, the face and how far it would have gone. Practise as often as you like.</p>
-  <p><b>Real swing:</b> <b>hold the left mouse button</b> at any point in the backswing. The bar turns red and says <b>LIVE</b>, and the club turns solid. The ball is struck when the club comes through. Let go before impact to cancel.</p>
+  <p><b>Real swing:</b> <b>hold the left mouse button</b> at any point in the backswing. The bar turns red and says <b>LIVE</b>, and the ring round the ball turns red. The ball is struck when the club comes through. Let go before impact to cancel.</p>
   <p class="small">If your browser won't hide the pointer, the game falls back to <i>click to swing</i>, which you can also choose in Options.</p>`
   : `<p>Hold the left mouse button and drag <b>${bk}</b> for the backswing (further means more power), then drag back <b>${th}</b>. The ball is struck when the mouse crosses the point where you started. Let go of the button to cancel.</p>`}
   <p><b>Accuracy:</b> keep the mouse level on the way through. Drifting ${V ? '<b>sideways</b> curves the ball that way' : '<b>up</b> hooks or pulls the ball, drifting <b>down</b> slices or pushes it'}. <b>Tempo:</b> a smooth downswing, a bit quicker than the backswing, gives a small bonus; snatching it adds error, and so does going past 100%.</p>

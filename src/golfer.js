@@ -160,7 +160,6 @@ export class Golfer {
     head.rotation.z = -phi;
     this.club.add(head);
     head.add(this.clubHeadAnchor);
-    this.applyGhost();
     this.clubHeadAnchor.position.set(kind2off(club.kind), 0.025, 0);
     this.pose(this.lastAlpha || 0);
   }
@@ -245,18 +244,6 @@ export class Golfer {
   }
 
   clubHeadWorld(out) { return this.clubHeadAnchor.getWorldPosition(out); }
-
-  // A see-through club for practice swings; solid when the swing is live.
-  setGhost(on) { if (this.ghost === on) return; this.ghost = on; this.applyGhost(); }
-  applyGhost() {
-    const on = !!this.ghost;
-    this.club.traverse(o => {
-      if (!o.isMesh) return;
-      const m = o.material;
-      m.transparent = on; m.opacity = on ? 0.42 : 1; m.depthWrite = !on; m.needsUpdate = true;
-      o.castShadow = !on;
-    });
-  }
 
   // Sitting in a vehicle with both hands on the steering wheel. Body space: y = 0 is the floor
   // of the vehicle, the seat is about 0.45 m up, the golfer faces +X.
