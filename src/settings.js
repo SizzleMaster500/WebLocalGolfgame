@@ -16,7 +16,7 @@ export const DEFAULTS = {
   swingStyle: 'horizontal',// 'horizontal' or 'vertical'
   swingInput: 'live',      // 'live': the mouse moves the club at the ball; 'click': only while the button is held
   swingSens: 'medium',     // live club sensitivity: 'low' (more mouse travel), 'medium', 'high' (the first Part A feel)
-  quality: 'medium',       // 'low', 'medium', 'high'
+  quality: 'auto',         // 'auto' (adjusts itself to keep the game smooth), 'low', 'medium', 'high'
   sound: true,
   wind: true,
   name: 'Player 1',

@@ -6,7 +6,10 @@ import { getBag, BAG_SIZE, DEFAULT_BAG } from './bag.js';
 
 export const $ = id => document.getElementById(id);
 export function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
-export const SHIRT_COLORS = ['#e8412c', '#2a7bff', '#ffd23f', '#27a65a', '#8e4dd8', '#ff8a1f', '#f06ba8', '#1fb5c9', '#ffffff', '#30343b'];
+// The first six are the player colours online: white, yellow, red, blue, orange and purple, chosen to
+// stay clearly different for colour-blind players too (balls, shirts, name tags and the map).
+export const PLAYER_COLORS = ['#ffffff', '#ffd23f', '#e8412c', '#2a7bff', '#ff8a1f', '#8e4dd8'];
+export const SHIRT_COLORS = [...PLAYER_COLORS, '#27a65a', '#f06ba8', '#1fb5c9', '#30343b'];
 
 let toastT = 0;
 export function toast(html, ms = 2400) {
@@ -69,7 +72,7 @@ export function showOptions(back) {
   <label><span>Club sensitivity</span>${seg('oSens', settings.swingSens, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
   <label><span>Swing</span>${seg('oSwing', settings.swingStyle, [['horizontal', 'Horizontal'], ['vertical', 'Vertical']])}</label>
   <label><span>Distances</span>${seg('oUnits', settings.units, [['yards', 'Yards'], ['metres', 'Metres']])}</label>
-  <label><span>Graphics</span>${seg('oQuality', settings.quality, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
+  <label><span>Graphics</span>${seg('oQuality', settings.quality, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
   <label><span>Sound</span>${seg('oSound', settings.sound, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Wind (range)</span>${seg('oWind', settings.wind, [['true', 'On'], ['false', 'Calm']])}</label>
   <label><span>Show FPS</span>${seg('oFps', settings.showFps, [['true', 'On'], ['false', 'Off']])}</label>

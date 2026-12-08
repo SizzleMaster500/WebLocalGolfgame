@@ -93,6 +93,12 @@ export function createCourse(E) {
       $('tags').appendChild(tag);
       return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
     });
+    // more than 3 players online: two to a cart (paired in join order), so 6 players share 3 carts.
+    // Either of the two can drive; the other rides along (or walks). Q swaps seats.
+    if (C.R.online && C.P.length > 3) for (let i = 1; i < C.P.length; i += 2) {
+      const p = C.P[i], q = C.P[i - 1];
+      E.scene.remove(p.cart.group); p.cart = q.cart; p.mate = q.id; q.mate = p.id;
+    }
   }
   function disposePlayers() {
     for (const p of C.P) {
@@ -125,7 +131,7 @@ export function createCourse(E) {
   // Everything my golfer or cart can bump into: tree trunks, other golfers (not ones sitting in a
   // cart or standing at their ball to hit), and the carts. Other players are fixed obstacles.
   function obstacles(me, forCart) {
-    const circles = [], boxes = [], W = C.world, mx = forCart ? me.cart.x : me.x, mz = forCart ? me.cart.z : me.z;
+    const circles = [], boxes = [], seen = new Set(), W = C.world, mx = forCart ? me.cart.x : me.x, mz = forCart ? me.cart.z : me.z;
     if (!forCart) for (const t of W.trees) if (Math.abs(t.x - mx) < NEAR && Math.abs(t.z - mz) < NEAR) circles.push({ x: t.x, z: t.z, r: TRUNK_R });
     for (const q of C.P) {
       if (C.R.players[q.id] && C.R.players[q.id].left) continue;
@@ -136,6 +142,7 @@ export function createCourse(E) {
         else if (!atBall) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id });
         else if (forCart) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id, noKnock: true }); // at the ball: a bump, never a knockdown
       }
+      if (seen.has(q.cart) || (forCart && q.cart === me.cart) || (me.inCart && q.cart === me.cart)) continue; seen.add(q.cart);
       if (!(forCart && q === me) && !(q === me && me.inCart)) boxes.push(Object.assign(cartBox(q.cart.x, q.cart.z, q.cart.yaw), { name: q.inCart && q !== me ? q.name : null }));
     }
     const bc = C.beerCart && C.beerCart.cart; if (bc) boxes.push(Object.assign(cartBox(bc.x, bc.z, bc.yaw), { name: 'the beer cart' }));
@@ -210,7 +217,7 @@ export function createCourse(E) {
     });
     net.on('state', m => receiveState(m));
     net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: pubR() }); });
-    net.on('presence', m => applyPresence(m));
+    net.on('presence', m => applyPresence(m.p ? decodePres(m.p) : m));
     net.on('shot', (m, from) => {
       if (net.isHost && C.H && C.world) { // the host checks the shot and applies the rules
         const rp = C.R.players[m.pid];
@@ -510,17 +517,22 @@ export function createCourse(E) {
     if (play && sel >= 0) emote(sel);
   }
   const headV = new THREE.Vector3();
+  // Name tags: at most 20 times a second, and the page is only touched when a tag moves by a pixel
+  // or more (changing the page is what costs time, not the maths).
+  let tagT = 0;
   function updateTags() {
+    const now = performance.now(); if (now - tagT < 50) return; tagT = now;
     const show = C.P.length > 1 || C.net, cam = E.camera, w = innerWidth, h = innerHeight;
+    const hide = p => { if (p.tagShown !== false) { p.tag.style.display = 'none'; p.tagShown = false; } };
     for (const p of C.P) {
-      if (!show || !p.golfer.root.visible || (C.R.players[p.id] && C.R.players[p.id].left)) { p.tag.style.display = 'none'; continue; }
+      if (!show || !p.golfer.root.visible || (C.R.players[p.id] && C.R.players[p.id].left)) { hide(p); continue; }
       p.golfer.head.getWorldPosition(headV); headV.y += 0.5;
       const d = cam.position.distanceTo(headV); headV.project(cam);
-      if (headV.z > 1 || d > 260 || Math.abs(headV.x) > 1.1 || Math.abs(headV.y) > 1.1) { p.tag.style.display = 'none'; continue; }
-      const k = Math.max(0.6, Math.min(1, 14 / d));
-      p.tag.style.display = '';
-      p.tag.style.transform = `translate(${(headV.x + 1) / 2 * w}px, ${(1 - headV.y) / 2 * h}px) translate(-50%, -100%) scale(${k})`;
-      p.tag.classList.toggle('turn', p.id === C.cur);
+      if (headV.z > 1 || d > 260 || Math.abs(headV.x) > 1.1 || Math.abs(headV.y) > 1.1) { hide(p); continue; }
+      const k = Math.max(0.6, Math.min(1, 14 / d)), x = Math.round((headV.x + 1) / 2 * w), y = Math.round((1 - headV.y) / 2 * h), kk = Math.round(k * 50);
+      if (p.tagShown !== true) { p.tag.style.display = ''; p.tagShown = true; }
+      if (x !== p.tagX || y !== p.tagY || kk !== p.tagK) { p.tagX = x; p.tagY = y; p.tagK = kk; p.tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%) scale(${kk / 50})`; }
+      const turn = p.id === C.cur; if (turn !== p.tagTurn) { p.tagTurn = turn; p.tag.classList.toggle('turn', turn); }
     }
   }
 
@@ -1008,6 +1020,9 @@ export function createCourse(E) {
 
   // ---------- carts ----------
   function enterCart(p) {
+    // a shared cart that your partner is already driving: hop in beside them
+    const drv = p.cart.driver && p.cart.driver !== p.golfer ? C.P.find(q => q.golfer === p.cart.driver) : null;
+    if (drv) { enterRide(p, drv); return; }
     p.inCart = true; p.cart.setDriver(p.golfer, E.scene);
     C.camYaw = p.cart.yaw; setMyMode('cart');
   }
@@ -1085,8 +1100,11 @@ export function createCourse(E) {
   // where a player waits at the start of a hole: in a group beside and behind the tee box
   function teeWaitSpot(i) {
     const W = C.world, t = W.tees[C.R.setup.tee], f = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, r = { x: -f.z, z: f.x };
-    const side = W.def.cart || 1, back = t.hl * 0.4 + 1.5 + Math.floor(i / 2) * 2, out = t.hw + 2 + (i % 2) * 2;
-    return { x: t.x - f.x * back + r.x * out * side, z: t.z - f.z * back + r.z * out * side };
+    // up to 6 golfers on an arc behind and to the side of the tee box, a couple of metres apart
+    const side = W.def.cart || 1, R = Math.max(t.hw, t.hl * 0.5) + 2.8;
+    const a = 0.55 + (i % 6) * 0.33 + Math.floor(i / 6) * 0.16; // from beside the tee round towards the back
+    const rr = R + Math.floor(i / 6) * 1.6;
+    return { x: t.x + r.x * side * Math.cos(a) * rr - f.x * Math.sin(a) * rr * 0.9, z: t.z + r.z * side * Math.cos(a) * rr - f.z * Math.sin(a) * rr * 0.9 };
   }
 
   // ---------- mulligans and unplayable: asked of the host (on one computer, done straight away) ----------
@@ -1292,15 +1310,16 @@ export function createCourse(E) {
     if (me && C.presT <= 0) {
       C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
       const m = presence(me), key = JSON.stringify(m);
-      if (key !== C.lastPres || (C.presIdle = (C.presIdle || 0) + 1) > 10) { C.lastPres = key; C.presIdle = 0; m.ts = Date.now(); C.net.sendFast('presence', m, true); }
+      if (key !== C.lastPres || (C.presIdle = (C.presIdle || 0) + 1) > 10) { C.lastPres = key; C.presIdle = 0; C.net.sendFast('presence', { p: encodePres(m) }, true); }
     }
-    // smooth the other players towards what they last sent
+    // the other players, drawn about 100 ms behind what they sent, in between their last two updates
+    C.frameNo = (C.frameNo || 0) + 1;
+    const cam = E.camera; projM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(projM);
     for (const q of C.P) {
       const n = q.net; if (!n || mine(q) || q.rag) continue;
-      const k = Math.min(1, dt * 12);
+      const sm = sampleBuf(q.buf, performance.now() - 100);
       if (n.inCart) {
-        q.cart.x += (n.cart[0] - q.cart.x) * k; q.cart.z += (n.cart[1] - q.cart.z) * k;
-        let dy = n.cart[2] - q.cart.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); q.cart.yaw += dy * k;
+        if (sm) { q.cart.x = sm.c[0]; q.cart.z = sm.c[1]; q.cart.yaw = sm.c[2]; }
         q.cart.speed = n.cart[3]; q.cart.steer = n.cart[4]; q.cart.sync(dt);
         q.x = q.cart.x; q.z = q.cart.z;
       } else if (n.ride != null) { const c = C.P[n.ride]; if (c) { q.x = c.cart.x; q.z = c.cart.z; } }
@@ -1312,17 +1331,59 @@ export function createCourse(E) {
         q.golfer.pose(q.alphaSm);
         if (C.watch && C.cur === q.id && !myTurn() && game.state !== 'flight' && game.state !== 'rest') { game.yaw = n.yaw; game.pos.set(q.hs.bx, E.visualGround(q.hs.bx, q.hs.bz), q.hs.bz); } // watch mode: only the camera goes there
       } else if (n.st !== 'flight' && n.st !== 'rest') {
-        q.x += (n.x - q.x) * k; q.z += (n.z - q.z) * k; q.heading = n.h;
+        if (sm) { q.x = sm.x; q.z = sm.z; q.heading = sm.h; } else { q.x = n.x; q.z = n.z; q.heading = n.h; }
         const g = q.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
         // their jumps arrive as a counter: play the same jump here so it looks smooth (quieter further away)
         if (q.lastJp !== undefined && n.jp !== q.lastJp) startJump(q);
         q.lastJp = n.jp;
         const me = myPlayer(), jp = jumpStep(q, dt, me ? Math.max(0, 1 - Math.hypot(me.x - q.x, me.z - q.z) / 40) : 1);
         g.root.position.set(q.x, E.visualGround(q.x, q.z) + (q.jump ? q.jump.y : 0), q.z); g.root.rotation.set(0, Math.PI / 2 - q.heading, 0);
-        if (jp) g.poseJump(jp.crouch, jp.tuck, jp.arms);
-        else if (n.mv) g.poseWalk(n.ph, n.mv === 2 ? 1 : 0.45); else g.poseStand(0);
+        // far away golfers animate less often: every frame within 30 m, every 3rd within 80 m, and
+        // beyond that a fixed pose that only moves. Golfers off the screen aren't posed at all.
+        const d = cam.position.distanceTo(g.root.position);
+        bsph.center.set(q.x, g.root.position.y + 1, q.z); bsph.radius = 1.4;
+        const pose = frustum.intersectsSphere(bsph) && (d < 30 || (d < 80 ? (C.frameNo + q.id) % 3 === 0 : !q.farPosed));
+        q.farPosed = d >= 80 && (q.farPosed || pose);
+        if (pose) { if (jp) g.poseJump(jp.crouch, jp.tuck, jp.arms); else if (n.mv) g.poseWalk(n.ph, n.mv === 2 ? 1 : 0.45); else g.poseStand(0); }
       }
     }
+  }
+  const projM = new THREE.Matrix4(), frustum = new THREE.Frustum(), bsph = new THREE.Sphere();
+  // where a player was at time t, from the presence messages kept in buf (each with its arrival time)
+  function sampleBuf(buf, t) {
+    if (!buf || !buf.length) return null;
+    if (t <= buf[0].t) return buf[0];
+    for (let i = buf.length - 1; i > 0; i--) {
+      const a = buf[i - 1], b = buf[i];
+      if (t >= a.t) {
+        if (t >= b.t) return b;
+        const k = (t - a.t) / (b.t - a.t || 1), L = (u, v) => u + (v - u) * k;
+        let dh = b.h - a.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        let dy = b.c[2] - a.c[2]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        return { x: L(a.x, b.x), z: L(a.z, b.z), h: a.h + dh * k, c: [L(a.c[0], b.c[0]), L(a.c[1], b.c[1]), a.c[2] + dy * k] };
+      }
+    }
+    return buf[buf.length - 1];
+  }
+  // shadows only within 40 m: golfers and carts further away don't cast any (checked twice a second)
+  let lodT = 0;
+  function lodShadows() {
+    const now = performance.now(); if (now - lodT < 500) return; lodT = now;
+    const c = E.camera.position, carts = new Set();
+    for (const q of C.P) { q.golfer.setShadows(c.distanceTo(q.golfer.root.getWorldPosition(tmpV)) < 40); carts.add(q.cart); }
+    if (C.beerCart) carts.add(C.beerCart.cart);
+    for (const k of carts) setCartShadows(k, c.distanceTo(k.group.position) < 40);
+  }
+  const tmpV = new THREE.Vector3();
+  function setCartShadows(k, on) { if (k.shadowOn === on) return; k.shadowOn = on; k.group.traverse(o => { if (o.isMesh) { if (o.userData.cs0 === undefined) o.userData.cs0 = o.castShadow; o.castShadow = on && o.userData.cs0; } }); }
+  // Presence goes as a short array, not JSON with field names (about a third of the size)
+  const PST = ['walk', 'cart', 'ride', 'aim', 'address', 'flight', 'rest', 'between', 'flyover', 'rangefinder', 'spectate', 'teeing', 'menu'];
+  function encodePres(m) {
+    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0];
+  }
+  function decodePres(a) {
+    return { pid: a[0], st: PST[a[1]], x: a[2], z: a[3], h: a[4], ph: a[5], mv: a[6], jp: a[7], can: a[8], bz: a[9], br: a[10], inCart: !!a[11], ride: a[12] < 0 ? null : a[12],
+      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22] };
   }
   function applyPresence(m) {
     const q = C.P[m.pid]; if (!q || mine(q) || !C.world) return;
@@ -1334,6 +1395,9 @@ export function createCourse(E) {
     if (m.ride == null && q.ride != null) leaveRideVisual(q);
     if (m.inCart && !q.net) { q.cart.x = m.cart[0]; q.cart.z = m.cart[1]; q.cart.yaw = m.cart[2]; }
     q.net = m;
+    // keep the last few for smooth movement, about 100 ms behind (see netFrame)
+    (q.buf || (q.buf = [])).push({ t: performance.now(), x: m.x, z: m.z, h: m.h, c: m.cart });
+    if (q.buf.length > 8) q.buf.shift();
   }
   function leaveRideVisual(q) { const c = C.P[q.ride]; if (c) c.cart.setPassenger(null, E.scene); q.ride = null; }
 
@@ -1370,7 +1434,8 @@ export function createCourse(E) {
     }
     if (C.H && pendingPresent()) present();
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
-    if (C.net) { netFrame(dt); }
+    if (C.net) { const tn = performance.now(); netFrame(dt); if (window.__perf) window.__perf.net += performance.now() - tn; }
+    lodShadows();
     if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
     ragFrame(dt);
     emoteFrame(dt);
@@ -1507,6 +1572,10 @@ export function createCourse(E) {
     if (other && k === ' ' && game.state === 'flight') return false; // fast-forward their ball on my screen
     if (st === 'ride') {
       if (k === 'e') { leaveRide(p); return true; }
+      if (k === 'q') { // take the wheel if the driver's seat is free
+        const q = C.P[p.ride]; if (q && q.inCart) { UI.toast(`<b>${UI.esc(q.name)}</b> is driving`, 1200); return true; }
+        if (q && q.cart === p.cart) { leaveRide(p); enterCart(p); } return true;
+      }
       if (k === 't') { if (other) travelNearBall(p); else fastTravel(); return true; }
       return true;
     }
@@ -1544,6 +1613,11 @@ export function createCourse(E) {
     }
     if (st === 'cart') {
       if (k === 'e') { if (Math.abs(p.cart.speed) < 2) leaveCart(p); else UI.toast('Slow down first', 900); return true; }
+      if (k === 'q' && p.mate != null) { // move over to the passenger's seat, so your partner can drive
+        if (Math.abs(p.cart.speed) > 1) { UI.toast('Slow down first', 900); return true; }
+        if (p.cart.passenger) { UI.toast('The other seat is taken', 1200); return true; }
+        const mate = C.P[p.mate]; p.cart.setDriver(null, E.scene); p.inCart = false; p.cart.speed = 0; enterRide(p, mate); p.ride = mate.id; return true;
+      }
       if (k === 'f') {
         if (other) { UI.toast(`Waiting for <b>${UI.esc(curP().name)}</b> to play`, 1600); return true; }
         const d = Math.hypot(p.cart.x - p.hs.bx, p.cart.z - p.hs.bz); if (d < 9) goToBall(p); else UI.toast(`Drive to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true;

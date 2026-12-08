@@ -1,11 +1,11 @@
 // lobby.js: the online screens. Host a game (choose the round, get a link to send), or join one
 // from a link (enter your name and colour), then wait in the lobby until the host tees off.
 import { settings, setSetting } from '../settings.js';
-import { $, ov, esc, toast, SHIRT_COLORS } from '../ui.js';
+import { $, ov, esc, toast, SHIRT_COLORS, PLAYER_COLORS } from '../ui.js';
 import { Net, newRoomCode, joinLink, codeFromLink } from './net.js';
 import { showCourseSetup } from '../course/ui.js';
 
-const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 6; // online; on one computer it's LOCAL_MAX_PLAYERS (course/ui.js)
 
 // Each guest gets a token for a game (saved in this browser under the game code). Joining the same
 // game again with it gives you your old place back: name, colour, scores and ball.
@@ -90,8 +90,8 @@ export function createLobby(course, back) {
         if (players.length >= MAX_PLAYERS) { net.sendTo(from, 'full', { why: 'That game is full.' }); return; }
         const name = String(m.name || 'Player').slice(0, 14);
         // everyone gets their own colour: if theirs is taken, the first free one
-        let color = SHIRT_COLORS.includes(m.color) ? m.color : SHIRT_COLORS[players.length];
-        if (players.some(p => p.color === color)) color = SHIRT_COLORS.find(c => !players.some(p => p.color === c));
+        let color = SHIRT_COLORS.includes(m.color) ? m.color : PLAYER_COLORS[players.length];
+        if (players.some(p => p.color === color)) color = PLAYER_COLORS.concat(SHIRT_COLORS).find(c => !players.some(p => p.color === c));
         const back = m.token && players.find(p => p.token === m.token);
         if (back) { back.owner = from; net.send('lobby', { players: players.map(strip) }); render(); return; } // the same guest again (a refresh)
         players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null });

@@ -9,13 +9,14 @@ import { carryAt, lieFactor } from '../physics.js';
 
 export const HOLE_SETS = { full: HOLES.map(h => h.n), front: HOLES.slice(0, 9).map(h => h.n), back: HOLES.slice(9).map(h => h.n) };
 const SETUP_KEY = 'fairway-friends-course-setup-v1';
-const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
+export const LOCAL_MAX_PLAYERS = 4; // taking turns on one computer gets slow beyond this (online allows 6)
+const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6'];
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
   const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true };
   s = Object.assign(d, s || {});
-  for (let i = 0; i < 4; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
+  for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
 }
 function saveSetup(s) { try { localStorage.setItem(SETUP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
@@ -126,7 +127,7 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
   html += '</table>';
   if (R.setup.scoring === 'match' && R.players.length === 2) html += `<p class="matchLine">Match play: <b>${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</b></p>`;
   html += '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc dbl">6</span> double bogey or worse &nbsp; <span class="sc pu">8</span> picked up</p>';
-  return html;
+  return `<div class="cardScroll ${R.players.length > 4 ? 'many' : ''}">${html}</div>`; // 5-6 players: smaller rows; the holes scroll sideways if needed
 }
 export function showScorecard(R, current, live, title, buttons = []) {
   ov(`<h2>${title || 'Scorecard'}</h2>${scorecardHTML(R, current, live)}<p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">${buttons.map((b, i) => `<button class="${i ? 'secondary' : 'primary'}" id="scB${i}">${b.label}</button>`).join('')}</p>`);
@@ -158,6 +159,7 @@ export function hideBanner() { $('holeBanner').classList.remove('show'); }
 // ---------- players panel ----------
 export function renderPlayers(R, P, cur, order, holeN) {
   const holes = HOLE_SETS[R.setup.holes].map(n => HOLES[n - 1]);
+  $('playersPanel').classList.toggle('many', R.players.length > 4);
   $('playersPanel').innerHTML = order.map(id => {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
     const now = p.hs.done ? (p.hs.picked ? 'picked up' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';

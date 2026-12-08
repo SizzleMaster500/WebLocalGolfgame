@@ -445,6 +445,11 @@ export class Golfer {
     }
     this.placeHandBits();
   }
+  // shadows on or off (far away golfers don't cast any); remembers what it was set to
+  setShadows(on) {
+    if (this.shadowOn === on) return; this.shadowOn = on;
+    this.root.traverse(o => { if (o.isMesh) { if (o.userData.cs0 === undefined) o.userData.cs0 = o.castShadow; o.castShadow = on && o.userData.cs0; } });
+  }
   // fade the golfer out (a player who lost their connection), 1 = solid
   setFade(a) {
     if (this.fade === a) return; this.fade = a;

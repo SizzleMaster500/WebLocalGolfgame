@@ -7,7 +7,7 @@ import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MA
 import { getBag } from './bag.js';
 import { fmtDist, fmtShort, toUnits } from './units.js';
 import { buildRangeWorld, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
-import { createWorld, applyQuality, updateWorld, buildHorizon } from './render/scene.js';
+import { createWorld, applyQuality, updateWorld, buildHorizon, autoQuality } from './render/scene.js';
 import { buildTerrain } from './render/terrainMesh.js';
 import { GrassField } from './render/grass.js';
 import { buildVegetation } from './render/vegetation.js';
@@ -479,6 +479,7 @@ window.addEventListener('keydown', e => {
     else if (game.state !== 'menu') showMenu();
     return;
   }
+  if (k === 'f8') { e.preventDefault(); perfEl.classList.toggle('on'); return; }
   if (UI.ovOpen()) return;
   if (game.state === 'menu') return;
   if (game.mode === 'course' && course.keydown(e, k)) return;
@@ -612,6 +613,11 @@ function frame() {
   const now = performance.now(); let dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (game.slowT > 0) { game.slowT -= dt; dt *= 0.5; } // a moment of slow motion (knocked over by a cart)
   time += dt;
+  // a hidden tab draws nothing at all (the game's rules carry on with timers, see course/play.js)
+  if (document.hidden) return;
+  const tStart = performance.now(); perf.net = 0;
+  if (autoQuality(W, (now - (perf.lastNow || now)) / 1000)) { grass.setQuality(W.quality); if (course.active) course.setQuality(W.quality); }
+  perf.lastNow = now;
   fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
 
   if ((game.state === 'aim' || (game.state === 'address' && !swing.swinging)) && !UI.ovOpen()) {
@@ -632,11 +638,13 @@ function frame() {
   }
   if (game.state === 'flight' || game.state === 'rest') {
     if (game.camDelay > 0) { game.camDelay -= dt; if (game.camDelay <= 0) { rig.zoomTarget = 0; rig.setMode(settings.followBall ? 'flight' : 'address'); } }
+    const tp = performance.now();
     if (game.state === 'flight') updateFlight(dt);
     else {
       game.restT += dt;
       // a holed ball drops into the cup and stays at the bottom until the turn is over
       if (game.res.holed) { if (!game.cupDrop) game.cupDrop = makeCupDrop(game.res); cupDropFrame(game.cupDrop, game.restT); }
+      perf.phys = ema(perf.phys, performance.now() - tp);
       if (game.restT > 4.5 && settings.followBall && rig.mode === 'flight') { /* hold on the ball */ }
     }
     // follow-through
@@ -686,6 +694,7 @@ function frame() {
   const focus = (game.mode === 'course' && course.focus()) || (game.state === 'flight' || game.state === 'rest' ? ball.pos : game.pos);
   updateWorld(W, game.state === 'menu' ? new THREE.Vector3(0, 0, -30) : focus, time);
   // a few beers too many: the drunk screen pass (render/drunkFx.js), only while it's needed
+  const tDraw = performance.now();
   const dk = game.drunk;
   if (dk && dk.level > 0) {
     if (!drunkFx) drunkFx = new DrunkFx(renderer);
@@ -697,7 +706,25 @@ function frame() {
     if (drunkFx && drunkFx.target) drunkFx.dispose();
     renderer.render(scene, camera);
   }
+  const tEnd = performance.now();
+  perf.draw = ema(perf.draw, tEnd - tDraw); perf.upd = ema(perf.upd, tDraw - tStart - perf.net); perf.netS = ema(perf.netS, perf.net); perf.frame = ema(perf.frame, tEnd - tStart);
 }
+// ---------- performance panel (F8) ----------
+const perf = { phys: 0, net: 0, netS: 0, upd: 0, draw: 0, frame: 0, lastNow: 0, casters: 0, castT: 0 };
+const ema = (a, v) => a + (v - a) * 0.1;
+window.__perf = perf; // course/play.js adds its network time here
+const perfEl = document.createElement('pre'); perfEl.id = 'perfPanel'; document.body.appendChild(perfEl);
+setInterval(() => {
+  if (!perfEl.classList.contains('on')) return;
+  const i = renderer.info, now = performance.now();
+  if (now - perf.castT > 1000) { perf.castT = now; let n = 0; scene.traverseVisible(o => { if (o.isMesh && o.castShadow) n++; }); perf.casters = n; }
+  perfEl.textContent = [
+    `${$('fps').textContent || '-'}   frame ${perf.frame.toFixed(1)} ms`,
+    `draw calls ${i.render.calls}   triangles ${(i.render.triangles / 1000).toFixed(0)}k`,
+    `shadow casters ${W.sun.castShadow ? perf.casters : 'off'}   quality ${settings.quality}${settings.quality === 'auto' ? ' (level ' + W.autoLevel + ')' : ''}`,
+    `physics ${perf.phys.toFixed(2)}  network ${perf.netS.toFixed(2)}  updates ${perf.upd.toFixed(2)}  drawing ${perf.draw.toFixed(2)} ms`,
+  ].join('\n');
+}, 250);
 let drunkFx = null;
 
 // ---------- the course ----------

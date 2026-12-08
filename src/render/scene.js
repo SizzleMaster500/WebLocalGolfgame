@@ -4,11 +4,25 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mulberry32 } from '../physics.js';
 import { blobTexture } from './textures.js';
 
+// One directional light; its shadow area follows the camera and covers about 120 m (shadowRange is
+// half of that). shadowSize 0 = no shadows.
 export const QUALITY = {
-  low:    { pixelRatio: 1,   shadowSize: 1024, shadowRadius: 1.5, shadowRange: 40, grassDensity: 0.35, grassDist: 45, antialias: false },
-  medium: { pixelRatio: 1.5, shadowSize: 2048, shadowRadius: 2.5, shadowRange: 55, grassDensity: 0.65, grassDist: 65, antialias: true },
-  high:   { pixelRatio: 2,   shadowSize: 4096, shadowRadius: 3,   shadowRange: 70, grassDensity: 1.0,  grassDist: 85, antialias: true },
+  low:    { pixelRatio: 1,   shadowSize: 0,    shadowRadius: 1.5, shadowRange: 60, grassDensity: 0.35, grassDist: 45, antialias: false },
+  medium: { pixelRatio: 1.5, shadowSize: 1024, shadowRadius: 2,   shadowRange: 60, grassDensity: 0.65, grassDist: 65, antialias: true },
+  high:   { pixelRatio: 2,   shadowSize: 2048, shadowRadius: 3,   shadowRange: 60, grassDensity: 1.0,  grassDist: 85, antialias: true },
 };
+// "Auto" (the default) starts in the middle of these and steps down when the frame rate stays
+// under 50 for 3 s, and back up when it stays over 58: pixel ratio, grass, then shadows.
+export const AUTO_LEVELS = [
+  { pixelRatio: 2,    shadowSize: 2048, shadowRadius: 3,   shadowRange: 60, grassDensity: 1.0,  grassDist: 85, antialias: true },
+  { pixelRatio: 1.5,  shadowSize: 2048, shadowRadius: 2.5, shadowRange: 60, grassDensity: 0.8,  grassDist: 75, antialias: true },
+  { pixelRatio: 1.5,  shadowSize: 1024, shadowRadius: 2,   shadowRange: 60, grassDensity: 0.65, grassDist: 65, antialias: true },
+  { pixelRatio: 1.25, shadowSize: 1024, shadowRadius: 2,   shadowRange: 60, grassDensity: 0.5,  grassDist: 55, antialias: true },
+  { pixelRatio: 1,    shadowSize: 1024, shadowRadius: 1.5, shadowRange: 60, grassDensity: 0.4,  grassDist: 48, antialias: true },
+  { pixelRatio: 1,    shadowSize: 512,  shadowRadius: 1.5, shadowRange: 60, grassDensity: 0.3,  grassDist: 40, antialias: true },
+  { pixelRatio: 0.85, shadowSize: 0,    shadowRadius: 1.5, shadowRange: 60, grassDensity: 0.25, grassDist: 35, antialias: true },
+];
+const qualityOf = (world, name) => (name === 'auto' ? AUTO_LEVELS[world.autoLevel] : QUALITY[name] || QUALITY.medium);
 
 // Sun direction: low-ish and ahead-left of the range, so tree shadows are long.
 const SUN_ELEV = 30 * Math.PI / 180, SUN_AZ = -32 * Math.PI / 180; // azimuth 0 = straight down the range (-z)
@@ -16,7 +30,7 @@ export const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_ELEV), 
 export const FOG_COLOR = new THREE.Color(0xc4d8e6);
 
 export function createWorld(container, qualityName) {
-  const q = QUALITY[qualityName] || QUALITY.medium;
+  const q = qualityName === 'auto' ? AUTO_LEVELS[2] : QUALITY[qualityName] || QUALITY.medium;
   const renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -53,7 +67,7 @@ export function createWorld(container, qualityName) {
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
   scene.add(sun); scene.add(sun.target);
 
-  const world = { renderer, scene, camera, sky, sun, hemi, glow, glow2, quality: q, qualityName, shadowFocus: new THREE.Vector3() };
+  const world = { renderer, scene, camera, sky, sun, hemi, glow, glow2, quality: q, qualityName, shadowFocus: new THREE.Vector3(), autoLevel: 2, auto: { low: 0, high: 0, cool: 0 } };
   applyQuality(world, qualityName);
 
   function resize() {
@@ -65,11 +79,12 @@ export function createWorld(container, qualityName) {
 }
 
 export function applyQuality(world, name) {
-  const q = QUALITY[name] || QUALITY.medium;
+  const q = qualityOf(world, name);
   world.quality = q; world.qualityName = name;
   world.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
   const s = world.sun.shadow;
-  if (s.mapSize.x !== q.shadowSize) {
+  world.sun.castShadow = q.shadowSize > 0;
+  if (q.shadowSize > 0 && s.mapSize.x !== q.shadowSize) {
     s.mapSize.set(q.shadowSize, q.shadowSize);
     if (s.map) { s.map.dispose(); s.map = null; }
   }
@@ -79,10 +94,26 @@ export function applyQuality(world, name) {
 }
 
 // Called every frame: keep the shadow box centred on the action, the sky dome on the camera.
+// Auto quality: call once a frame with the frame time. Returns true when it changed the level.
+export function autoQuality(world, dt) {
+  if (world.qualityName !== 'auto' || dt <= 0) return false;
+  const a = world.auto, fps = 1 / dt;
+  a.cool = Math.max(0, a.cool - dt);
+  a.low = fps < 50 ? a.low + dt : 0;
+  a.high = fps > 58 ? a.high + dt : 0;
+  let lv = world.autoLevel;
+  if (a.low > 3 && lv < AUTO_LEVELS.length - 1 && !a.cool) lv++;
+  else if (a.high > 3 && lv > 0 && !a.cool) lv--;
+  if (lv === world.autoLevel) return false;
+  world.autoLevel = lv; a.low = a.high = 0; a.cool = 2;
+  applyQuality(world, 'auto');
+  return true;
+}
+
 export function updateWorld(world, focus, time) {
   const { sun, camera, sky, glow, glow2 } = world;
   // snap the shadow centre to whole shadow-map texels so shadows don't shimmer as it moves
-  const r = world.quality.shadowRange, texel = 2 * r / world.quality.shadowSize;
+  const r = world.quality.shadowRange, texel = 2 * r / (world.quality.shadowSize || 1024);
   const f = world.shadowFocus.copy(focus);
   // project focus into light space axes to snap
   const lx = new THREE.Vector3().crossVectors(SUN_DIR, new THREE.Vector3(0, 1, 0)).normalize();
