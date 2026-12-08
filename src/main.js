@@ -1,5 +1,7 @@
 // main.js: starts the game, runs the shot engine (aim, address, swing, flight) shared by the
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
+import * as CM from './render/clubModels.js';
+import { setFavicon } from './render/logo.js';
 import { DrunkFx } from './render/drunkFx.js';
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
@@ -29,6 +31,8 @@ const MAT_BALL = { x: bayX(MY_BAY) + 0.42, z: -0.35 }; // where the ball sits on
 
 // ---------- build the world ----------
 const W = createWorld($('game'), settings.quality);
+CM.setEnvironment(W.renderer, W.sky); // reflections for the shiny clubs, made once from the sky
+setFavicon();
 const { scene, camera, renderer } = W;
 const rangeWorld = buildRangeWorld();
 let world = rangeWorld;   // the world being played: the range, or the current hole

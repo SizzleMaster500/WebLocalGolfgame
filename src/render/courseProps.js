@@ -2,6 +2,7 @@
 // markers and the hole sign, the cart path (with bridges), white out-of-bounds stakes, the
 // clubhouse with its putting green, and a bench by the tee.
 import * as THREE from 'three';
+import { logoMaterial } from './logo.js';
 import { mulberry32 } from '../physics.js';
 import { Flag } from './rangeProps.js';
 import { signTexture } from './textures.js';
@@ -141,6 +142,8 @@ function buildClubhouse(group, world) {
   }
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.2), new THREE.MeshBasicMaterial({ map: signTexture(['FAIRWAY FRIENDS'], { w: 512, h: 96, bg: '#1d5a35', fg: '#ffffff', borderColor: '#f4f7f2' }) }));
   sign.position.set(0, 4.2, -6.12); sign.rotation.y = Math.PI; g.add(sign);
+  // our logo either side of the name
+  for (const sx of [-3.9, 3.9]) { const lg = new THREE.Mesh(new THREE.CircleGeometry(0.75, 32), logoMaterial(256, 'dark')); lg.position.set(sx, 4.2, -6.13); lg.rotation.y = Math.PI; g.add(lg); }
   const pole = box(0.12, 9, 0.12, trim, -13, 4.5, -9); g.add(pole);
   const flag = new Flag(0x1f7a3a, 9); flag.group.position.set(-13, 0, -9); g.add(flag.group);
   group.add(g);

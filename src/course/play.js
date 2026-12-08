@@ -1417,6 +1417,7 @@ export function createCourse(E) {
     for (const q of C.P) {
       const n = q.net; if (!n || mine(q) || q.rag) continue;
       const sm = sampleBuf(q.buf, performance.now() - 100);
+      q.golfer.setClubDetail(cam.position.distanceTo(q.golfer.root.position) < 16); // far away: the simple club
       if (q.inCart && n.inCart && n.cid === q.cid) { // driving: the cart follows them
         const k = q.cart;
         if (sm) { k.x = sm.c[0]; k.z = sm.c[1]; k.yaw = sm.c[2]; }

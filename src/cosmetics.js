@@ -21,15 +21,43 @@ export const COSMETICS = {
     blackout: { name: 'Blackout', wood: 0x15171a, fairwayWood: 0x15171a, face: 0x4a4f57, iron: 0x3a3e44, cavity: 0x1d2024, putter: 0x2a2d31, putterBack: 0x15171a, accent: 0x9cff57 },
     gold: { name: 'Gold', wood: 0x3a2a12, fairwayWood: 0x3a2a12, face: 0xe0c070, iron: 0xe6c66a, cavity: 0xb08a3a, putter: 0xe0c070, putterBack: 0x5a4320, accent: 0xffffff },
   },
+  // Club models: looks only. Every model of a club plays exactly the same (physics.js doesn't know them).
+  // Built by render/clubModels.js. Our own names and generic shapes, no real brands.
+  putters: {
+    blade: { name: 'Classic Blade', builder: 'blade' },          // heel-toe weighted blade, plumber's neck, one sight line
+    'blade-flow': { name: 'Flow Blade', builder: 'blade-flow' }, // slimmer, softer back, short slant neck, sight dot
+    wing: { name: 'Wing Mallet', builder: 'wing' },              // high-MOI mallet with two wings and a long line
+    fang: { name: 'Fork Mallet', builder: 'fang' },              // two prongs, open middle, two lines
+    round: { name: 'Half-Moon Mallet', builder: 'round' },       // rounded half-moon, one line, centre neck
+  },
+  drivers: {
+    classic: { name: 'Classic', builder: 'classic' },     // deep, rounded pear, glossy black crown
+    carbon: { name: 'Carbon', builder: 'carbon' },        // shallower, more triangular, carbon weave crown
+    retro: { name: 'Persimmon', builder: 'retro' },       // small, deep, wood grain, face insert
+  },
+  irons: {
+    blade: { name: 'Muscle Back', builder: 'blade' },
+    cavity: { name: 'Cavity Back', builder: 'cavity' },
+    wide: { name: 'Game Improvement', builder: 'wide' },
+  },
+  wedges: {
+    match: { name: 'Match the irons' },
+    tour: { name: 'Tour Wedge (raw)' },
+  },
+  finishes: {
+    chrome: { name: 'Chrome' }, satin: { name: 'Satin' }, black: { name: 'Black' }, copper: { name: 'Copper' }, gold: { name: 'Gold' },
+  },
   shafts: {
-    steel: { name: 'Steel', color: 0xc9ced6 },
-    graphite: { name: 'Graphite', color: 0x2b2f36 },
-    blue: { name: 'Blue graphite', color: 0x2a5bd7 },
+    steel: { name: 'Steel', color: 0xc9ced6, kind: 'steel' },
+    graphite: { name: 'Graphite black', color: 0x2b2f36, kind: 'graphite' },
+    blue: { name: 'Graphite colour', color: 0x2a5bd7, kind: 'graphite' },
   },
   grips: {
-    black: { name: 'Black', color: 0x1d1f23 },
-    red: { name: 'Red', color: 0xc8352a },
-    white: { name: 'White', color: 0xeeeeea },
+    black: { name: 'Black', color: 0x1d1f23, band: 0xffffff },
+    red: { name: 'Red', color: 0xc8352a, band: 0x1d1f23 },
+    white: { name: 'White', color: 0xeeeeea, band: 0x1d1f23 },
+    blue: { name: 'Blue', color: 0x2a5bd7, band: 0xffffff },
+    twotone: { name: 'Two-tone', color: 0x1d1f23, band: 0xe8412c },
   },
   bags: {
     classic: { name: 'Classic', body: 0x1f4e8c, trim: 0xffffff, pattern: 'band' },
@@ -46,7 +74,8 @@ export const COSMETICS = {
 };
 
 // The look every player starts with. The shirt follows the colour the player chose.
-export const DEFAULT_LOOK = { cap: 'white', trousers: 'navy', clubHeads: 'classic', shaft: 'steel', grip: 'black', bag: 'classic', cart: 'white' };
+export const DEFAULT_LOOK = { cap: 'white', trousers: 'navy', clubHeads: 'classic', shaft: 'steel', grip: 'black', bag: 'classic', cart: 'white',
+  driver: 'classic', iron: 'cavity', putter: 'blade', wedge: 'match', finishWoods: 'chrome', finishIrons: 'chrome', finishPutter: 'satin' };
 
 // Bag and cart looks given out by player number, so carts are easy to tell apart in local play
 const BAG_BY_PLAYER = ['classic', 'tour', 'forest', 'midnight'], CART_BY_PLAYER = ['white', 'green', 'red', 'blue'];
@@ -65,5 +94,14 @@ export function resolveLook(player = {}, index = 0) {
     grip: (C.grips[ids.grip] || C.grips.black).color,
     bag: C.bags[ids.bag] || C.bags.classic,
     cart: C.carts[ids.cart] || C.carts.white,
+    // the clubs (render/clubModels.js): models, finishes, shaft and grip
+    clubs: {
+      driver: C.drivers[ids.driver] ? ids.driver : 'classic', iron: C.irons[ids.iron] ? ids.iron : 'cavity', putter: C.putters[ids.putter] ? ids.putter : 'blade',
+      wedgeModel: C.wedges[ids.wedge] ? ids.wedge : 'match',
+      finishWoods: C.finishes[ids.finishWoods] ? ids.finishWoods : 'chrome', finishIrons: C.finishes[ids.finishIrons] ? ids.finishIrons : 'chrome', finishPutter: C.finishes[ids.finishPutter] ? ids.finishPutter : 'satin',
+      accent: parseInt(String(player.color || '#e8412c').replace('#', ''), 16) || 0xe8412c,
+      shaftKind: (C.shafts[ids.shaft] || C.shafts.steel).kind, shaftColor: (C.shafts[ids.shaft] || C.shafts.steel).color,
+      grip: (C.grips[ids.grip] || C.grips.black).color, gripBand: (C.grips[ids.grip] || C.grips.black).band,
+    },
   };
 }

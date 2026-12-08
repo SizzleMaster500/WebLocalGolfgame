@@ -5,6 +5,7 @@
 // the target is towards -Z, up is +Y. A left-handed golfer is the same model mirrored in X.
 import * as THREE from 'three';
 import { mergeStatic } from './render/merge.js';
+import * as CM from './render/clubModels.js';
 import { smooth } from './physics.js';
 import { resolveLook } from './cosmetics.js';
 
@@ -92,7 +93,9 @@ function elbow(S, H, pole) {
   return S.clone().addScaledVector(d, a).addScaledVector(p, h);
 }
 
-const kind2off = k => (k === 'wood' ? 0.06 : k === 'putter' ? 0.055 : 0.045);
+// the simple club's shared pieces (far away golfers)
+const SIMPLE = { shafts: new Map(), shaft(len) { const k = len.toFixed(2); if (!this.shafts.has(k)) this.shafts.set(k, new THREE.CylinderGeometry(0.0055, 0.0075, len - 0.25, 6)); return this.shafts.get(k); }, grip: new THREE.CylinderGeometry(0.0125, 0.011, 0.27, 8) };
+const kind2off = k => (k === 'wood' ? 0.06 : k === 'putter' ? 0.055 : 0.04); // heel to the middle of the face
 
 function buildClubHead(kind, id, L) {
   const g = new THREE.Group();
@@ -212,15 +215,28 @@ export class Golfer {
   setHanded(h) { this.handed = h; this.body.scale.x = h === 'left' ? -1 : 1; }
 
   // Rebuild the club and work out the stance (how far from the ball) for it.
+  // Far away golfers (and the preview of a bag) use the simple club; up close, the detailed one
+  // (render/clubModels.js, shared geometry). Switching is cheap: nothing new is built.
+  setClubDetail(full) {
+    if (this.clubDetail === full) return;
+    this.clubDetail = full;
+    if (this.clubId) { const id = this.clubId; this.clubId = null; this.setClub({ id, kind: this.clubKind }); }
+  }
   setClub(club) {
     if (this.clubId === club.id) return;
     this.clubId = club.id; this.clubKind = club.kind;
     const putt = club.kind === 'putter';
     const len = CLUB_LEN[club.id] || 0.95;
     while (this.club.children.length) this.club.remove(this.club.children[0]);
-    const shaft = mesh(new THREE.CylinderGeometry(0.0055, 0.0075, len - 0.25, 6), this.mats.shaft);
-    shaft.position.y = -(0.25 + (len - 0.25) / 2); this.club.add(shaft);
-    const grip = mesh(new THREE.CylinderGeometry(0.0125, 0.011, 0.27, 8), this.mats.grip); grip.position.y = -0.12; this.club.add(grip);
+    const full = this.clubDetail !== false && this.look.clubs;
+    if (full) { // shaft, grip, ferrule and hosel
+      this.club.add(CM.shaftAndGrip(len, this.look.clubs));
+      const h = CM.hosel(club.kind, Object.assign({ finish: club.kind === 'wood' ? this.look.clubs.finishWoods : this.look.clubs.finishIrons }, this.look.clubs));
+      if (club.kind !== 'putter') { h.position.y = -len; this.club.add(h); }
+    } else {
+      const shaft = mesh(SIMPLE.shaft(len), this.mats.shaft); shaft.position.y = -(0.25 + (len - 0.25) / 2); this.club.add(shaft);
+      const grip = mesh(SIMPLE.grip, this.mats.grip); grip.position.y = -0.12; this.club.add(grip);
+    }
     // posture for this club: more bend for short clubs, putter most upright arms
     this.tilt = putt ? 0.62 : club.kind === 'wood' ? 0.4 : club.kind === 'wedge' ? 0.52 : 0.46;
     this.stanceW = putt ? 0.16 : club.kind === 'wood' ? 0.29 : club.kind === 'wedge' ? 0.19 : 0.24;
@@ -241,7 +257,7 @@ export class Golfer {
     this.v.n.crossVectors(this.v.u, this.v.v).normalize();
     this.clubLen = len;
     // the head, turned so its sole sits flat at address
-    const head = buildClubHead(club.kind, club.id, this.look.clubHeads);
+    const head = full ? CM.clubHead(club, this.look.clubs) : buildClubHead(club.kind, club.id, this.look.clubHeads);
     head.position.y = -len;
     const phi = Math.atan2(this.v.u.x, -this.v.u.y); // shaft angle from vertical at address
     head.rotation.z = -phi;

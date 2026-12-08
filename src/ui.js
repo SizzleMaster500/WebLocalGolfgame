@@ -1,4 +1,5 @@
 // ui.js: the HUD (carry card, swing meters, key hints, bag, dispersion map) and the menus.
+import { logoDataURL } from './render/logo.js';
 import { settings, setSetting, saveSettings, localeUnits, DEFAULTS } from './settings.js';
 import { fmtDist, fmtShort, toUnits, unitLabel } from './units.js';
 import { CLUBS, carryAt, clubById } from './physics.js';
@@ -26,7 +27,7 @@ export const ovOpen = () => !$('overlay').classList.contains('hidden');
 
 export function showTitle(actions) {
   const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-  ov(`<h1>Fairway Friends</h1>
+  ov(`<h1 class="titleLogo"><img src="${logoDataURL('dark')}" alt="">Fairway Friends</h1>
   <p class="tag">Low-poly golf for you and your mates. Swing with the mouse.</p>
   ${coarse ? '<p style="background:#fff3cd;border-radius:10px;padding:10px"><b>Best on a computer with a mouse.</b> The swing needs a mouse or trackpad.</p>' : ''}
   <div class="menu">

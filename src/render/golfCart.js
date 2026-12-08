@@ -3,6 +3,8 @@
 // A/D (steer) and Shift (boost), can't go onto greens, tees, bunkers or into water, is slower in
 // the rough, and can drive itself along the cart path when called (C).
 import * as THREE from 'three';
+import { logoMaterial } from './logo.js';
+const LOGO_DISC = new THREE.CircleGeometry(0.13, 24);
 import { mergeStatic } from './merge.js';
 import { buildBag } from '../golfer.js';
 import { cartHits, cartBox } from '../course/collide.js';
@@ -23,6 +25,9 @@ export class GolfCart {
     const chassis = new THREE.Group(); g.add(chassis); this.chassis = chassis;
     chassis.add(box(1.2, 0.22, 2.4, trim, 0, 0.36, 0));                   // floor pan
     chassis.add(box(1.24, 0.5, 0.7, body, 0, 0.62, 0.95));                 // front cowl
+    // our logo on the front (light or dark, whichever shows up on the body colour)
+    const bc = new THREE.Color(C.body), dark = bc.r * 0.3 + bc.g * 0.59 + bc.b * 0.11 < 0.45;
+    const logo = new THREE.Mesh(LOGO_DISC, logoMaterial(128, dark ? 'light' : 'dark')); logo.position.set(0, 0.68, 1.302); chassis.add(logo);
     chassis.add(box(1.0, 0.25, 0.08, body, 0, 0.95, 0.62));                // dashboard
     chassis.add(box(1.24, 0.4, 0.9, body, 0, 0.58, -0.75));                // rear body
     chassis.add(box(1.1, 0.14, 0.55, seat, 0, 0.78, -0.2));               // bench seat

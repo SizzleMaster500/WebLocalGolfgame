@@ -274,3 +274,4 @@ table.card.tot{margin-top:10px}
 #bigMap canvas{flex:1;width:100%;min-height:0;border-radius:10px;cursor:crosshair}
 #bigMap p{color:#cfe3d4;font-size:12px;margin:6px 2px 0}
 #mapCanvas{cursor:crosshair}
+#ovBox h1.titleLogo{display:flex;align-items:center;gap:14px}#ovBox h1.titleLogo img{width:64px;height:64px}
