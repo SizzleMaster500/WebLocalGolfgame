@@ -8,6 +8,7 @@ import { mergeStatic } from './render/merge.js';
 import * as CM from './render/clubModels.js';
 import { smooth } from './physics.js';
 import { resolveLook } from './cosmetics.js';
+import { logoMaterial } from './render/logo.js';
 
 const SKIN = 0xf1c09a;
 const ARM_L = 0.62;                 // hub (between the shoulders) to hands
@@ -75,6 +76,72 @@ function placeShoe(f, x, y, z, yaw, pitch, bend = 0, roll = 0, out = new THREE.V
 }
 
 const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
+
+// ---------- clothes: built once, shared by every golfer ----------
+function canvasTex(w, h, draw, repeat) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
+  return t;
+}
+const CLOTH = {};
+function cloth() {
+  if (CLOTH.done) return CLOTH;
+  CLOTH.done = true;
+  // a light piqué knit: tiny raised dots (white, tinted by the shirt colour)
+  CLOTH.pique = canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; for (let y = 0; y < h; y += 4) for (let x = (y / 4 % 2) * 2; x < w; x += 4) g.fillRect(x, y, 2, 2); g.fillStyle = 'rgba(0,0,0,0.06)'; for (let y = 2; y < h; y += 4) g.fillRect(0, y, w, 1); }, 10);
+  // the cap's six panels: seams, and small stitched air holes near the top of each panel
+  CLOTH.capSeams = canvasTex(256, 64, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) { const x = (i / 6) * w; g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x - 1, 0, 2, h); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x - 3, 0, 1, h); g.fillRect(x + 2, 0, 1, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x + w / 12, h * 0.7, 1.6, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(0, 0, w, 3); // the band at the bottom edge
+  });
+  // the torso: a smooth lathe, narrower at the waist, tucked in at the belt (torso space, y up)
+  const prof = [[0.0, -0.07], [0.168, -0.065], [0.172, -0.02], [0.162, 0.06], [0.172, 0.18], [0.192, 0.3], [0.2, 0.4], [0.197, 0.47], [0.175, 0.53], [0.13, 0.575], [0.085, 0.598], [0.0, 0.6]].map(([r, y]) => new THREE.Vector2(r, y));
+  CLOTH.torso = new THREE.LatheGeometry(prof, 20); CLOTH.torso.scale(0.78, 1, 1.12); CLOTH.torso.computeVertexNormals();
+  // a small fold where the shirt tucks into the belt
+  CLOTH.tuck = new THREE.TorusGeometry(0.168, 0.008, 5, 20); CLOTH.tuck.rotateX(Math.PI / 2); CLOTH.tuck.scale(0.78, 1, 1.12); CLOTH.tuck.translate(0, -0.035, 0);
+  // the polo collar: a band round the neck and two flaps folded down at the front; a placket with buttons
+  CLOTH.collarBand = new THREE.CylinderGeometry(0.084, 0.09, 0.04, 16, 1, true); CLOTH.collarBand.translate(0, 0.6, 0);
+  const flap = new THREE.BoxGeometry(0.085, 0.006, 0.058); flap.translate(0.04, 0, 0);
+  CLOTH.flaps = [-1, 1].map(sd => { const f = flap.clone(); f.rotateY(-sd * 0.42); f.rotateZ(-0.9); f.translate(0.07, 0.598, sd * 0.03); return f; });
+  CLOTH.placket = new THREE.BoxGeometry(0.006, 0.11, 0.032); CLOTH.placket.rotateZ(0.35); CLOTH.placket.translate(0.135, 0.505, 0);
+  CLOTH.button = new THREE.SphereGeometry(0.0065, 6, 4);
+  // short sleeves, in the upper arm's unit space (the arm runs from the shoulder at y -0.5 to the elbow at +0.5):
+  // the sleeve covers the top half and widens a little to a hem
+  CLOTH.sleeve = new THREE.CylinderGeometry(1.22, 1.42, 0.52, 12, 1, true); CLOTH.sleeve.translate(0, -0.5 + 0.26, 0);
+  CLOTH.hem = new THREE.CylinderGeometry(1.48, 1.48, 0.07, 12, 1, true); CLOTH.hem.translate(0, -0.5 + 0.52, 0);
+  // the cap: a six-panel crown (lathe), a curved brim, a button and the strap at the back (cap space: x forward)
+  const cp = [[0.166, 0.0], [0.165, 0.035], [0.155, 0.08], [0.13, 0.12], [0.09, 0.148], [0.04, 0.162], [0.0, 0.166]].map(([r, y]) => new THREE.Vector2(r, y));
+  CLOTH.crown = new THREE.LatheGeometry(cp, 24);
+  { const p = CLOTH.crown.attributes.position; for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) p.setY(i, p.getY(i) * (1 + 0.08 * p.getX(i) / 0.166)); CLOTH.crown.computeVertexNormals(); } // a slightly taller front
+  CLOTH.button2 = new THREE.SphereGeometry(0.014, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2); CLOTH.button2.scale(1, 0.5, 1); CLOTH.button2.translate(0, 0.164, 0);
+  // the brim: a crescent in front of the crown, bent down at the sides and a little at the front
+  const outer = [], inner = [], N = 16;
+  for (let i = 0; i <= N; i++) { const t = -Math.PI / 2 + Math.PI * i / N; outer.push([0.05 + 0.2 * Math.cos(t), 0.152 * Math.sin(t)]); }
+  for (let i = N; i >= 0; i--) { const t = -1.15 + 2.3 * i / N; inner.push([0.166 * Math.cos(t), 0.166 * Math.sin(t)]); }
+  const bshape = new THREE.Shape(); [...outer, ...inner].forEach(([x, z], i) => (i ? bshape.lineTo(x, -z) : bshape.moveTo(x, -z)));
+  const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, p.getY(i) - 1.6 * z * z - Math.max(0, x - 0.17) * 0.25); } g.computeVertexNormals(); return g; };
+  const top = new THREE.ShapeGeometry(bshape, 4); top.rotateX(-Math.PI / 2); // face up
+  { const p = top.attributes.position, uv = top.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + 0.17) / 0.42, (p.getZ(i) + 0.17) / 0.34); }
+  CLOTH.brimTop = bend(top);
+  const under = new THREE.ShapeGeometry(bshape, 4); under.rotateX(Math.PI / 2); under.translate(0, -0.004, 0); // face down, a touch lower
+  { const p = under.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, -p.getZ(i)); } // (keep the same outline after flipping)
+  CLOTH.brimUnder = bend(under);
+  CLOTH.brimEdge = (() => { const pts = outer.map(([x, z]) => new THREE.Vector3(x, 0, z)); const c = new THREE.CatmullRomCurve3(pts); const t = new THREE.TubeGeometry(c, 24, 0.0028, 4, false); return bend(t); })();
+  // stitching on the brim, a line following the outer edge just inside it
+  CLOTH.stitch = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.setLineDash([3, 3]); g.lineWidth = 1.5; g.beginPath();
+    outer.forEach(([x, z], i) => { const X = 0.05 + (x - 0.05) * 0.86, Z = z * 0.86, u = (X + 0.17) / 0.42 * w, v = (1 - (Z + 0.17) / 0.34) * h; i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.stroke();
+  });
+  CLOTH.strap = new THREE.BoxGeometry(0.012, 0.016, 0.085); CLOTH.strap.translate(-0.163, 0.012, 0);
+  CLOTH.gap = new THREE.CircleGeometry(0.03, 10, 0, Math.PI); CLOTH.gap.rotateY(-Math.PI / 2); CLOTH.gap.translate(-0.166, 0.022, 0);
+  CLOTH.logoCap = new THREE.CircleGeometry(0.036, 20); CLOTH.logoChest = new THREE.CircleGeometry(0.03, 20);
+  CLOTH.buckle = new THREE.BoxGeometry(0.008, 0.032, 0.045);
+  return CLOTH;
+}
+const isDark = hex => { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 < 0.45; };
 const Y = new THREE.Vector3(0, 1, 0);
 // Stretch a unit cylinder between two points
 function setLimb(o, a, b, r) {
@@ -134,8 +201,13 @@ export class Golfer {
       shirt: mat(opts.shirt || this.look.shirt), trousers: mat(opts.trousers || this.look.trousers), skin: mat(SKIN),
       shoe: mat(this.look.shoe || 0xf7f7f2), shoeTrim: mat(this.look.shoeTrim || 0x2a2f3a), sole: mat(0xc9ccd0), cap: mat(opts.cap || this.look.cap), glove: mat(0xffffff), hair: mat(0x4a3322),
       dark: mat(0x1d1f23), shaft: mat(this.look.shaft), grip: mat(this.look.grip),
+      buckle: new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.9, roughness: 0.3 }),
     };
-    const M = this.mats;
+    const CL = cloth(), Mx = this.mats;
+    Mx.shirt.map = CL.pique; Mx.collar = mat(this.look.collar || opts.shirt || this.look.shirt, { map: CL.pique });
+    Mx.capCrown = mat(opts.cap || this.look.cap, { map: CL.capSeams }); Mx.brim = mat(this.look.brim || opts.cap || this.look.cap, { map: CL.stitch });
+    Mx.brimUnder = mat(new THREE.Color(this.look.brim || opts.cap || this.look.cap).multiplyScalar(0.55)); Mx.button = mat(0xf4f4f0);
+    const M = this.mats, CLT = cloth();
     // feet
     this.feet = [buildShoe(M), buildShoe(M)];
     this.feet.forEach(f => this.body.add(f));
@@ -146,30 +218,40 @@ export class Golfer {
     this.pelvis = new THREE.Group(); this.pelvis.position.set(-0.04, 0.93, 0); this.body.add(this.pelvis);
     const hips = mesh(new THREE.SphereGeometry(1, 12, 8), M.trousers); hips.scale.set(0.15, 0.13, 0.21); this.pelvis.add(hips);
     const belt = mesh(new THREE.CylinderGeometry(1, 1, 0.04, 12), M.dark); belt.scale.set(0.15, 1, 0.205); belt.position.y = 0.07; this.pelvis.add(belt);
+    const buckle = mesh(CLT.buckle, M.buckle, false); buckle.position.set(0.152, 0.07, 0); this.pelvis.add(buckle);
     // torso (child of the pelvis): tilts forward, then turns about the spine
     this.torso = new THREE.Group(); this.torso.position.set(0, 0.05, 0); this.pelvis.add(this.torso);
-    const chest = mesh(new THREE.CapsuleGeometry(0.2, 0.26, 4, 12), M.shirt); chest.scale.set(0.78, 1, 1.12); chest.position.y = 0.28; this.torso.add(chest);
-    const collar = mesh(new THREE.TorusGeometry(0.075, 0.022, 6, 12), M.shirt); collar.rotation.x = Math.PI / 2; collar.position.y = 0.56; this.torso.add(collar);
+    // the polo: a smooth body tucked in at the belt, a collar band with two flaps, a placket with buttons, our logo on the left chest
+    this.torso.add(mesh(CLT.torso, M.shirt), mesh(CLT.tuck, M.shirt, false), mesh(CLT.collarBand, M.collar));
+    CLT.flaps.forEach(f => this.torso.add(mesh(f, M.collar, false)));
+    this.torso.add(mesh(CLT.placket, M.collar, false));
+    for (const by of [0.535, 0.495]) { const b = mesh(CLT.button, M.button, false); b.position.set(0.15 - (0.535 - by) * 0.35, by, 0); this.torso.add(b); }
+    const chestLogo = new THREE.Mesh(CLT.logoChest, logoMaterial(64, isDark(this.look.shirt) ? 'light' : 'dark'));
+    chestLogo.position.set(0.152, 0.42, -0.085); chestLogo.rotation.set(0, Math.PI / 2, -0.1); this.torso.add(chestLogo); this.chestLogo = chestLogo;
     this.shoulderAnchors = [new THREE.Object3D(), new THREE.Object3D()]; // 0 = lead (target side, -Z), 1 = trail
     this.shoulderAnchors[0].position.set(0.0, 0.5, -0.22); this.shoulderAnchors[1].position.set(0.0, 0.5, 0.22);
     this.shoulderAnchors.forEach(a => this.torso.add(a));
-    const shoulderBalls = this.shoulderAnchors.map(a => { const s = mesh(new THREE.SphereGeometry(0.095, 10, 8), M.shirt); a.add(s); return s; });
+    const shoulderBalls = this.shoulderAnchors.map(a => { const s = mesh(new THREE.SphereGeometry(0.085, 10, 8), M.shirt); a.add(s); return s; }); // (inside the sleeve tops)
     this.hubAnchor = new THREE.Object3D(); this.hubAnchor.position.set(0, 0.48, 0); this.torso.add(this.hubAnchor);
     // head with cap
     this.head = new THREE.Group(); this.head.position.set(0.03, 0.66, 0); this.torso.add(this.head);
     const neck = mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), M.skin); neck.position.y = 0.0; this.head.add(neck);
     const skull = mesh(new THREE.SphereGeometry(0.155, 14, 12), M.skin); skull.position.set(0.02, 0.15, 0); this.head.add(skull);
     const hair = mesh(new THREE.SphereGeometry(0.158, 12, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.35), M.hair); hair.position.set(0.0, 0.15, 0); hair.rotation.z = 0.5; this.head.add(hair);
-    const capTop = mesh(new THREE.SphereGeometry(0.165, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.48), M.cap); capTop.position.set(0.02, 0.17, 0); this.head.add(capTop);
-    const brim = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.015, 14, 1, false, -Math.PI / 2, Math.PI), M.cap); brim.position.set(0.12, 0.19, 0); brim.rotation.z = -0.15; this.head.add(brim);
+    // the cap: six panels with seams, a button on top, a curved brim with stitching (darker underneath),
+    // the strap at the back, and our logo on the front. It sits down a little at the front.
+    const cap = new THREE.Group(); cap.position.set(0.02, 0.17, 0); cap.rotation.z = -0.1; this.head.add(cap);
+    cap.add(mesh(CLT.crown, M.capCrown), mesh(CLT.button2, M.capCrown, false), mesh(CLT.brimTop, M.brim), mesh(CLT.brimUnder, M.brimUnder, false), mesh(CLT.brimEdge, M.brim, false), mesh(CLT.strap, M.dark, false), mesh(CLT.gap, M.hair, false));
+    const capLogo = new THREE.Group(); capLogo.position.set(0.168, 0.058, 0); capLogo.rotation.z = 0.34;
+    const cl = new THREE.Mesh(CLT.logoCap, logoMaterial(128, this.look.capLogo || (isDark(opts.cap || this.look.cap) ? 'light' : 'dark'))); cl.rotation.y = Math.PI / 2; capLogo.add(cl); cap.add(capLogo);
     const nose = mesh(new THREE.SphereGeometry(0.03, 6, 5), M.skin); nose.position.set(0.17, 0.13, 0); this.head.add(nose);
     [-1, 1].forEach(s => { const ear = mesh(new THREE.SphereGeometry(0.035, 6, 5), M.skin); ear.position.set(0.0, 0.14, s * 0.155); this.head.add(ear); });
     // arms (positioned every frame by IK, in body space)
     this.arms = [0, 1].map(i => ({
-      upper: mesh(UNIT_CYL, M.shirt), fore: mesh(UNIT_CYL, M.skin), elbow: mesh(new THREE.SphereGeometry(0.052, 8, 6), M.skin),
+      upper: mesh(UNIT_CYL, M.skin), fore: mesh(UNIT_CYL, M.skin), elbow: mesh(new THREE.SphereGeometry(0.052, 8, 6), M.skin),
       hand: mesh(new THREE.SphereGeometry(0.058, 8, 6), i === 0 ? M.glove : M.skin),
     }));
-    this.arms.forEach(a => this.body.add(a.upper, a.fore, a.elbow, a.hand));
+    this.arms.forEach(a => { this.body.add(a.upper, a.fore, a.elbow, a.hand); a.upper.add(mesh(CLT.sleeve, M.shirt), mesh(CLT.hem, M.shirt, false)); }); // short sleeves ride on the upper arm
     // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
     this.handBits = new THREE.Group(); this.body.add(this.handBits);
     this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
@@ -202,6 +284,7 @@ export class Golfer {
   setLook(look) {
     this.look = look;
     this.mats.shirt.color.set(look.shirt); this.mats.trousers.color.set(look.trousers); this.mats.cap.color.set(look.cap);
+    this.mats.capCrown.color.set(look.cap); this.mats.brim.color.set(look.brim || look.cap); this.mats.brimUnder.color.set(new THREE.Color(look.brim || look.cap).multiplyScalar(0.55)); this.mats.collar.color.set(look.collar || look.shirt);
     this.mats.shaft.color.set(look.shaft); this.mats.grip.color.set(look.grip);
     const id = this.clubId; this.clubId = null; if (id) this.setClub({ id, kind: this.clubKind });
   }

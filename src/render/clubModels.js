@@ -101,7 +101,7 @@ function topSolid(shape, h, bevel, opts = {}) {
 }
 // A face outline (x, up) made into a solid of thickness t going back from the face (z = 0)
 function faceSolid(shape, t, bevel, opts = {}) {
-  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.0005, t - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 2, curveSegments: opts.curve || 14 });
+  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.0005, t - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: opts.segs || 1, curveSegments: opts.curve || 8 });
   g.translate(0, 0, bevel);
   return g;
 }
