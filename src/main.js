@@ -1,6 +1,8 @@
 // main.js: starts the game, runs the shot engine (aim, address, swing, flight) shared by the
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
 import * as CM from './render/clubModels.js';
+import { openLocker, lockerRender } from './lockerRoom.js';
+import { resolveLook } from './cosmetics.js';
 import { setFavicon } from './render/logo.js';
 import { DrunkFx } from './render/drunkFx.js';
 import * as THREE from 'three';
@@ -50,7 +52,7 @@ buildHorizon(rangeRoot, { x: 0, z: -150 });
 buildVegetation(rangeRoot, rangeWorld.scenery, rangeWorld);
 const props = buildRangeProps(rangeRoot, rangeWorld, settings.units);
 const grass = new GrassField(rangeRoot, rangeWorld, W.quality);
-const rangeGolfer = new Golfer({ shirt: settings.color });
+const rangeGolfer = new Golfer({ look: resolveLook({ color: settings.color, look: settings.look }) });
 rangeGolfer.setHanded(settings.handed);
 scene.add(rangeGolfer.root);
 const rangeBall = new Ball(scene);
@@ -281,7 +283,7 @@ function startFlight(res) {
   if (!c.putter) game.lastFull = c.id;
   SFX.playStrike(c.kind, r.power);
   // tracer for this shot, in the player's colour
-  const tr = new Tracer(scene, game.color === '#ffffff' ? '#ffe066' : game.color);
+  const tc = game.trail || game.color, tr = new Tracer(scene, tc === '#ffffff' ? '#ffe066' : tc); // the trail: the player's colour, or one picked in the Locker room
   tracers.push(tr); while (tracers.length > 3) tracers.shift().dispose();
   game.tracer = tr;
   aim.hide();
@@ -561,12 +563,22 @@ onSettingsChange((k) => {
   if (game.state !== 'menu') refreshHUD();
 });
 
+// ---------- the Locker room ----------
+// Your look: saved in the browser, shown on the range golfer, and (in a round) sent to the others
+function openMyLocker(back) {
+  openLocker({ name: settings.name, color: settings.color, handed: settings.handed, look: settings.look }, look => {
+    setSetting('look', look);
+    rangeGolfer.setLook(resolveLook({ color: settings.color, look }));
+    if (course.active) { course.changeMyLook(look); UI.closeOv(); } else back();
+  }, back);
+}
+
 // ---------- menus ----------
 function showMenu() {
   exitAddress();
   const hs = course.savedHost(); // an online game this computer was hosting when it closed
   UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound(),
-    hostResume: hs ? () => lobby.resumeHost(hs) : null, hostResumeText: hs ? hs.text : '' });
+    hostResume: hs ? () => lobby.resumeHost(hs) : null, hostResumeText: hs ? hs.text : '', locker: () => openMyLocker(showMenu) });
   if (game.mode === 'course' && course.active) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the round <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();
@@ -578,6 +590,10 @@ function showMenu() {
       if (course.hosting) { const f = document.createElement('button'); f.className = 'secondary'; f.innerHTML = 'Fix game'; f.title = 'Sends the game to everyone again'; f.onclick = () => course.fixGame(); m.insertBefore(f, l.nextSibling); }
       for (const id of ['mRange', 'mCourse', 'mOnline', 'mResume']) if ($(id)) $(id).style.display = 'none';
     }
+    // the Locker room during a round: not while it's your turn to hit
+    if ($('mLocker') && !course.lockerAllowed()) { $('mLocker').disabled = true; $('mLocker').title = 'After your shot'; }
+    {
+    }
   } else if (game.started) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the range <span>&#x25B6;</span>';
     b.onclick = () => UI.closeOv();
@@ -587,7 +603,7 @@ function showMenu() {
 }
 // Switch the engine to another world (the range, or a hole), and to the golfer and ball being played
 function setWorld(w) { world = w; }
-function setActor(g, b, handed, color) { golfer = g; ball = b; game.handed = handed; game.color = color; pathKey = ''; }
+function setActor(g, b, handed, color, trail) { golfer = g; ball = b; game.handed = handed; game.color = color; game.trail = trail || color; pathKey = ''; }
 function showRange(on) { rangeRoot.visible = on; grass.setEnabled(on); rangeGolfer.root.visible = on; rangeBall.setVisible(on); $('dispersion').classList.toggle('hidden', !on); }
 
 function startRange() {
@@ -700,7 +716,8 @@ function frame() {
   // a few beers too many: the drunk screen pass (render/drunkFx.js), only while it's needed
   const tDraw = performance.now();
   const dk = game.drunk;
-  if (dk && dk.level > 0) {
+  if (lockerRender(renderer)) { /* the Locker room's preview, instead of the course */ }
+  else if (dk && dk.level > 0) {
     if (!drunkFx) drunkFx = new DrunkFx(renderer);
     const roll = Math.sin(time * 0.6) * 0.022 * dk.level * dk.wobble, yaw = Math.sin(time * 0.37) * 0.012 * dk.level * dk.wobble;
     camera.rotateZ(roll); camera.rotateY(yaw); // the camera sways a little

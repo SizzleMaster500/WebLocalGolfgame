@@ -4,6 +4,7 @@ import { settings, setSetting } from '../settings.js';
 import { $, ov, esc, toast, SHIRT_COLORS, PLAYER_COLORS } from '../ui.js';
 import { Net, newRoomCode, joinLink, codeFromLink } from './net.js';
 import { showCourseSetup } from '../course/ui.js';
+import { sanitizeLook } from '../cosmetics.js';
 
 export const MAX_PLAYERS = 6; // online; on one computer it's LOCAL_MAX_PLAYERS (course/ui.js)
 
@@ -70,7 +71,7 @@ export function createLobby(course, back) {
       try { await net.host(code); } catch (e) {
         try { code = newRoomCode(); net.close(); net = new Net(); await net.host(code); } catch (e2) { ov(`<h2>Could not start an online game</h2><p>${esc(e2.message)}</p><p><button class="secondary" id="eBack">Back</button></p>`); $('eBack').onclick = menu; return; }
       }
-      const players = [{ name: me.name, color: me.color, handed: me.handed, owner: net.id }];
+      const players = [{ name: me.name, color: me.color, handed: me.handed, owner: net.id, look: me.look || settings.look }];
       const render = () => {
         const link = joinLink(code);
         ov(`<h2>Your online game</h2>
@@ -94,7 +95,7 @@ export function createLobby(course, back) {
         if (players.some(p => p.color === color)) color = PLAYER_COLORS.concat(SHIRT_COLORS).find(c => !players.some(p => p.color === c));
         const back = m.token && players.find(p => p.token === m.token);
         if (back) { back.owner = from; net.send('lobby', { players: players.map(strip) }); render(); return; } // the same guest again (a refresh)
-        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null });
+        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null, look: sanitizeLook(m.look) });
         toast(`<b>${esc(name)}</b> joined`); net.send('lobby', { players: players.map(strip) }); render();
       });
       net.on('peer-left', (m, from) => {
@@ -132,7 +133,7 @@ export function createLobby(course, back) {
       net.on('cancel', () => { ov('<h2>The host cancelled the game</h2><p><button class="secondary" id="eBack">Back</button></p>'); $('eBack').onclick = () => { leave(); back(); }; leave(); });
       net.on('starting', () => ov('<h2>Teeing off&hellip;</h2>'));
       course.joinOnline(net, () => { leave(); back(); }, () => net.send('hello', hello));
-      const hello = { name: me.name, color: me.color, handed: me.handed, token: tokenFor(code) };
+      const hello = { name: me.name, color: me.color, handed: me.handed, token: tokenFor(code), look: settings.look };
       net.send('hello', hello);
       wait();
     }

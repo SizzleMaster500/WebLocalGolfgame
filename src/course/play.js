@@ -29,7 +29,7 @@ import { fitFontSize } from '../render/signFit.js';
 import { Golfer, buildCan, buildBag } from '../golfer.js';
 import { mergeStatic } from '../render/merge.js';
 import { Ball } from '../render/ball.js';
-import { resolveLook } from '../cosmetics.js';
+import { resolveLook, sanitizeLook } from '../cosmetics.js';
 import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
@@ -87,7 +87,7 @@ export function createCourse(E) {
     C.P = C.R.players.map((rp, i) => {
       const look = resolveLook(rp, i);
       const golfer = new Golfer({ look }); golfer.setHanded(rp.handed); E.scene.add(golfer.root);
-      const ball = new Ball(E.scene); ball.setVisible(false);
+      const ball = new Ball(E.scene, look.ball); ball.setVisible(false); // their own ball (the marker over it stays in their colour)
       const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 7, 8, 1, true), new THREE.MeshBasicMaterial({ color: rp.color, transparent: true, opacity: 0.45, depthWrite: false }));
       beacon.renderOrder = 8; beacon.visible = false; E.scene.add(beacon);
       const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}<span class="nbr"></span></span>`;
@@ -98,7 +98,7 @@ export function createCourse(E) {
     });
     // Shared carts: one for every two players (at least 2), not tied to anyone. Anyone can drive any
     // free one (carts.js). Each starts in the colours of the first player whose bag is on it.
-    C.carts = Array.from({ length: CT.cartCount(C.P.length) }, (_, i) => { const k = new GolfCart(C.P[Math.min(C.P.length - 1, i * 2)].look, { bag: false }); k.id = i; E.scene.add(k.group); return k; });
+    C.carts = Array.from({ length: CT.cartCount(C.P.length) }, (_, i) => { const o = C.P[Math.min(C.P.length - 1, i * 2)]; const k = new GolfCart(o.look, { bag: false, plate: o.look.cart.plate || o.name }); k.id = i; E.scene.add(k.group); return k; });
     C.P.forEach((p, i) => { p.cart = C.carts[Math.floor(i / 2) % C.carts.length]; });
   }
   function disposePlayers() {
@@ -169,7 +169,7 @@ export function createCourse(E) {
     UI.closeOv();
     const rnd = Math.random;
     C.R = { v: 1, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
-      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, card: {}, picked: {} })), hole: null };
+      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     C.H = null; C.shown = {};
     begin();
     startHole(false);
@@ -181,7 +181,7 @@ export function createCourse(E) {
     if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
     UI.closeOv();
     C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
-      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, card: {}, picked: {} })), hole: null };
+      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     C.H = null; C.shown = {};
     send('start', { R: pubR() });
     begin(); startHole(false);
@@ -235,6 +235,7 @@ export function createCourse(E) {
       if (!net.isHost || !C.H || !C.world) return;
       const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
       const now = Date.now();
+      if (m.a === 'look') { C.R.players[m.pid].look = sanitizeLook(m.look); C.H.seq++; commit(); return; }
       if (m.a === 'cart') { if (applySeatOp(m)) { C.H.seq++; commit(); applySeats(); } return; }
       if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
       if ((m.a === 'ready' && RS.markReady(C.H, m.pid)) || (m.a === 'mulligan' && RS.applyMulligan(C.H, C.R, C.world, m.pid, now)) || (m.a === 'unplayable' && RS.applyUnplayable(C.H, C.R, C.world, m.pid, now))) commit();
@@ -283,7 +284,7 @@ export function createCourse(E) {
   // The host starts the same players on a new round (they're still connected)
   function playAgain() {
     if (!C.net || !C.net.isHost || !C.R) return;
-    const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner, token: rp.token })) });
+    const setup = Object.assign({}, C.R.setup, { players: C.R.players.filter(rp => !rp.left).map(rp => ({ name: rp.name, color: rp.color, handed: rp.handed, owner: rp.owner, token: rp.token, look: rp.look })) });
     const net = C.net; startOnline(setup, net);
   }
 
@@ -292,7 +293,7 @@ export function createCourse(E) {
   function remoteShot(m) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
     if (game.state === 'aim' || game.state === 'address') E.exitAddress();
-    E.setActor(p.golfer, p.ball, p.handed, p.color);
+    E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
     C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + (C.H && C.H.shot && C.H.shot.pid === p.id && C.H.phase === 'shotInFlight' ? 0 : 1), t0: performance.now(), dur: m.res.duration || 6 };
     noteStrike(p, m.res);
     game.lie = p.hs.lie; game.yaw = m.res.yaw;
@@ -435,7 +436,7 @@ export function createCourse(E) {
   function setupBeerCart(world) {
     if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     if (!beerOn() || !world.cartPath || world.cartPath.length < 4) return;
-    const look = resolveLook({ color: '#f2c230', look: { cart: 'green', cap: 'white', trousers: 'stone' } }, 2);
+    const look = resolveLook({ color: '#f2c230', look: { cartBody: 'green', cartRoof: 'white', cap: 'white', trousers: 'stone' } }, 2);
     const cart = new GolfCart(look); cart.maxSpeed = 4;
     // a sign on the roof
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 40; const x = cv.getContext('2d');
@@ -727,7 +728,7 @@ export function createCourse(E) {
       p.golfer.setFade(rp.away ? 0.35 : 1);
       p.tag.classList.toggle('away', !!rp.away);
     });
-    if (fresh) { renderBalls(); applySeats(); }
+    if (fresh) { C.P.forEach(p => refreshLook(p)); renderBalls(); applySeats(); }
     let did = fresh;
     // the result of the last shot (or a mulligan, an unplayable): once this screen's replay is over
     // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)
@@ -896,7 +897,7 @@ export function createCourse(E) {
     const me = ctlP();
     for (const q of C.P) if (q !== p && !(C.net && q === me) && (mine(q) || !q.net)) standGolfer(q);
     for (const q of C.P) q.beacon.visible = false;
-    E.setActor(p.golfer, p.ball, p.handed, p.color);
+    E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
     UI.hideCarryCard(); E.aim.clearClubTracer(); E.aim.hide();
     if (!mine(p)) { // someone else's turn (online): I keep moving my own golfer; I just can't hit yet
       game.lie = p.hs.lie;
@@ -1043,6 +1044,31 @@ export function createCourse(E) {
     const b = $('scB0'); if (b && C.shown.ready) { b.disabled = true; b.innerHTML = 'Ready &#x2714;'; }
   }
   setInterval(() => { if (C.active && C.net && C.H && C.H.phase === 'holeEnd') updateHoleEndWait(); }, 500);
+
+  // ---------- looks (the Locker room) ----------
+  // a player's look changed (theirs from the host's state, or mine): golfer, clubs, ball and bag again
+  function refreshLook(p) {
+    const rp = C.R.players[p.id], key = JSON.stringify(rp.look || null);
+    if (p.lookKey === undefined) { p.lookKey = key; return; }
+    if (p.lookKey === key) return;
+    p.lookKey = key;
+    p.look = resolveLook(rp, p.id);
+    p.golfer.setLook(p.look); p.ball.setStyle(p.look.ball);
+    const parent = p.bag.parent, pos = p.bag.position.clone();
+    if (parent) parent.remove(p.bag);
+    p.bag = buildBag(p.look); mergeStatic(p.bag, [], { colors: true }); p.bag.rotation.x = -0.25;
+    if (parent) { parent.add(p.bag); p.bag.position.copy(pos); }
+    if (C.cur === p.id) E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
+  }
+  // Save in the Locker room during a round: online the host checks it and tells everyone
+  function changeMyLook(look) {
+    const p = myPlayer(); if (!p) return;
+    if (C.net && !isHost()) { send('req', { a: 'look', pid: p.id, look: sanitizeLook(look) }); return; }
+    C.R.players[p.id].look = sanitizeLook(look);
+    if (C.H) { C.H.seq++; commit(); } else refreshLook(p);
+  }
+  // not while it's your turn to hit
+  const lockerAllowed = () => !(C.active && myPlayer() && C.cur === myPlayer().id && myTurn() && ['aim', 'address', 'flight'].includes(game.state));
 
   // ---------- shared carts: seats and bags (carts.js); the host decides who sits where ----------
   // the nearest cart within r metres of a player (on foot)
@@ -1856,7 +1882,7 @@ export function createCourse(E) {
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
-    startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
+    changeMyLook, lockerAllowed, startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },

@@ -1,28 +1,29 @@
-// cosmetics.js: every "look" in the game in one place: shirts, caps, trousers, club heads, shafts,
-// grips, bags and golf carts. The golfer, clubs, bag and cart read their colours from here, so a
-// new skin is just a new entry below. (Later: a Locker room screen to pick them, unlocked by
-// achievements, saved in localStorage and sent to the other players in online play.)
+// cosmetics.js: every "look" in the game in one place. The golfer, clubs, bag, cart and ball read
+// their colours and shapes from here, so a new skin is just a new entry below. Everything is
+// cosmetic only and unlocked from the start: no payments, no accounts, no loot boxes. Club models
+// are looks only: every model of a club plays exactly the same (physics.js never sees the look).
+// The Locker room (lockerRoom.js) picks them; a player's choices are their `look` (ids only), saved
+// in the browser and sent to the others online, where sanitizeLook() checks every id.
+// Our own names and generic shapes throughout: no real brands, logos or model names.
+
+// Colours to pick from (cloth, bags, carts)
+export const PALETTE = {
+  white: { name: 'White', color: 0xf4f4f0 }, black: { name: 'Black', color: 0x1d1f23 }, navy: { name: 'Navy', color: 0x24304f },
+  red: { name: 'Red', color: 0xd23a2a }, blue: { name: 'Blue', color: 0x2a6fd7 }, sky: { name: 'Sky', color: 0x6fb6e8 },
+  green: { name: 'Club green', color: 0x1f7a3a }, lime: { name: 'Lime', color: 0x9ccf3a }, yellow: { name: 'Yellow', color: 0xf2c230 },
+  orange: { name: 'Orange', color: 0xf0802a }, pink: { name: 'Pink', color: 0xec7aa8 }, purple: { name: 'Purple', color: 0x7d4fc9 },
+  grey: { name: 'Grey', color: 0x8a9099 }, stone: { name: 'Stone', color: 0xc9b99a }, charcoal: { name: 'Charcoal', color: 0x3b3f46 },
+  brown: { name: 'Brown', color: 0x6b4428 },
+};
+const pal = (id, fallback) => (PALETTE[id] || PALETTE[fallback]).color;
 
 export const COSMETICS = {
-  caps: {
-    white: { name: 'White cap', color: 0xffffff },
-    navy: { name: 'Navy cap', color: 0x24304f },
-    green: { name: 'Club green cap', color: 0x1f7a3a },
-    red: { name: 'Red cap', color: 0xd23a2a },
-  },
-  trousers: {
-    navy: { name: 'Navy', color: 0x2b3550 },
-    stone: { name: 'Stone', color: 0xc9b99a },
-    charcoal: { name: 'Charcoal', color: 0x3b3f46 },
-    white: { name: 'White', color: 0xeeeeea },
-  },
-  clubHeads: {
-    classic: { name: 'Classic', wood: 0x22262d, fairwayWood: 0x2c3e5a, face: 0xb8bec7, iron: 0xd7dde3, cavity: 0x8a96a3, putter: 0x9aa1aa, putterBack: 0x3a3f47, accent: 0xe8412c },
-    blackout: { name: 'Blackout', wood: 0x15171a, fairwayWood: 0x15171a, face: 0x4a4f57, iron: 0x3a3e44, cavity: 0x1d2024, putter: 0x2a2d31, putterBack: 0x15171a, accent: 0x9cff57 },
-    gold: { name: 'Gold', wood: 0x3a2a12, fairwayWood: 0x3a2a12, face: 0xe0c070, iron: 0xe6c66a, cavity: 0xb08a3a, putter: 0xe0c070, putterBack: 0x5a4320, accent: 0xffffff },
-  },
-  // Club models: looks only. Every model of a club plays exactly the same (physics.js doesn't know them).
-  // Built by render/clubModels.js. Our own names and generic shapes, no real brands.
+  // ---- the golfer ----
+  shirtPatterns: { plain: { name: 'Plain' }, stripes: { name: 'Thin stripes' }, twotone: { name: 'Two-tone shoulders' } },
+  caps: PALETTE, brims: Object.assign({ match: { name: 'Same as cap' } }, PALETTE), collars: Object.assign({ match: { name: 'Same as shirt' } }, PALETTE),
+  capLogos: { auto: { name: 'Automatic' }, light: { name: 'Light logo' }, dark: { name: 'Dark logo' } },
+  trousers: { navy: PALETTE.navy, stone: PALETTE.stone, charcoal: PALETTE.charcoal, white: PALETTE.white, black: PALETTE.black, grey: PALETTE.grey },
+  // ---- clubs (render/clubModels.js) ----
   putters: {
     blade: { name: 'Classic Blade', builder: 'blade' },          // heel-toe weighted blade, plumber's neck, one sight line
     'blade-flow': { name: 'Flow Blade', builder: 'blade-flow' }, // slimmer, softer back, short slant neck, sight dot
@@ -40,13 +41,9 @@ export const COSMETICS = {
     cavity: { name: 'Cavity Back', builder: 'cavity' },
     wide: { name: 'Game Improvement', builder: 'wide' },
   },
-  wedges: {
-    match: { name: 'Match the irons' },
-    tour: { name: 'Tour Wedge (raw)' },
-  },
-  finishes: {
-    chrome: { name: 'Chrome' }, satin: { name: 'Satin' }, black: { name: 'Black' }, copper: { name: 'Copper' }, gold: { name: 'Gold' },
-  },
+  wedges: { match: { name: 'Match the irons' }, tour: { name: 'Tour Wedge (raw)' } },
+  finishes: { chrome: { name: 'Chrome' }, satin: { name: 'Satin' }, black: { name: 'Black' }, copper: { name: 'Copper' }, gold: { name: 'Gold' } },
+  accents: PALETTE,
   shafts: {
     steel: { name: 'Steel', color: 0xc9ced6, kind: 'steel' },
     graphite: { name: 'Graphite black', color: 0x2b2f36, kind: 'graphite' },
@@ -59,49 +56,95 @@ export const COSMETICS = {
     blue: { name: 'Blue', color: 0x2a5bd7, band: 0xffffff },
     twotone: { name: 'Two-tone', color: 0x1d1f23, band: 0xe8412c },
   },
-  bags: {
-    classic: { name: 'Classic', body: 0x1f4e8c, trim: 0xffffff, pattern: 'band' },
-    tour: { name: 'Tour', body: 0xf4f4ef, trim: 0xd23a2a, pattern: 'stripes' },
-    forest: { name: 'Forest', body: 0x1f5a35, trim: 0xe8d9a8, pattern: 'band' },
-    midnight: { name: 'Midnight', body: 0x1b1d24, trim: 0xffd23f, pattern: 'stripes' },
+  // ---- bag ----
+  bagTypes: {
+    stand: { name: 'Stand bag' },     // slim, with two legs that fold out when it's put down
+    cart: { name: 'Cart bag' },       // rounder, more pockets
+    staff: { name: 'Tour staff bag' }, // big and shiny, with a large logo panel
   },
-  carts: {
-    white: { name: 'Clubhouse white', body: 0xf2f2ec, roof: 0x2b6e3a, seat: 0x4a3426, trim: 0x2b2f33 },
-    green: { name: 'Racing green', body: 0x1f6b3a, roof: 0xf2f2ec, seat: 0xe8d9a8, trim: 0x2b2f33 },
-    red: { name: 'Red', body: 0xc8352a, roof: 0x22262d, seat: 0x22262d, trim: 0x22262d },
-    blue: { name: 'Sky blue', body: 0x4aa6e0, roof: 0xf2f2ec, seat: 0x2b3550, trim: 0x2b2f33 },
+  bagPatterns: { plain: { name: 'Plain' }, band: { name: 'Band' }, stripes: { name: 'Stripes' }, twotone: { name: 'Two-tone' } },
+  bagColors: PALETTE,
+  // ---- cart ----
+  cartColors: PALETTE,
+  wheels: { standard: { name: 'Standard' }, chrome: { name: 'Chrome' } },
+  // ---- ball ----
+  balls: {
+    white: { name: 'White', color: 0xffffff }, yellow: { name: 'Yellow', color: 0xf6e04a }, orange: { name: 'Orange', color: 0xff9a3c },
+    pink: { name: 'Pink', color: 0xff8fc0 }, green: { name: 'Green', color: 0x7fe07a }, blue: { name: 'Blue', color: 0x6fb2ff },
+    mattered: { name: 'Matte red', color: 0xd8463a, matte: true }, panda: { name: 'Panda', color: 0xffffff, panda: true },
+  },
+  ballLines: Object.assign({ none: { name: 'No line' } }, PALETTE),
+  trails: Object.assign({ player: { name: 'My colour' } }, PALETTE),
+  // ---- older looks (the simple far-away clubs and the range) ----
+  clubHeads: {
+    classic: { name: 'Classic', wood: 0x22262d, fairwayWood: 0x2c3e5a, face: 0xb8bec7, iron: 0xd7dde3, cavity: 0x8a96a3, putter: 0x9aa1aa, putterBack: 0x3a3f47, accent: 0xe8412c },
   },
 };
 
-// The look every player starts with. The shirt follows the colour the player chose.
-export const DEFAULT_LOOK = { cap: 'white', trousers: 'navy', clubHeads: 'classic', shaft: 'steel', grip: 'black', bag: 'classic', cart: 'white',
-  driver: 'classic', iron: 'cavity', putter: 'blade', wedge: 'match', finishWoods: 'chrome', finishIrons: 'chrome', finishPutter: 'satin' };
+// The look every player starts with (ids). The shirt follows the colour the player chose.
+export const DEFAULT_LOOK = {
+  shirtPattern: 'plain', collar: 'match', cap: 'white', brim: 'match', capLogo: 'auto', trousers: 'navy',
+  driver: 'classic', iron: 'cavity', putter: 'blade', wedge: 'match', finishWoods: 'chrome', finishIrons: 'chrome', finishPutter: 'satin', accent: 'red',
+  shaft: 'steel', grip: 'black',
+  bagType: 'cart', bagColor: 'navy', bagTrim: 'white', bagPattern: 'band',
+  cartBody: 'white', cartRoof: 'green', cartSeat: 'brown', wheels: 'standard', plate: '',
+  ball: 'white', ballLine: 'none', trail: 'player',
+};
+// which list each look id is checked against
+const LISTS = {
+  shirtPattern: 'shirtPatterns', collar: 'collars', cap: 'caps', brim: 'brims', capLogo: 'capLogos', trousers: 'trousers',
+  driver: 'drivers', iron: 'irons', putter: 'putters', wedge: 'wedges', finishWoods: 'finishes', finishIrons: 'finishes', finishPutter: 'finishes', accent: 'accents',
+  shaft: 'shafts', grip: 'grips', bagType: 'bagTypes', bagColor: 'bagColors', bagTrim: 'bagColors', bagPattern: 'bagPatterns',
+  cartBody: 'cartColors', cartRoof: 'cartColors', cartSeat: 'cartColors', wheels: 'wheels', ball: 'balls', ballLine: 'ballLines', trail: 'trails',
+};
+// The number plate: up to 8 letters, numbers, spaces or dashes. (Drawn as text, never as HTML.)
+export const cleanPlate = t => String(t == null ? '' : t).toUpperCase().replace(/[^A-Z0-9 \-]/g, '').slice(0, 8);
 
-// Bag and cart looks given out by player number, so carts are easy to tell apart in local play
-const BAG_BY_PLAYER = ['classic', 'tour', 'forest', 'midnight'], CART_BY_PLAYER = ['white', 'green', 'red', 'blue'];
+// Check a look (yours, a saved one, or one sent by another player): anything unknown becomes the default
+export function sanitizeLook(look) {
+  const out = {}, src = look && typeof look === 'object' ? look : {};
+  for (const [k, list] of Object.entries(LISTS)) { const v = src[k]; out[k] = typeof v === 'string' && Object.prototype.hasOwnProperty.call(COSMETICS[list], v) ? v : DEFAULT_LOOK[k]; }
+  out.plate = cleanPlate(src.plate);
+  return out;
+}
+// A random look (the Locker room's Randomise)
+export function randomLook(rnd = Math.random) {
+  const out = {};
+  for (const [k, list] of Object.entries(LISTS)) { const ids = Object.keys(COSMETICS[list]); out[k] = ids[Math.floor(rnd() * ids.length)]; }
+  out.plate = ''; return out;
+}
+// The choices for one look id, as [id, name] (the Locker room's tiles)
+export const choicesFor = k => Object.entries(COSMETICS[LISTS[k]]).map(([id, v]) => [id, v.name, v.color]);
 
-// The full look for a player: { shirt, cap, trousers, clubHeads, shaft, grip, bag, cart } as colours
+// Bags and carts given out by player number when nobody chose (easy to tell apart in local play)
+const BAG_BY_PLAYER = [['navy', 'white'], ['white', 'red'], ['green', 'stone'], ['black', 'yellow']], CART_BY_PLAYER = [['white', 'green'], ['green', 'white'], ['red', 'black'], ['sky', 'white']];
+
+// The full look for a player, as colours and shapes
 export function resolveLook(player = {}, index = 0) {
-  const ids = Object.assign({}, DEFAULT_LOOK, { bag: BAG_BY_PLAYER[index % 4], cart: CART_BY_PLAYER[index % 4] }, player.look || {});
-  const C = COSMETICS;
+  const chosen = player.look || {};
+  const ids = sanitizeLook(Object.assign({}, DEFAULT_LOOK,
+    chosen.bagColor ? {} : { bagColor: BAG_BY_PLAYER[index % 4][0], bagTrim: BAG_BY_PLAYER[index % 4][1] },
+    chosen.cartBody ? {} : { cartBody: CART_BY_PLAYER[index % 4][0], cartRoof: CART_BY_PLAYER[index % 4][1] }, chosen));
+  const C = COSMETICS, shirt = player.color || '#e8412c', cap = pal(ids.cap, 'white');
+  const shirtHex = parseInt(String(shirt).replace('#', ''), 16) || 0xe8412c;
   return {
     ids,
-    shirt: player.color || '#e8412c',
-    cap: (C.caps[ids.cap] || C.caps.white).color,
-    trousers: (C.trousers[ids.trousers] || C.trousers.navy).color,
-    clubHeads: C.clubHeads[ids.clubHeads] || C.clubHeads.classic,
-    shaft: (C.shafts[ids.shaft] || C.shafts.steel).color,
-    grip: (C.grips[ids.grip] || C.grips.black).color,
-    bag: C.bags[ids.bag] || C.bags.classic,
-    cart: C.carts[ids.cart] || C.carts.white,
+    shirt, shirtPattern: ids.shirtPattern, collar: ids.collar === 'match' ? shirt : pal(ids.collar, 'white'),
+    cap, brim: ids.brim === 'match' ? cap : pal(ids.brim, 'white'), capLogo: ids.capLogo === 'auto' ? null : ids.capLogo,
+    trousers: pal(ids.trousers, 'navy'),
+    shaft: C.shafts[ids.shaft].color, grip: C.grips[ids.grip].color,
+    clubHeads: C.clubHeads.classic,
     // the clubs (render/clubModels.js): models, finishes, shaft and grip
     clubs: {
-      driver: C.drivers[ids.driver] ? ids.driver : 'classic', iron: C.irons[ids.iron] ? ids.iron : 'cavity', putter: C.putters[ids.putter] ? ids.putter : 'blade',
-      wedgeModel: C.wedges[ids.wedge] ? ids.wedge : 'match',
-      finishWoods: C.finishes[ids.finishWoods] ? ids.finishWoods : 'chrome', finishIrons: C.finishes[ids.finishIrons] ? ids.finishIrons : 'chrome', finishPutter: C.finishes[ids.finishPutter] ? ids.finishPutter : 'satin',
-      accent: parseInt(String(player.color || '#e8412c').replace('#', ''), 16) || 0xe8412c,
-      shaftKind: (C.shafts[ids.shaft] || C.shafts.steel).kind, shaftColor: (C.shafts[ids.shaft] || C.shafts.steel).color,
-      grip: (C.grips[ids.grip] || C.grips.black).color, gripBand: (C.grips[ids.grip] || C.grips.black).band,
+      driver: ids.driver, iron: ids.iron, putter: ids.putter, wedgeModel: ids.wedge,
+      finishWoods: ids.finishWoods, finishIrons: ids.finishIrons, finishPutter: ids.finishPutter,
+      accent: pal(ids.accent, 'red'), shaftKind: C.shafts[ids.shaft].kind, shaftColor: C.shafts[ids.shaft].color,
+      grip: C.grips[ids.grip].color, gripBand: C.grips[ids.grip].band,
     },
+    bag: { type: ids.bagType, body: pal(ids.bagColor, 'navy'), trim: pal(ids.bagTrim, 'white'), pattern: ids.bagPattern },
+    cart: { body: pal(ids.cartBody, 'white'), roof: pal(ids.cartRoof, 'green'), seat: pal(ids.cartSeat, 'brown'), trim: 0x2b2f33, wheels: ids.wheels, plate: ids.plate || '' },
+    ball: Object.assign({}, C.balls[ids.ball], { line: ids.ballLine === 'none' ? null : pal(ids.ballLine, 'red') }),
+    trail: ids.trail === 'player' ? shirt : '#' + pal(ids.trail, 'white').toString(16).padStart(6, '0'),
+    shirtHex,
   };
 }

@@ -141,6 +141,12 @@ function cloth() {
   CLOTH.buckle = new THREE.BoxGeometry(0.008, 0.032, 0.045);
   return CLOTH;
 }
+// shirt patterns: plain piqué, thin stripes, or plain with the shoulders in a second colour (Mx.shoulder)
+const shirtTexes = {};
+function shirtTex(pattern) {
+  const C = cloth(); if (pattern !== 'stripes') return C.pique;
+  return shirtTexes.stripes || (shirtTexes.stripes = canvasTex(32, 32, (g, w, h) => { g.drawImage(C.pique.image, 0, 0); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillRect(0, 12, w, 4); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 28, w, 2); }, 6));
+}
 const isDark = hex => { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 < 0.45; };
 const Y = new THREE.Vector3(0, 1, 0);
 // Stretch a unit cylinder between two points
@@ -204,7 +210,7 @@ export class Golfer {
       buckle: new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.9, roughness: 0.3 }),
     };
     const CL = cloth(), Mx = this.mats;
-    Mx.shirt.map = CL.pique; Mx.collar = mat(this.look.collar || opts.shirt || this.look.shirt, { map: CL.pique });
+    Mx.shirt.map = shirtTex(this.look.shirtPattern); Mx.shoulder = mat(this.look.shirtPattern === 'twotone' ? (this.look.collar || this.look.shirt) : (opts.shirt || this.look.shirt), { map: CL.pique }); Mx.collar = mat(this.look.collar || opts.shirt || this.look.shirt, { map: CL.pique });
     Mx.capCrown = mat(opts.cap || this.look.cap, { map: CL.capSeams }); Mx.brim = mat(this.look.brim || opts.cap || this.look.cap, { map: CL.stitch });
     Mx.brimUnder = mat(new THREE.Color(this.look.brim || opts.cap || this.look.cap).multiplyScalar(0.55)); Mx.button = mat(0xf4f4f0);
     const M = this.mats, CLT = cloth();
@@ -231,7 +237,7 @@ export class Golfer {
     this.shoulderAnchors = [new THREE.Object3D(), new THREE.Object3D()]; // 0 = lead (target side, -Z), 1 = trail
     this.shoulderAnchors[0].position.set(0.0, 0.5, -0.22); this.shoulderAnchors[1].position.set(0.0, 0.5, 0.22);
     this.shoulderAnchors.forEach(a => this.torso.add(a));
-    const shoulderBalls = this.shoulderAnchors.map(a => { const s = mesh(new THREE.SphereGeometry(0.085, 10, 8), M.shirt); a.add(s); return s; }); // (inside the sleeve tops)
+    const shoulderBalls = this.shoulderAnchors.map(a => { const s = mesh(new THREE.SphereGeometry(0.085, 10, 8), M.shoulder); a.add(s); return s; }); // (inside the sleeve tops)
     this.hubAnchor = new THREE.Object3D(); this.hubAnchor.position.set(0, 0.48, 0); this.torso.add(this.hubAnchor);
     // head with cap
     this.head = new THREE.Group(); this.head.position.set(0.03, 0.66, 0); this.torso.add(this.head);
@@ -243,7 +249,7 @@ export class Golfer {
     const cap = new THREE.Group(); cap.position.set(0.02, 0.17, 0); cap.rotation.z = -0.1; this.head.add(cap);
     cap.add(mesh(CLT.crown, M.capCrown), mesh(CLT.button2, M.capCrown, false), mesh(CLT.brimTop, M.brim), mesh(CLT.brimUnder, M.brimUnder, false), mesh(CLT.brimEdge, M.brim, false), mesh(CLT.strap, M.dark, false), mesh(CLT.gap, M.hair, false));
     const capLogo = new THREE.Group(); capLogo.position.set(0.168, 0.058, 0); capLogo.rotation.z = 0.34;
-    const cl = new THREE.Mesh(CLT.logoCap, logoMaterial(128, this.look.capLogo || (isDark(opts.cap || this.look.cap) ? 'light' : 'dark'))); cl.rotation.y = Math.PI / 2; capLogo.add(cl); cap.add(capLogo);
+    const cl = new THREE.Mesh(CLT.logoCap, logoMaterial(128, this.look.capLogo || (isDark(opts.cap || this.look.cap) ? 'light' : 'dark'))); cl.rotation.y = Math.PI / 2; capLogo.add(cl); cap.add(capLogo); this.capLogo = cl;
     const nose = mesh(new THREE.SphereGeometry(0.03, 6, 5), M.skin); nose.position.set(0.17, 0.13, 0); this.head.add(nose);
     [-1, 1].forEach(s => { const ear = mesh(new THREE.SphereGeometry(0.035, 6, 5), M.skin); ear.position.set(0.0, 0.14, s * 0.155); this.head.add(ear); });
     // arms (positioned every frame by IK, in body space)
@@ -251,7 +257,7 @@ export class Golfer {
       upper: mesh(UNIT_CYL, M.skin), fore: mesh(UNIT_CYL, M.skin), elbow: mesh(new THREE.SphereGeometry(0.052, 8, 6), M.skin),
       hand: mesh(new THREE.SphereGeometry(0.058, 8, 6), i === 0 ? M.glove : M.skin),
     }));
-    this.arms.forEach(a => { this.body.add(a.upper, a.fore, a.elbow, a.hand); a.upper.add(mesh(CLT.sleeve, M.shirt), mesh(CLT.hem, M.shirt, false)); }); // short sleeves ride on the upper arm
+    this.arms.forEach(a => { this.body.add(a.upper, a.fore, a.elbow, a.hand); a.upper.add(mesh(CLT.sleeve, M.shoulder), mesh(CLT.hem, M.shoulder, false)); }); // short sleeves ride on the upper arm
     // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
     this.handBits = new THREE.Group(); this.body.add(this.handBits);
     this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
@@ -285,6 +291,11 @@ export class Golfer {
     this.look = look;
     this.mats.shirt.color.set(look.shirt); this.mats.trousers.color.set(look.trousers); this.mats.cap.color.set(look.cap);
     this.mats.capCrown.color.set(look.cap); this.mats.brim.color.set(look.brim || look.cap); this.mats.brimUnder.color.set(new THREE.Color(look.brim || look.cap).multiplyScalar(0.55)); this.mats.collar.color.set(look.collar || look.shirt);
+    // the shirt pattern, the shoulders (two-tone), and the logos light or dark to show up on the cloth
+    this.mats.shirt.map = shirtTex(look.shirtPattern); this.mats.shirt.needsUpdate = true;
+    this.mats.shoulder.color.set(look.shirtPattern === 'twotone' ? (look.collar || look.shirt) : look.shirt);
+    if (this.chestLogo) this.chestLogo.material = logoMaterial(64, isDark(look.shirt) ? 'light' : 'dark');
+    if (this.capLogo) this.capLogo.material = logoMaterial(128, look.capLogo || (isDark(look.cap) ? 'light' : 'dark'));
     this.mats.shaft.color.set(look.shaft); this.mats.grip.color.set(look.grip);
     const id = this.clubId; this.clubId = null; if (id) this.setClub({ id, kind: this.clubKind });
   }
@@ -637,21 +648,38 @@ export class Golfer {
 }
 
 // A golf bag with the player's colours (cosmetics.js), standing upright: about 0.95 m tall
-export function buildBag(look) {
-  const B = look.bag, g = new THREE.Group();
-  const body = mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.85, 12), mat(B.body)); body.position.y = 0.45; g.add(body);
-  const trim = mat(B.trim);
-  if (B.pattern === 'stripes') for (let i = 0; i < 3; i++) { const r = mesh(new THREE.CylinderGeometry(0.153, 0.153, 0.04, 12), trim); r.position.y = 0.3 + i * 0.12; g.add(r); }
-  else { const r = mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.1, 12), trim); r.position.y = 0.78; g.add(r); }
-  const top = mesh(new THREE.TorusGeometry(0.15, 0.02, 6, 16), trim); top.rotation.x = Math.PI / 2; top.position.y = 0.88; g.add(top);
-  const pocket = mesh(new THREE.BoxGeometry(0.08, 0.35, 0.18), mat(B.body)); pocket.position.set(0.15, 0.4, 0); g.add(pocket);
-  // club heads poking out, with head covers on the woods
-  const H = look.clubHeads;
+// A golf bag in the player's colours (cosmetics.js), standing upright, about 0.95 m tall.
+// Three types: a slim stand bag with two legs (folded out when it's set down: legsOut), a rounder cart
+// bag with more pockets, and a big shiny tour staff bag with a large logo panel. Patterns: plain, a
+// band, stripes or two-tone. Our logo on the side. The clubs poking out use the simple heads.
+export function buildBag(look, opts = {}) {
+  const B = look.bag, g = new THREE.Group(), type = B.type || 'cart';
+  const body = type === 'staff' ? new THREE.MeshStandardMaterial({ color: B.body, metalness: 0.15, roughness: 0.28 }) : mat(B.body);
+  const trim = type === 'staff' ? new THREE.MeshStandardMaterial({ color: B.trim, metalness: 0.15, roughness: 0.3 }) : mat(B.trim);
+  const rTop = type === 'staff' ? 0.19 : type === 'stand' ? 0.12 : 0.15, rBot = type === 'staff' ? 0.17 : type === 'stand' ? 0.1 : 0.14, h = type === 'staff' ? 0.92 : 0.85;
+  const tube = mesh(new THREE.CylinderGeometry(rTop, rBot, h, 16), body); tube.position.y = 0.05 + h / 2; g.add(tube);
+  const ring = (y, hh, rr = rTop + 0.004) => { const r = mesh(new THREE.CylinderGeometry(rr, rr, hh, 16), trim); r.position.y = y; g.add(r); };
+  if (B.pattern === 'band') ring(0.05 + h * 0.86, 0.1);
+  else if (B.pattern === 'stripes') for (let i = 0; i < 3; i++) ring(0.3 + i * 0.12, 0.035, rTop - 0.006 + 0.01);
+  else if (B.pattern === 'twotone') { const half = mesh(new THREE.CylinderGeometry(rTop + 0.003, (rTop + rBot) / 2 + 0.003, h / 2, 16), trim); half.position.y = 0.05 + h * 0.75; g.add(half); }
+  const top = mesh(new THREE.TorusGeometry(rTop, 0.022, 6, 18), trim); top.rotation.x = Math.PI / 2; top.position.y = 0.05 + h; g.add(top);
+  const base = mesh(new THREE.CylinderGeometry(rBot + 0.006, rBot + 0.006, 0.06, 16), trim); base.position.y = 0.06; g.add(base);
+  // pockets: one on a stand bag, three on a cart bag, a big one on the staff bag
+  const pk = type === 'stand' ? [[0.4, 0.3]] : type === 'cart' ? [[0.32, 0.26], [0.58, 0.16], [0.44, 0.22]] : [[0.4, 0.38]];
+  pk.forEach(([y, hh], k) => { const a = k === 2 ? Math.PI : k === 1 ? -0.5 : 0, p = mesh(new THREE.BoxGeometry(0.07, hh, rTop * 1.2), body); p.position.set(Math.cos(a) * rTop, y, Math.sin(a) * rTop); p.rotation.y = -a; g.add(p); });
+  // the stand bag's legs: folded flat against the back, or out when it's set down
+  if (type === 'stand') for (const sd of [-1, 1]) { const leg = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.78, 6), mat(0x2b2f33)); leg.position.set(-rTop * 0.9 - (opts.legsOut ? 0.12 : 0), 0.45, sd * 0.06); leg.rotation.z = opts.legsOut ? -0.35 : -0.03; g.add(leg); }
+  // our logo on the side (a big panel on the staff bag)
+  const lr = type === 'staff' ? 0.11 : 0.07, logo = new THREE.Mesh(new THREE.CircleGeometry(lr, 20), logoMaterial(type === 'staff' ? 256 : 128, isDark(B.body) ? 'light' : 'dark'));
+  logo.position.set(0, 0.05 + h * 0.55, rTop + 0.004); g.add(logo);
+  // the clubs poking out, with head covers on the woods
+  const H = look.clubHeads || { iron: 0xd7dde3 };
   for (let i = 0; i < 9; i++) {
-    const a = i / 9 * Math.PI * 2, r = 0.08;
-    const shaft = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.25, 4), mat(look.shaft)); shaft.position.set(Math.cos(a) * r, 1.0, Math.sin(a) * r); g.add(shaft);
-    const head = i < 3 ? mesh(new THREE.SphereGeometry(0.045, 8, 6), mat(i === 0 ? B.trim : B.body)) : mesh(new THREE.BoxGeometry(0.05, 0.03, 0.02), mat(H.iron));
-    head.position.set(Math.cos(a) * r, 1.13, Math.sin(a) * r); g.add(head);
+    const a = i / 9 * Math.PI * 2, r = rTop * 0.55;
+    const shaft = mesh(BAGBITS.shaft, mat(look.shaft)); shaft.position.set(Math.cos(a) * r, 0.05 + h + 0.12, Math.sin(a) * r); g.add(shaft);
+    const head = i < 3 ? mesh(BAGBITS.cover, i === 0 ? trim : body) : mesh(BAGBITS.iron, mat(H.iron));
+    head.position.set(Math.cos(a) * r, 0.05 + h + 0.25, Math.sin(a) * r); g.add(head);
   }
   return g;
 }
+const BAGBITS = { shaft: new THREE.CylinderGeometry(0.006, 0.006, 0.25, 4), cover: new THREE.SphereGeometry(0.045, 8, 6), iron: new THREE.BoxGeometry(0.05, 0.03, 0.02) };

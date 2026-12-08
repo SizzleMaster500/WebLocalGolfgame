@@ -26,6 +26,7 @@ export const DEFAULTS = {
   watchShots: true,
   greenRead: 'key',        // green reading (rolling balls): 'off', 'key' (press G), 'auto' (on the green)        // online: the camera follows other players' shots, then comes back to you
   showFps: false,
+  look: null,              // your look from the Locker room (cosmetics.js ids); null = the defaults
   cheekyEmotes: true,
   cartKnock: true,
   drunkFx: 'on',            // drunk screen effects: 'on', 'subtle', 'off' (off keeps the tint but no wobble or sway)         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)

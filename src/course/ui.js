@@ -1,3 +1,4 @@
+import { openLocker } from '../lockerRoom.js';
 // course/ui.js: the screens and HUD pieces for a round: the setup screen, the scorecard, the
 // winner screen, the hole banner, the players panel and the hole map.
 import { settings, setSetting } from '../settings.js';
@@ -42,6 +43,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
         <input type="text" maxlength="14" data-i="${i}" class="pName" value="${esc(p.name)}">
         <span class="swatches small">${SHIRT_COLORS.map(c => `<button type="button" class="swatch ${c === p.color ? 'on' : ''}" data-i="${i}" data-c="${c}" style="background:${c}" aria-label="colour"></button>`).join('')}</span>
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
+        <button type="button" class="secondary lookBtn" data-i="${i}" title="Choose this player's clothes, clubs, bag, cart and ball">Look</button>
       </div>`).join('');
     ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
     <p class="small">${COURSE_NAME} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, S.tee), { round: true })} from the ${TEE_NAMES[S.tee].toLowerCase()} tees</p>
@@ -80,9 +82,16 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     for (let i = 0; i < S.count; i++) bindSeg('pHand' + i, v => { S.players[i].handed = v; });
     document.querySelectorAll('.pName').forEach(inp => inp.oninput = () => { S.players[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || DEFAULT_NAMES[+inp.dataset.i]; });
     document.querySelectorAll('.pRow .swatch').forEach(b => b.onclick = () => { S.players[+b.dataset.i].color = b.dataset.c; render(); });
+    // each player's look, in the Locker room (player 1's is your own, also used on the range and online)
+    document.querySelectorAll('.lookBtn').forEach(b => b.onclick = () => {
+      const i = +b.dataset.i, pl = S.players[i];
+      if (i === 0 && !pl.look) pl.look = settings.look;
+      openLocker(pl, look => { pl.look = look; if (i === 0) setSetting('look', look); saveSetup(S); render(); }, render);
+    });
     $('sStart').onclick = () => {
       saveSetup(S);
       if (S.players[0].name !== settings.name) setSetting('name', S.players[0].name);
+      if (!S.players[0].look) S.players[0].look = settings.look; // your own look
       onStart(JSON.parse(JSON.stringify(Object.assign({}, S, { players: S.players.slice(0, S.count), scoring: !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring }))));
     };
     $('sBack').onclick = onBack;

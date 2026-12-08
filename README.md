@@ -124,6 +124,18 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 - **Clubhouse:** the clubhouse and its putting green sit by the 1st and 10th tees and behind the 9th and 18th greens.
 - **How the holes load:** each hole is its own area. The next one loads (with its flyover) when you move on, rather than the whole course being one huge map. That keeps it quick in a browser.
 
+## The Locker room
+
+Choose your look from **Locker room** on the title screen (or the `Esc` menu during a round, except while it's your turn). In local play, each player has a **Look** button on the setup screen. On the left, a 3D preview of your golfer slowly turns (drag it to turn it yourself); the buttons under it show the driver, 7 iron, wedge, putter, bag, cart and ball up close.
+
+- **Golfer:** shirt (plain, thin stripes, two-tone shoulders), collar, cap and brim colours, a light or dark logo, trousers.
+- **Clubs:** driver (Classic, Carbon, Persimmon), irons (Muscle Back, Cavity Back, Game Improvement), wedges (match the irons, or a raw Tour Wedge), putter (Classic Blade, Flow Blade, Wing Mallet, Fork Mallet, Half-Moon Mallet), finishes for the woods, irons and putter (chrome, satin, black, copper, gold), paint fill, shaft and grip.
+- **Bag:** stand bag, cart bag or tour staff bag, with colours and patterns.
+- **Cart:** body, roof, seats, wheels, and a number plate (up to 8 characters).
+- **Ball:** white, yellow, orange, pink, green, blue, matte red or panda, an optional alignment line, and the colour of your shot trail. The marker over your ball and your dot on the map stay in your player colour.
+
+Everything is free and unlocked, and **looks only**: every club model plays exactly the same. **Save** keeps your look in this browser; online, everyone sees it (and anything unknown is replaced with the default). The cap, shirt, bags, carts and clubhouse carry our own Fairway Friends logo; there are no real brands anywhere.
+
 ## Playing online with friends
 
 1. On the title screen choose **Play online**, then **Host a game**. Pick the round (holes, tees, scoring and so on) and press **Create game**.

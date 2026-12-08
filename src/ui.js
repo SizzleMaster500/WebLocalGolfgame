@@ -36,6 +36,7 @@ export function showTitle(actions) {
     ${actions.resume ? `<button class="${actions.hostResume ? 'secondary' : 'primary'}" id="mResume">Resume round <span class="soon">${esc(actions.resumeText || '')}</span></button>` : ''}
     <button class="${actions.resume ? 'secondary' : 'primary'}" id="mCourse">Play a round <span>&#x26F3;</span></button>
     <button class="secondary" id="mOnline">Play online <span>&#x1F310;</span></button>
+    <button class="secondary" id="mLocker">Locker room <span>&#x1F455;</span></button>
     <button class="secondary" id="mOptions">Options and player</button>
     <button class="secondary" id="mHelp">How to play</button>
   </div>
@@ -46,6 +47,7 @@ export function showTitle(actions) {
   if ($('mHostResume')) $('mHostResume').onclick = actions.hostResume;
   if (actions.online) $('mOnline').onclick = actions.online;
   $('mOptions').onclick = () => showOptions(() => showTitle(actions));
+  if ($('mLocker')) $('mLocker').onclick = actions.locker || (() => {});
   $('mHelp').onclick = () => showHelp(() => showTitle(actions));
 }
 

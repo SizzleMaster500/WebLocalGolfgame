@@ -5,11 +5,26 @@ import { ballTexture, blobTexture } from './textures.js';
 export const BALL_R = 0.0214;
 let ballMap = null, shadowMap = null;
 
+const BALL_GEO = new THREE.SphereGeometry(BALL_R, 20, 14);
+// a ball's own texture: the dimples, plus black half-panels (panda) or a coloured line round the middle
+const styled = new Map();
+function styledBallTexture(st) {
+  const key = `${st.panda}:${st.line}`; if (styled.has(key)) return styled.get(key);
+  const base = ballMap.image, c = document.createElement('canvas'); c.width = base.width; c.height = base.height;
+  const g = c.getContext('2d'); g.drawImage(base, 0, 0); const w = c.width, h = c.height;
+  if (st.panda) { g.globalCompositeOperation = 'multiply'; g.fillStyle = '#222'; g.fillRect(0, 0, w / 4, h); g.fillRect(w / 2, 0, w / 4, h); g.globalCompositeOperation = 'source-over'; }
+  if (st.line != null) { g.fillStyle = '#' + st.line.toString(16).padStart(6, '0'); g.fillRect(0, h / 2 - h * 0.035, w, h * 0.07); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = ballMap.colorSpace; styled.set(key, t); return t;
+}
 export class Ball {
-  constructor(scene, color = 0xffffff) {
+  // style: a colour (number), or a ball from the Locker room: { color, matte, panda, line } (cosmetics.js).
+  // Every ball keeps its dimples; the marker over it and the map dot stay in the player's colour.
+  constructor(scene, style = 0xffffff) {
     ballMap = ballMap || ballTexture();
     shadowMap = shadowMap || blobTexture('rgba(0,0,0,0.6)', 'rgba(0,0,0,0)');
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 20, 14), new THREE.MeshLambertMaterial({ color, map: ballMap, emissive: 0x222222 }));
+    const st = typeof style === 'number' ? { color: style } : style || {};
+    const map = st.panda || st.line != null ? styledBallTexture(st) : ballMap;
+    this.mesh = new THREE.Mesh(BALL_GEO, new THREE.MeshLambertMaterial({ color: st.panda ? 0xffffff : st.color ?? 0xffffff, map, emissive: st.matte ? 0x000000 : 0x222222 }));
     this.mesh.castShadow = true;
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.shadow.renderOrder = 2;
@@ -17,6 +32,11 @@ export class Ball {
     scene.add(this.mesh, this.shadow, this.tee);
     this.pos = new THREE.Vector3(); this.teed = false; this.ground = 0;
     this.sink = 0; // metres below the surface: a holed ball drops down into the cup
+  }
+  // change the ball's look (the Locker room, mid-round)
+  setStyle(style) {
+    const st = typeof style === 'number' ? { color: style } : style || {}, m = this.mesh.material;
+    m.map = st.panda || st.line != null ? styledBallTexture(st) : ballMap; m.color.set(st.panda ? 0xffffff : st.color ?? 0xffffff); m.emissive.set(st.matte ? 0x000000 : 0x222222); m.needsUpdate = true;
   }
   set(x, y, z, groundY) { this.pos.set(x, y, z); this.ground = groundY; this.sink = 0; }
   update(camera) {
