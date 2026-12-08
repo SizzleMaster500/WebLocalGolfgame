@@ -13,6 +13,37 @@ import { cartHits, cartBox } from '../course/collide.js';
 const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
 function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
 
+// The beverage cart (after the real ones: a green canopy, a white insulated box bed and a glass display case of cold drinks at the back)
+function buildBeverageBody(chassis, body, trim, roofM) {
+  const white = lam(0xf3f4f0), steel = new THREE.MeshStandardMaterial({ color: 0xc9ced2, metalness: 0.8, roughness: 0.35 });
+  const glass = lam(0xbfe3f2, { transparent: true, opacity: 0.3 });
+  // long canopy over the seat and the display case, with a scalloped valance
+  chassis.add(box(1.42, 0.07, 2.55, roofM, 0, 2.08, -0.32));
+  chassis.add(box(1.42, 0.14, 0.05, body, 0, 1.97, 0.95)); chassis.add(box(1.42, 0.14, 0.05, body, 0, 1.97, -1.6));
+  for (const sx of [-0.71, 0.71]) chassis.add(box(0.05, 0.14, 2.55, body, sx, 1.97, -0.32));
+  // the box bed: an insulated white cabinet with a stainless counter
+  chassis.add(box(1.24, 0.62, 1.0, white, 0, 0.7, -0.78));
+  chassis.add(box(1.28, 0.04, 1.05, steel, 0, 1.03, -0.78));
+  for (const sx of [-0.4, 0, 0.4]) chassis.add(box(0.36, 0.5, 0.02, steel, sx, 0.68, -1.29)); // flush door panels at the back
+  // glass display case on top: frame, glass, two shelves of cans and bottles
+  const fz = -0.78;
+  for (const sx of [-0.57, 0.57]) for (const sz of [-0.26, 0.26]) chassis.add(box(0.04, 0.9, 0.04, steel, sx, 1.5, fz + sz));
+  chassis.add(box(1.2, 0.03, 0.56, steel, 0, 1.96, fz));
+  chassis.add(box(1.16, 0.64, 0.02, glass, 0, 1.52, fz + 0.27)); chassis.add(box(1.16, 0.64, 0.02, glass, 0, 1.52, fz - 0.27));
+  chassis.add(box(0.02, 0.64, 0.5, glass, -0.57, 1.52, fz)); chassis.add(box(0.02, 0.64, 0.5, glass, 0.57, 1.52, fz));
+  const drinks = [0xe8412c, 0x2a7bff, 0xffd23f, 0x2fa84f, 0xf4f4f0, 0xff8a1f];
+  for (const [sy, off] of [[1.07, 0], [1.46, 1]]) {
+    chassis.add(box(1.14, 0.025, 0.5, steel, 0, sy, fz));
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, off ? 0.16 : 0.13, 8), lam(drinks[(i * 2 + j + off) % drinks.length]));
+      can.position.set(-0.47 + i * 0.118, sy + (off ? 0.092 : 0.08), fz - 0.12 + j * 0.24); chassis.add(can);
+    }
+  }
+  // a little serving shelf out the side, and an ice-cooler lid on the other
+  chassis.add(box(0.05, 0.03, 0.5, steel, 0.67, 1.03, -0.78));
+  chassis.add(box(0.3, 0.22, 0.4, lam(0x2a7bff), -0.8, 0.92, -0.65));
+}
+
 const WHEEL_R = 0.24, WHEELBASE = 1.65;
 const MAX_SPEED = 13, BOOST_SPEED = 18, REVERSE_SPEED = 4;
 const BLOCKED = { green: 'Carts stay off the greens', tee: 'Carts stay off the tees', sand: 'No carts in the bunkers', water: "Carts don't float!", ob: 'That is out of bounds' };
@@ -40,16 +71,17 @@ export class GolfCart {
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.088), new THREE.MeshLambertMaterial({ map: t })); plate.position.set(0, 0.47, 1.302); chassis.add(plate);
     }
     chassis.add(box(1.0, 0.25, 0.08, body, 0, 0.95, 0.62));                // dashboard
-    chassis.add(box(1.24, 0.4, 0.9, body, 0, 0.58, -0.75));                // rear body
+    if (!opts.beverage) chassis.add(box(1.24, 0.4, 0.9, body, 0, 0.58, -0.75)); // rear body
     chassis.add(box(1.1, 0.14, 0.55, seat, 0, 0.78, -0.2));               // bench seat
     chassis.add(box(1.1, 0.5, 0.12, seat, 0, 1.08, -0.5));                 // seat back
     for (const sx of [-0.5, 0.5]) chassis.add(box(0.15, 0.08, 0.06, lam(0xfff6c8, { emissive: 0x554d20 }), sx, 0.72, 1.31)); // lamps
     // roof on four posts
     for (const sx of [-0.55, 0.55]) { chassis.add(box(0.05, 1.25, 0.05, trim, sx, 1.45, 0.62)); chassis.add(box(0.05, 1.35, 0.05, trim, sx, 1.4, -0.62)); }
-    chassis.add(box(1.35, 0.07, 1.9, roofM, 0, 2.08, -0.05));
+    if (opts.beverage) buildBeverageBody(chassis, body, trim, roofM);
+    else chassis.add(box(1.35, 0.07, 1.9, roofM, 0, 2.08, -0.05));
     chassis.add(box(0.03, 0.55, 1.0, lam(0xbfe3f2, { transparent: true, opacity: 0.35 }), 0, 1.55, 0.66).rotateY(Math.PI / 2)); // windscreen
     // the player's bag strapped on the back
-    if (opts.bag !== false) { const bag = buildBag(look); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag); }
+    if (opts.bag !== false && !opts.beverage) { const bag = buildBag(look); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag); }
     // wheels (front pair steer)
     const tyre = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.2, 14).rotateZ(Math.PI / 2), capG = new THREE.CylinderGeometry(0.12, 0.12, 0.21, 10).rotateZ(Math.PI / 2);
     this.wheels = []; this.steerPivots = [];

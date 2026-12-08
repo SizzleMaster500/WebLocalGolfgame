@@ -12,3 +12,4 @@ Everything else was made for this game and is generated in code when the page lo
 No third-party images, models or sound files are used yet. If CC0 assets are added later (for example from Kenney, Quaternius, Poly Haven or ambientCG), list each one here with its source link.
 
 - PeerJS 1.5.5 (https://peerjs.com), MIT licence: online play. Vendored in lib/peerjs/.
+- `assets/textures/green-grass.jpg`: the cut-grass photo the owner supplied for the greens, made into a seamless 1024 px tile (used in `src/render/terrainMesh.js`).

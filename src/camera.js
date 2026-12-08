@@ -8,6 +8,8 @@ import * as THREE from 'three';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
+// the orientation of a camera at eye looking at target, with this up
+const qLook = (eye, target, up) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, target, up));
 
 export class CameraRig {
   constructor(camera) {
@@ -46,7 +48,7 @@ export class CameraRig {
       // for a right-hander and the backswing goes to the right, like the mouse.
       // straight above the ball and club head, from the golfer's side (the phase 2 view)
       const center = new THREE.Vector3(b.x, b.y, b.z).addScaledVector(right, -s * 0.12).addScaledVector(f, 0.12);
-      const tp = center.clone(); tp.y += putt ? 1.5 : 2.0; tp.addScaledVector(right, -s * 0.05);
+      const tp = center.clone(); tp.y += putt ? 1.5 : 2.6; tp.addScaledVector(right, -s * 0.05); // full swings: high enough that the club never swings past the lens (putts stay low: higher puts the lens in the cap)
       const tl = center.clone();
       const tu = right.clone().multiplyScalar(s);
       // ease in and out; the camera rises a little mid-way so it never dips into the bay walls
@@ -54,8 +56,9 @@ export class CameraRig {
       pos.lerpVectors(bp, tp, z); pos.y += Math.sin(z * Math.PI) * 0.6;
       look.lerpVectors(bl, tl, z);
       up.lerpVectors(UP, tu, Math.min(1, z * 1.3)).normalize();
-      fov = 50 - z * 8;
+      fov = 50 - z * 13; // a narrower lens at the ball: the club fills the view without the view lurching about
       k = 7;
+      this.addr = { bl, tl, tu, z }; // the close-up is steered by orientation (below), not by an interpolated 'up' vector
     } else if (this.mode === 'flight') {
       const t = ctx.flightT, res = ctx.shot;
       const vel = ctx.ballVel || f;
@@ -106,7 +109,12 @@ export class CameraRig {
     if (this.pos.y < gy) this.pos.y = gy;
     cam.position.copy(this.pos);
     cam.up.copy(this.up);
-    cam.lookAt(this.look);
+    if (this.mode === 'address' && this.addr && this.addr.z > 0.001) {
+      // Between the view behind the golfer and the one above the ball, blend the camera's orientation (a slerp). Blending the
+      // 'up' vector instead turned the camera in odd directions when it looked almost straight down, so the club view lurched.
+      const A = this.addr;
+      cam.quaternion.copy(qLook(this.pos, A.bl, UP)).slerp(qLook(this.pos, A.tl, A.tu), A.z);
+    } else cam.lookAt(this.look);
     this.fov += (fov - this.fov) * (ctx.follow && ctx.follow.fovSnap ? 1 : damp(4, dt));
     if (Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
   }

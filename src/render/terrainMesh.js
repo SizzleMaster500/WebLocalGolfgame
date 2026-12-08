@@ -31,6 +31,19 @@ function buildSplat(world, b, SPLAT_RES = DEFAULT_SPLAT_RES) {
   return { A: mk(A), B: mk(B), origin: new THREE.Vector2(b.minX, b.minZ), size: new THREE.Vector2(w * SPLAT_RES, h * SPLAT_RES) };
 }
 
+// the cut-grass photo for the greens (a seamless 1024 px tile made from the picture the owner supplied)
+const GREEN_TEX_URL = new URL('../../assets/textures/green-grass.jpg', import.meta.url).href;
+const GREEN_MEAN_LUM = 0.1409; // its average brightness (linear), so it only adds detail around the green's own colour
+function greenPlaceholder() { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; }
+function loadGreenTexture(uniforms) {
+  if (typeof document === 'undefined') return;
+  new THREE.TextureLoader().load(GREEN_TEX_URL, tex => {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
+    uniforms.uGreenTex.value = tex; uniforms.uGreenMeanLum.value = GREEN_MEAN_LUM;
+  }, undefined, () => { /* no photo: the greens keep their plain colour */ });
+}
+
 export function createTerrainMaterial(splat, opts = {}) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const uniforms = {
@@ -41,7 +54,9 @@ export function createTerrainMaterial(splat, opts = {}) {
     uGreenChecker: { value: opts.greenPattern === 'plain' ? 0 : 1 },
     uCup: { value: new THREE.Vector3(0, 0, 0) },
     uMatColor: { value: new THREE.Color().setRGB(...(opts.matColor || [0.22, 0.50, 0.20])) }, // shader colour (linear)
+    uGreenTex: { value: greenPlaceholder() }, uGreenMeanLum: { value: 1 },
   };
+  loadGreenTexture(uniforms);
   mat.userData.uniforms = uniforms;
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uniforms);
@@ -57,6 +72,8 @@ uniform vec2 uSplatOrigin, uSplatSize;
 uniform float uStripeW;
 uniform vec3 uMatColor;
 uniform float uGreenChecker;
+uniform sampler2D uGreenTex; // the cut-grass photo (assets/textures/green-grass.jpg)
+uniform float uGreenMeanLum;
 uniform vec3 uCup; // x, z and radius of the hole cut in the green (radius 0: no hole)
 // soft 0/1 bands: a mowing pattern with blurred edges (soft: how wide the blend is, 0..0.5)
 float softBand(float v, float w, float soft) {
@@ -98,12 +115,20 @@ cFair *= 0.9 + 0.2 * nF.r; cFair *= 0.92 + 0.16 * nL.g;
 // with a fine low-contrast grain on top. uGreenChecker = 0 gives a plain cut.
 vec4 nG = texture2D(uNoise, xz * 2.3);
 vec2 dA = (sd + sp) * 0.70710678, dB = (sd - sp) * 0.70710678;
-float chk = abs(softBand(dot(xz, dA), 3.0, 0.16) - softBand(dot(xz, dB), 3.0, 0.16));
+float chk = abs(softBand(dot(xz, dA), 3.0, 0.07) - softBand(dot(xz, dB), 3.0, 0.07));
 float far = smoothstep(70.0, 190.0, distance(cameraPosition.xz, xz));
 chk = mix(chk, 0.5, far) * uGreenChecker + 0.5 * (1.0 - uGreenChecker);
 vec3 cGreen = mix(vec3(0.20, 0.50, 0.17), vec3(0.30, 0.66, 0.24), chk) * (0.97 + 0.05 * nG.r);
+// real cut grass: a photo of it, twice (about 1 m per tile for the blades, and a wider tiling over it to hide the repeat).
+// It only adds light and dark around the green's own colour. Far away the fine detail fades, so it doesn't shimmer.
+vec3 lumW = vec3(0.2126, 0.7152, 0.0722);
+float gl1 = dot(texture2D(uGreenTex, xz * 1.1).rgb, lumW) / uGreenMeanLum;
+float gl2 = dot(texture2D(uGreenTex, xz * 0.21 + vec2(0.37, 0.61)).rgb, lumW) / uGreenMeanLum;
+float nearG = 1.0 - smoothstep(25.0, 90.0, distance(cameraPosition.xz, xz));
+float gDetail = clamp(1.0 + (gl1 * gl2 - 1.0) * 1.6 * (0.3 + 0.7 * nearG), 0.5, 1.7);
+cGreen *= gDetail;
 // fringe / collar: a band of slightly longer grass round the green, darker and a little more yellow
-vec3 cFringe = vec3(0.27, 0.47, 0.12) * (0.92 + 0.14 * nF.r);
+vec3 cFringe = vec3(0.27, 0.47, 0.12) * (0.92 + 0.14 * nF.r) * (1.0 + (gDetail - 1.0) * 0.8);
 // rough: deep green with dry tan patches
 vec3 cRough = mix(vec3(0.17, 0.38, 0.10), vec3(0.25, 0.47, 0.12), nM.g);
 cRough = mix(cRough, vec3(0.55, 0.52, 0.27), smoothstep(0.58, 0.8, nL.b) * 0.55);
@@ -124,7 +149,7 @@ col *= 1.0 - 0.22 * (1.0 - smoothstep(uCup.z, uCup.z + 0.035, cupD)); // a thin 
 diffuseColor.rgb *= col;
 `);
   };
-  mat.customProgramCacheKey = () => 'terrain-splat-v6';
+  mat.customProgramCacheKey = () => 'terrain-splat-v7';
   return mat;
 }
 

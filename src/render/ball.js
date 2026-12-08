@@ -25,7 +25,7 @@ export class Ball {
     const st = typeof style === 'number' ? { color: style } : style || {};
     const map = st.panda || st.line != null ? styledBallTexture(st) : ballMap;
     this.mesh = new THREE.Mesh(BALL_GEO, new THREE.MeshLambertMaterial({ color: st.panda ? 0xffffff : st.color ?? 0xffffff, map, emissive: st.matte ? 0x000000 : 0x222222 }));
-    this.mesh.castShadow = true;
+    this.mesh.castShadow = true; this.sizeK = st.size || 1; // a bigger ball is only a look: the shot is always played with a regulation ball
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.shadow.renderOrder = 2;
     this.tee = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.002, 0.05, 6), new THREE.MeshLambertMaterial({ color: 0xff9f1c }));
@@ -36,12 +36,12 @@ export class Ball {
   // change the ball's look (the Locker room, mid-round)
   setStyle(style) {
     const st = typeof style === 'number' ? { color: style } : style || {}, m = this.mesh.material;
-    m.map = st.panda || st.line != null ? styledBallTexture(st) : ballMap; m.color.set(st.panda ? 0xffffff : st.color ?? 0xffffff); m.emissive.set(st.matte ? 0x000000 : 0x222222); m.needsUpdate = true;
+    m.map = st.panda || st.line != null ? styledBallTexture(st) : ballMap; m.color.set(st.panda ? 0xffffff : st.color ?? 0xffffff); m.emissive.set(st.matte ? 0x000000 : 0x222222); m.needsUpdate = true; this.sizeK = st.size || 1;
   }
   set(x, y, z, groundY) { this.pos.set(x, y, z); this.ground = groundY; this.sink = 0; }
   update(camera) {
     const d = camera.position.distanceTo(this.pos);
-    const k = Math.max(1, d / 14);                  // grow far away so it stays visible
+    const k = Math.max(this.sizeK, d / 14);         // grow far away so it stays visible
     this.mesh.scale.setScalar(k);
     const lift = this.teed ? 0.025 : 0;
     this.mesh.position.set(this.pos.x, Math.max(this.pos.y, this.ground) + BALL_R * k + lift - this.sink, this.pos.z);

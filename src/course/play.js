@@ -281,6 +281,17 @@ export function createCourse(E) {
     if (C.net.isHost) confirmBox('End the game for everyone?', 'You are the host: leaving ends the round for all players.', 'End the game', () => { send('ended', {}); clearHostSave(); setTimeout(done, 150); });
     else confirmBox('Leave the game?', 'The others carry on without you (you pick up on the remaining holes).', 'Leave game', done);
   }
+  // End a one-computer round early (the menu and the scorecard): show the card as it stands and clear the saved round.
+  function endRound() {
+    if (C.net || !C.active || !C.R) return;
+    confirmBox('End the round?', 'The scorecard so far is shown, and this round will not be saved to resume later.', 'End round', () => {
+      const R = C.R, n = C.world ? C.world.n : null, live = {};
+      for (const p of C.P) if (p.hs && p.hs.strokes && !p.hs.done) live[p.name] = p.hs.strokes;
+      clearSave();
+      E.exitAddress(); game.state = 'between'; E.refreshHints();
+      CU.showScorecard(R, n, live, 'Round ended', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
+    });
+  }
   // The host starts the same players on a new round (they're still connected)
   function playAgain() {
     if (!C.net || !C.net.isHost || !C.R) return;
@@ -345,6 +356,11 @@ export function createCourse(E) {
     for (const q of C.P) {
       const on = !q.rag && (mine(q) ? q === ctlP() && rfOn() : !!(q.net && q.net.rf));
       q.rfW = Math.max(0, Math.min(1, (q.rfW || 0) + (on ? dt : -dt) * 3));
+      // The rangefinder camera is first person, at my golfer's eye: hide my own golfer so the raised arms and the
+      // device never sit in front of the lens (others still see me holding it up).
+      const firstPerson = q === ctlP() && mine(q) && rfOn();
+      if (firstPerson) { q.golfer.root.visible = false; q.rfHidden = true; }
+      else if (q.rfHidden) { q.rfHidden = false; q.golfer.root.visible = !(C.R.players[q.id] && C.R.players[q.id].left); }
       if (q.rfW > 0 && !q.emo && !(q.drinkW > 0) && !q.rag) { q.rfT = (q.rfT || 0) + dt; q.golfer.applyEmote(9, q.rfT, q.rfW); }
       else if (q.rfW === 0 && q.golfer.rfDev.visible) q.golfer.applyEmote(-1, 0, 0);
     }
@@ -437,13 +453,13 @@ export function createCourse(E) {
     if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     if (!beerOn() || !world.cartPath || world.cartPath.length < 4) return;
     const look = resolveLook({ color: '#f2c230', look: { cartBody: 'green', cartRoof: 'white', cap: 'white', trousers: 'stone' } }, 2);
-    const cart = new GolfCart(look); cart.maxSpeed = 4;
+    const cart = new GolfCart(look, { beverage: true }); cart.maxSpeed = 4;
     // a sign on the roof
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 40; const x = cv.getContext('2d');
-    x.fillStyle = '#f2c230'; x.fillRect(0, 0, 128, 40); x.fillStyle = '#1f3d26'; x.textAlign = 'center'; x.font = `bold ${fitFontSize(26, 128 * 0.86, px => { x.font = `bold ${px}px sans-serif`; return x.measureText('\u{1F37A} BEER').width; })}px sans-serif`; x.fillText('\u{1F37A} BEER', 64, 30);
+    x.fillStyle = '#f2c230'; x.fillRect(0, 0, 128, 40); x.fillStyle = '#1f3d26'; x.textAlign = 'center'; x.font = `bold ${fitFontSize(26, 128 * 0.86, px => { x.font = `bold ${px}px sans-serif`; return x.measureText('\u{1F37A} DRINKS').width; })}px sans-serif`; x.fillText('\u{1F37A} DRINKS', 64, 30);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 1.2), [new THREE.MeshLambertMaterial({ map: tex }), new THREE.MeshLambertMaterial({ map: tex }), ...Array(4).fill(new THREE.MeshLambertMaterial({ color: 0xf2c230 }))]);
-    sign.position.set(0, 2.33, -0.05); cart.chassis.add(sign);
+    sign.position.set(0, 2.33, -0.32); cart.chassis.add(sign);
     E.scene.add(cart.group);
     const cp = world.cartPath, i = Math.floor(cp.length * 0.4), a = cp[i], b = cp[i + 1];
     cart.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)));
@@ -732,7 +748,9 @@ export function createCourse(E) {
     let did = fresh;
     // the result of the last shot (or a mulligan, an unplayable): once this screen's replay is over
     // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)
-    const replaying = game.state === 'flight' && C.replay && performance.now() - C.replay.t0 < C.replay.dur * 1000 + 1000;
+    // On one computer the result must wait for the ball to finish rolling: main.js sets the 'flight' state only
+    // AFTER onStrike() has applied the shot, so checking game.state here let "Gimme!" appear at the moment of the strike.
+    const replaying = !!C.replay && !C.replay.done && (game.state === 'flight' || !C.net) && performance.now() - C.replay.t0 < C.replay.dur * 1000 + 1000;
     if (H.msgNo && H.msgNo !== C.shown.msgNo && !(replaying && C.replay.no === H.msgNo)) {
       C.shown.msgNo = H.msgNo; showResult(H); did = true;
     }
@@ -991,7 +1009,7 @@ export function createCourse(E) {
   // a single computer, where the pause after the shot starts now (there's nobody else to wait for).
   function onShotEnd(res) {
     const r = C.replay, p = r ? C.P[r.pid] : curP();
-    C.lastReplay = r;
+    C.lastReplay = r; if (r) r.done = true; // the ball has stopped: the result (gimme, holed, distance) may show now
     if (p && mine(p)) { p.x = p.golfer.root.position.x; p.z = p.golfer.root.position.z; p.heading = res.yaw; }
     const H = C.H;
     C.restUntil = performance.now() + (H && H.shot ? Math.min(H.shot.pause, 2600) : 1500);
@@ -1829,7 +1847,7 @@ export function createCourse(E) {
   function toggleCard() {
     if (UI.ovOpen()) { if ($('ovBox').classList.contains('wide') && game.state !== 'between') { UI.closeOv(); $('ovBox').classList.remove('wide'); } return; }
     const live = {}; for (const p of C.P) if (p.hs && p.hs.strokes) live[p.name] = p.hs.strokes;
-    CU.showScorecard(C.R, C.world.n, live, 'Scorecard', [{ label: 'Close (Tab)', onClick: () => { UI.closeOv(); $('ovBox').classList.remove('wide'); } }].concat(C.net ? [{ label: 'Leave game', onClick: leaveOnline }] : []));
+    CU.showScorecard(C.R, C.world.n, live, 'Scorecard', [{ label: 'Close (Tab)', onClick: () => { UI.closeOv(); $('ovBox').classList.remove('wide'); } }].concat(C.net ? [{ label: 'Leave game', onClick: leaveOnline }] : [{ label: 'End round', onClick: endRound }]));
   }
   function mousedown(e) {
     if (!C.active) return false;
@@ -1883,7 +1901,7 @@ export function createCourse(E) {
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
     changeMyLook, lockerAllowed, startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
-    start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
+    start, resume, quit, endRound, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
     debug: () => C, camPos: () => E.camera.position,

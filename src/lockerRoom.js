@@ -14,11 +14,11 @@ import { resolveLook, sanitizeLook, randomLook, choicesFor, DEFAULT_LOOK, cleanP
 import { $, ov, esc, closeOv } from './ui.js';
 
 const TABS = [
-  ['Golfer', [['shirtPattern', 'Shirt'], ['collar', 'Collar'], ['cap', 'Cap'], ['brim', 'Brim'], ['capLogo', 'Cap logo'], ['trousers', 'Trousers']]],
+  ['Golfer', [['shirtPattern', 'Shirt'], ['collar', 'Collar'], ['cap', 'Cap'], ['brim', 'Brim'], ['capLogo', 'Cap logo'], ['trousers', 'Trousers'], ['bottoms', 'Bottoms'], ['hairStyle', 'Hair'], ['hairColor', 'Hair colour']]],
   ['Clubs', [['driver', 'Driver'], ['iron', 'Irons'], ['wedge', 'Wedges'], ['putter', 'Putter'], ['finishWoods', 'Woods finish'], ['finishIrons', 'Irons finish'], ['finishPutter', 'Putter finish'], ['accent', 'Paint fill'], ['shaft', 'Shaft'], ['grip', 'Grip']]],
   ['Bag', [['bagType', 'Type'], ['bagColor', 'Colour'], ['bagTrim', 'Trim'], ['bagPattern', 'Pattern']]],
   ['Cart', [['cartBody', 'Body'], ['cartRoof', 'Roof'], ['cartSeat', 'Seats'], ['wheels', 'Wheels'], ['plate', 'Number plate']]],
-  ['Ball', [['ball', 'Ball'], ['ballLine', 'Alignment line'], ['trail', 'Shot trail']]],
+  ['Ball', [['ball', 'Ball'], ['ballSize', 'Ball size'], ['ballLine', 'Alignment line'], ['trail', 'Shot trail']]],
 ];
 const VIEWS = { Driver: { club: 'D', kind: 'wood' }, '7 iron': { club: '7i', kind: 'iron' }, Wedge: { club: 'SW', kind: 'wedge' }, Putter: { club: 'P', kind: 'putter' }, Bag: 'bag', Cart: 'cart', Ball: 'ball' };
 const hex = c => '#' + c.toString(16).padStart(6, '0');

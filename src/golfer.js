@@ -120,9 +120,11 @@ function cloth() {
   // the brim: a crescent in front of the crown, bent down at the sides and a little at the front
   const outer = [], inner = [], N = 16;
   for (let i = 0; i <= N; i++) { const t = -Math.PI / 2 + Math.PI * i / N; outer.push([0.05 + 0.2 * Math.cos(t), 0.152 * Math.sin(t)]); }
-  for (let i = N; i >= 0; i--) { const t = -1.15 + 2.3 * i / N; inner.push([0.166 * Math.cos(t), 0.166 * Math.sin(t)]); }
+  for (let i = N; i >= 0; i--) { const t = -1.15 + 2.3 * i / N; inner.push([0.158 * Math.cos(t), 0.158 * Math.sin(t)]); } // the inner edge sits just inside the crown wall, so there is no gap
   const bshape = new THREE.Shape(); [...outer, ...inner].forEach(([x, z], i) => (i ? bshape.lineTo(x, -z) : bshape.moveTo(x, -z)));
-  const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, p.getY(i) - 1.6 * z * z - Math.max(0, x - 0.17) * 0.25); } g.computeVertexNormals(); return g; };
+  // The brim droops more the further it is from the crown, and not at all at its inner edge. (It used to droop by the sideways
+  // distance alone, so the inner edge dropped 3.5 cm at the sides, below the crown: the brim hung away from the cap.)
+  const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), d = Math.max(0, Math.hypot(x, z) - 0.166); p.setY(i, p.getY(i) - 3.4 * d * d - 0.35 * d * Math.min(1, Math.abs(z) / 0.1)); } g.computeVertexNormals(); return g; };
   const top = new THREE.ShapeGeometry(bshape, 4); top.rotateX(-Math.PI / 2); // face up
   { const p = top.attributes.position, uv = top.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + 0.17) / 0.42, (p.getZ(i) + 0.17) / 0.34); }
   CLOTH.brimTop = bend(top);
@@ -244,6 +246,8 @@ export class Golfer {
     const neck = mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), M.skin); neck.position.y = 0.0; this.head.add(neck);
     const skull = mesh(new THREE.SphereGeometry(0.155, 14, 12), M.skin); skull.position.set(0.02, 0.15, 0); this.head.add(skull);
     const hair = mesh(new THREE.SphereGeometry(0.158, 12, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.35), M.hair); hair.position.set(0.0, 0.15, 0); hair.rotation.z = 0.5; this.head.add(hair);
+    M.hairD = mat(0x4a3322, { side: THREE.DoubleSide }); // hair that hangs as a curtain (seen from both sides)
+    this.buildHair(); this.buildBottoms();
     // the cap: six panels with seams, a button on top, a curved brim with stitching (darker underneath),
     // the strap at the back, and our logo on the front. It sits down a little at the front.
     const cap = new THREE.Group(); cap.position.set(0.02, 0.17, 0); cap.rotation.z = -0.1; this.head.add(cap);
@@ -288,7 +292,7 @@ export class Golfer {
 
   // Apply a resolved look (see cosmetics.js): clothes, shaft, grip and club heads
   setLook(look) {
-    this.look = look;
+    this.look = look; this.buildHair(); this.buildBottoms();
     this.mats.shirt.color.set(look.shirt); this.mats.trousers.color.set(look.trousers); this.mats.cap.color.set(look.cap);
     this.mats.capCrown.color.set(look.cap); this.mats.brim.color.set(look.brim || look.cap); this.mats.brimUnder.color.set(new THREE.Color(look.brim || look.cap).multiplyScalar(0.55)); this.mats.collar.color.set(look.collar || look.shirt);
     // the shirt pattern, the shoulders (two-tone), and the logos light or dark to show up on the cloth
@@ -297,7 +301,40 @@ export class Golfer {
     if (this.chestLogo) this.chestLogo.material = logoMaterial(64, isDark(look.shirt) ? 'light' : 'dark');
     if (this.capLogo) this.capLogo.material = logoMaterial(128, look.capLogo || (isDark(look.cap) ? 'light' : 'dark'));
     this.mats.shaft.color.set(look.shaft); this.mats.grip.color.set(look.grip);
+    if (this.mats.skirt) this.mats.skirt.color.set(look.trousers);
     const id = this.clubId; this.clubId = null; if (id) this.setClub({ id, kind: this.clubKind });
+  }
+
+  // Hair: short (just the cap line), or long and loose, a ponytail, a long braid, or a bun (looks only)
+  buildHair() {
+    const M = this.mats, st = this.look.hairStyle || 'short', col = this.look.hairColor ?? 0x4a3322;
+    M.hair.color.set(col); M.hairD.color.set(col);
+    if (this.hairGroup) { this.head.remove(this.hairGroup); this.hairGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+    const g = new THREE.Group(); this.hairGroup = g; this.head.add(g);
+    const back = (sx, sy, sz, x, y) => { const m = mesh(new THREE.SphereGeometry(1, 12, 10), M.hair, false); m.scale.set(sx, sy, sz); m.position.set(x, y, 0); g.add(m); return m; };
+    if (st === 'long') {
+      back(0.1, 0.17, 0.158, -0.06, 0.13);
+      const cur = mesh(new THREE.CylinderGeometry(0.17, 0.115, 0.44, 14, 1, true, -Math.PI / 2 - 1.5, 3.0), M.hairD, false); cur.position.set(-0.005, 0.01, 0); g.add(cur);
+      const fall = mesh(new THREE.SphereGeometry(1, 10, 8), M.hair, false); fall.scale.set(0.045, 0.12, 0.15); fall.position.set(-0.115, -0.2, 0); g.add(fall);
+      for (const s of [-1, 1]) { const lock = mesh(new THREE.SphereGeometry(1, 8, 6), M.hair, false); lock.scale.set(0.05, 0.13, 0.03); lock.position.set(0.0, 0.0, s * 0.163); g.add(lock); } // strands beside the face
+    } else if (st === 'ponytail') {
+      back(0.095, 0.15, 0.15, -0.06, 0.15);
+      const tail = mesh(new THREE.CylinderGeometry(0.05, 0.016, 0.38, 8), M.hair, false); tail.position.set(-0.22, 0.0, 0); tail.rotation.z = -0.3; g.add(tail);
+      const tie = mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.03, 8), M.shirt, false); tie.position.set(-0.165, 0.14, 0); tie.rotation.z = -0.6; g.add(tie);
+    } else if (st === 'braid') {
+      back(0.1, 0.16, 0.152, -0.06, 0.14);
+      [[-0.16, 0.09, 0.046], [-0.18, 0.015, 0.044], [-0.185, -0.06, 0.04], [-0.18, -0.13, 0.036], [-0.17, -0.2, 0.03]].forEach(([x, y, r]) => { const b = mesh(new THREE.SphereGeometry(r, 8, 6), M.hair, false); b.position.set(x, y, 0); b.scale.y = 1.4; g.add(b); });
+    } else if (st === 'bun') {
+      back(0.09, 0.13, 0.15, -0.055, 0.17);
+      const bun = mesh(new THREE.SphereGeometry(0.075, 10, 8), M.hair, false); bun.position.set(-0.17, 0.25, 0); g.add(bun);
+    }
+  }
+  // Trousers, or a short skirt over them (a skort)
+  buildBottoms() {
+    if (this.skirt) { this.pelvis.remove(this.skirt); this.skirt.geometry.dispose(); this.skirt = null; }
+    if ((this.look.bottoms || 'trousers') !== 'skort') return;
+    const sk = mesh(new THREE.CylinderGeometry(0.2, 0.31, 0.3, 18, 1, true), this.mats.skirt || (this.mats.skirt = mat(this.look.trousers, { side: THREE.DoubleSide })), false);
+    sk.scale.set(0.78, 1, 1); sk.position.set(0, -0.1, 0); this.pelvis.add(sk); this.skirt = sk;
   }
 
   setColors(shirt, trousers, cap) {
@@ -323,10 +360,9 @@ export class Golfer {
     const len = CLUB_LEN[club.id] || 0.95;
     while (this.club.children.length) this.club.remove(this.club.children[0]);
     const full = this.clubDetail !== false && this.look.clubs;
-    if (full) { // shaft, grip, ferrule and hosel
-      this.club.add(CM.shaftAndGrip(len, this.look.clubs));
-      const h = CM.hosel(club.kind, Object.assign({ finish: club.kind === 'wood' ? this.look.clubs.finishWoods : this.look.clubs.finishIrons }, this.look.clubs));
-      if (club.kind !== 'putter') { h.position.y = -len; this.club.add(h); }
+    if (full) {
+      // the detailed shaft, grip and hosel are added below, once the shaft's angle is known: the head is shifted so the
+      // shaft really enters it (it used to end at the sole's corner, beside the head, with the head floating next to it)
     } else {
       const shaft = mesh(SIMPLE.shaft(len), this.mats.shaft); shaft.position.y = -(0.25 + (len - 0.25) / 2); this.club.add(shaft);
       const grip = mesh(SIMPLE.grip, this.mats.grip); grip.position.y = -0.12; this.club.add(grip);
@@ -352,12 +388,27 @@ export class Golfer {
     this.clubLen = len;
     // the head, turned so its sole sits flat at address
     const head = full ? CM.clubHead(club, this.look.clubs) : buildClubHead(club.kind, club.id, this.look.clubHeads);
-    head.position.y = -len;
     const phi = Math.atan2(this.v.u.x, -this.v.u.y); // shaft angle from vertical at address
-    head.rotation.z = -phi;
-    this.club.add(head);
-    head.add(this.clubHeadAnchor);
+    // The shaft's axis leans back from the head by phi. The head says where the shaft should enter it (userData.attach, in
+    // the head's own frame: x heel to toe, y up, z back from the face). Shift the head so the axis passes through that point.
+    const at = head.userData.attach, cosP = Math.cos(phi);
+    const xs = at ? at.x + at.y * Math.tan(phi) : 0, zs = at ? at.z : 0;
+    const inner = new THREE.Group(); inner.add(head); inner.position.set(-xs, 0, -zs);
+    const outer = new THREE.Group(); outer.add(inner); outer.position.y = -len; outer.rotation.z = -phi;
+    this.club.add(outer);
+    inner.add(this.clubHeadAnchor);
     this.clubHeadAnchor.position.set(kind2off(club.kind), 0.025, 0);
+    // the ball stays the same distance from the face, which moved by (-xs, -zs)
+    this.ballX = this.heelX + kind2off(club.kind) - xs; this.ballZ += zs;
+    if (full) {
+      const base = at ? at.y * 0.55 / cosP : 0; // the hosel starts inside the heel, a little above the sole
+      const tip = at ? (putt ? Math.max(0, at.y / cosP - 0.004) : base + 0.02) : 0; // the shaft stops inside the hosel (the neck on a putter)
+      this.club.add(CM.shaftAndGrip(len, this.look.clubs, tip));
+      if (!putt) {
+        const h = CM.hosel(club.kind, Object.assign({ finish: club.kind === 'wood' ? this.look.clubs.finishWoods : this.look.clubs.finishIrons }, this.look.clubs));
+        h.position.y = -len + base; this.club.add(h);
+      }
+    }
     this.pose(this.lastAlpha || 0);
   }
 

@@ -30,6 +30,15 @@ export function blobDist(t, x, z) {
   return Math.hypot(dx, dz) - r;
 }
 
+// The practice putting green beside the first bays: walk over to it (G) to roll putts at the cup.
+// It is a real, gently sloping green; the putter is only for here (never on the mats).
+export const PUTTING_GREEN = { x: -26, z: -16, r: 8.5, cupX: -24.6, cupZ: -17.4, name: 'Putting green',
+  lobes: [0.07, 1.3, 0.05, 4.1, 0.03, 2.2] };
+export function pgDist(x, z) {
+  const t = PUTTING_GREEN, dx = x - t.x, dz = z - t.z, a = Math.atan2(dz, dx), L = t.lobes;
+  return Math.hypot(dx, dz) - t.r * (1 + L[0] * Math.sin(2 * a + L[1]) + L[2] * Math.sin(3 * a + L[3]) + L[4] * Math.sin(5 * a + L[5]));
+}
+
 // Bunkers beside some targets
 export const BUNKERS = [
   { x: -21, z: -yd(140) + 5, r: 4.5 },
@@ -69,8 +78,17 @@ function baseHeight(x, z) {
   return h;
 }
 
+const PG_BASE = baseHeight(PUTTING_GREEN.x, PUTTING_GREEN.z);
 export function height(x, z) {
   let h = baseHeight(x, z);
+  { // the putting green: flat-ish with a gentle tilt and a soft swale, so putts break
+    const d = pgDist(x, z);
+    if (d < 4) {
+      const g = PUTTING_GREEN, dx = x - g.x, dz = z - g.z;
+      const flat = PG_BASE + 0.035 * dx - 0.02 * dz + 0.07 * Math.sin(dx * 0.35) * Math.cos(dz * 0.3);
+      h = lerp(h, flat, smooth(4, -0.5, d));
+    }
+  }
   for (const t of TARGETS) {
     const d = blobDist(t, x, z);
     if (d < 10) h += 0.5 * smooth(9, -1, d) + 0.1 * smooth(0, -3, d) * Math.sin(x * 0.25 + z * 0.2);
@@ -86,6 +104,7 @@ export function surf(x, z) {
   if (z > -2.2) return (Math.abs(x) < BAY_COUNT * BAY_SPACING / 2 + 1 && z < 2.2) ? 'mat' : 'rough';
   for (const b of BUNKERS) if (shapeDist(b, x, z) < 0) return 'sand';
   for (const t of TARGETS) { const d = blobDist(t, x, z); if (d < 0) return 'green'; if (d < 1.6) return 'fringe'; }
+  { const d = pgDist(x, z); if (d < 0) return 'green'; if (d < 1.6) return 'fringe'; }
   const hw = fieldHalfWidth(z), ax = Math.abs(x);
   if (z > RANGE.endZ && z < -6 && ax < hw) return 'fairway';
   if (ax < RANGE.netX + 14 && z > RANGE.endZ - 40) return 'rough';
@@ -145,6 +164,7 @@ export function buildRangeWorld() {
   const scenery = placeScenery();
   return {
     kind: 'range',
+    cupX: PUTTING_GREEN.cupX, cupZ: PUTTING_GREEN.cupZ, // the practice putting green's hole (the physics holes out only when a ball gets that close)
     height, surf, grad, normal,
     // only trees near the field can be hit; physics ignores the far wood
     trees: scenery.trees.filter(t => Math.abs(t.x) < 130 && t.z > -380),

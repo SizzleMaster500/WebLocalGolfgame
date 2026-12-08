@@ -64,13 +64,14 @@ Nothing needs building. Every file, including three.js in `lib/`, is served as i
 | Aim | `←` `→` (hold `Shift` for fine aim) |
 | Club | `↑` `↓`, `Shift` + mouse wheel, or click a club in the bag panel |
 | Next ball on your mat (after a shot) | `F` |
+| Putting green (and back to the mats) | `G` |
 | Overview (from behind the golfer) | `V` |
 | Fast-forward the ball | `Space` |
 | Follow the ball on/off | `T` |
 | Metres / yards | `U`, or the **m / yd** button top right |
 | Mute / Options / Menu | `M` / `O` / `Esc` |
 
-Every range shot is hit from your mat. Distances are in metres unless your browser is set to US English; the quick **m / yd** button switches everything (boards, carry card, bag, wind, shot map).
+Every full shot is hit from your mat; the putter is only for the **practice putting green** beside the bays (`G` walks you over, `F` rolls a new putt, `G` walks you back). Range balls and the shot map are coloured by club, so you can tell which club went where. Distances are in metres unless your browser is set to US English; the quick **m / yd** button switches everything (boards, carry card, bag, wind, shot map).
 
 In **Options** you can also set your name and shirt colour, play left-handed (which mirrors the swing and the golfer), switch to the old vertical swing (pull down, push up), set the graphics quality (low, medium or high), and pick which 14 clubs go in your bag. All 15 clubs are available; the default bag leaves out the 3 Iron.
 
@@ -83,7 +84,7 @@ Choose **Play a round** on the title screen. Pick:
 - the scoring: stroke play, Stableford, or match play for 2 players
 - whether gimmes, wind and the double-par pick-up are on, and the units
 
-Each hole starts with a short flyover; click to skip it. Everyone tees off in order of honours (the lowest score on the last hole goes first). After that, whoever is furthest from the hole plays next. The camera follows whoever's turn it is, and their ball has a coloured beacon over it.
+Each hole starts with a short flyover; click to skip it. Everyone tees off in order of honours (the lowest score on the last hole goes first). After that, whoever is furthest from the hole plays next. The camera follows whoever's turn it is, and their ball has a coloured beacon over it. On one computer you can stop early with **End round** (in the `Esc` menu or on the scorecard): it shows the card so far and doesn't keep the round to resume.
 
 | Action | Control |
 |---|---|
@@ -128,11 +129,11 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 
 Choose your look from **Locker room** on the title screen (or the `Esc` menu during a round, except while it's your turn). In local play, each player has a **Look** button on the setup screen. On the left, a 3D preview of your golfer slowly turns (drag it to turn it yourself); the buttons under it show the driver, 7 iron, wedge, putter, bag, cart and ball up close.
 
-- **Golfer:** shirt (plain, thin stripes, two-tone shoulders), collar, cap and brim colours, a light or dark logo, trousers.
+- **Golfer:** shirt (plain, thin stripes, two-tone shoulders), collar, cap and brim colours, a light or dark logo, trousers or a skort, and hair (short, long, ponytail, braid or bun) in eight colours.
 - **Clubs:** driver (Classic, Carbon, Persimmon), irons (Muscle Back, Cavity Back, Game Improvement), wedges (match the irons, or a raw Tour Wedge), putter (Classic Blade, Flow Blade, Wing Mallet, Fork Mallet, Half-Moon Mallet), finishes for the woods, irons and putter (chrome, satin, black, copper, gold), paint fill, shaft and grip.
 - **Bag:** stand bag, cart bag or tour staff bag, with colours and patterns.
 - **Cart:** body, roof, seats, wheels, and a number plate (up to 8 characters).
-- **Ball:** white, yellow, orange, pink, green, blue, matte red or panda, an optional alignment line, and the colour of your shot trail. The marker over your ball and your dot on the map stay in your player colour.
+- **Ball:** white, yellow, orange, pink, green, blue, matte red or panda, a size (regulation up to a beach ball, the physics always uses a regulation ball), an optional alignment line, and the colour of your shot trail. The marker over your ball and your dot on the map stay in your player colour.
 
 Everything is free and unlocked, and **looks only**: every club model plays exactly the same. **Save** keeps your look in this browser; online, everyone sees it (and anything unknown is replaced with the default). The cap, shirt, bags, carts and clubhouse carry our own Fairway Friends logo; there are no real brands anywhere.
 

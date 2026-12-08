@@ -22,6 +22,12 @@ export const COSMETICS = {
   shirtPatterns: { plain: { name: 'Plain' }, stripes: { name: 'Thin stripes' }, twotone: { name: 'Two-tone shoulders' } },
   caps: PALETTE, brims: Object.assign({ match: { name: 'Same as cap' } }, PALETTE), collars: Object.assign({ match: { name: 'Same as shirt' } }, PALETTE),
   capLogos: { auto: { name: 'Automatic' }, light: { name: 'Light logo' }, dark: { name: 'Dark logo' } },
+  hairStyles: { short: { name: 'Short' }, long: { name: 'Long, loose' }, ponytail: { name: 'Ponytail' }, braid: { name: 'Long braid' }, bun: { name: 'Bun' } },
+  hairColors: {
+    brown: { name: 'Brown', color: 0x4a3322 }, black: { name: 'Black', color: 0x17141a }, blonde: { name: 'Blonde', color: 0xe3c068 }, red: { name: 'Ginger', color: 0xb5482a },
+    auburn: { name: 'Auburn', color: 0x7a3320 }, grey: { name: 'Silver', color: 0xb9bdc4 }, pink: { name: 'Pink', color: 0xec7aa8 }, blue: { name: 'Blue', color: 0x2a6fd7 },
+  },
+  bottoms: { trousers: { name: 'Trousers' }, skort: { name: 'Skort (short skirt)' } },
   trousers: { navy: PALETTE.navy, stone: PALETTE.stone, charcoal: PALETTE.charcoal, white: PALETTE.white, black: PALETTE.black, grey: PALETTE.grey },
   // ---- clubs (render/clubModels.js) ----
   putters: {
@@ -73,6 +79,8 @@ export const COSMETICS = {
     pink: { name: 'Pink', color: 0xff8fc0 }, green: { name: 'Green', color: 0x7fe07a }, blue: { name: 'Blue', color: 0x6fb2ff },
     mattered: { name: 'Matte red', color: 0xd8463a, matte: true }, panda: { name: 'Panda', color: 0xffffff, panda: true },
   },
+  // looks only: the physics always uses a regulation ball
+  ballSizes: { normal: { name: 'Regulation', size: 1 }, big: { name: 'Big (2x)', size: 2 }, huge: { name: 'Huge (3.5x)', size: 3.5 }, beach: { name: 'Beach ball (6x)', size: 6 } },
   ballLines: Object.assign({ none: { name: 'No line' } }, PALETTE),
   trails: Object.assign({ player: { name: 'My colour' } }, PALETTE),
   // ---- older looks (the simple far-away clubs and the range) ----
@@ -83,19 +91,19 @@ export const COSMETICS = {
 
 // The look every player starts with (ids). The shirt follows the colour the player chose.
 export const DEFAULT_LOOK = {
-  shirtPattern: 'plain', collar: 'match', cap: 'white', brim: 'match', capLogo: 'auto', trousers: 'navy',
+  shirtPattern: 'plain', collar: 'match', cap: 'white', brim: 'match', capLogo: 'auto', trousers: 'navy', hairStyle: 'short', hairColor: 'brown', bottoms: 'trousers',
   driver: 'classic', iron: 'cavity', putter: 'blade', wedge: 'match', finishWoods: 'chrome', finishIrons: 'chrome', finishPutter: 'satin', accent: 'red',
   shaft: 'steel', grip: 'black',
   bagType: 'cart', bagColor: 'navy', bagTrim: 'white', bagPattern: 'band',
   cartBody: 'white', cartRoof: 'green', cartSeat: 'brown', wheels: 'standard', plate: '',
-  ball: 'white', ballLine: 'none', trail: 'player',
+  ball: 'white', ballSize: 'normal', ballLine: 'none', trail: 'player',
 };
 // which list each look id is checked against
 const LISTS = {
-  shirtPattern: 'shirtPatterns', collar: 'collars', cap: 'caps', brim: 'brims', capLogo: 'capLogos', trousers: 'trousers',
+  shirtPattern: 'shirtPatterns', collar: 'collars', cap: 'caps', brim: 'brims', capLogo: 'capLogos', trousers: 'trousers', hairStyle: 'hairStyles', hairColor: 'hairColors', bottoms: 'bottoms',
   driver: 'drivers', iron: 'irons', putter: 'putters', wedge: 'wedges', finishWoods: 'finishes', finishIrons: 'finishes', finishPutter: 'finishes', accent: 'accents',
   shaft: 'shafts', grip: 'grips', bagType: 'bagTypes', bagColor: 'bagColors', bagTrim: 'bagColors', bagPattern: 'bagPatterns',
-  cartBody: 'cartColors', cartRoof: 'cartColors', cartSeat: 'cartColors', wheels: 'wheels', ball: 'balls', ballLine: 'ballLines', trail: 'trails',
+  cartBody: 'cartColors', cartRoof: 'cartColors', cartSeat: 'cartColors', wheels: 'wheels', ball: 'balls', ballSize: 'ballSizes', ballLine: 'ballLines', trail: 'trails',
 };
 // The number plate: up to 8 letters, numbers, spaces or dashes. (Drawn as text, never as HTML.)
 export const cleanPlate = t => String(t == null ? '' : t).toUpperCase().replace(/[^A-Z0-9 \-]/g, '').slice(0, 8);
@@ -131,7 +139,7 @@ export function resolveLook(player = {}, index = 0) {
     ids,
     shirt, shirtPattern: ids.shirtPattern, collar: ids.collar === 'match' ? shirt : pal(ids.collar, 'white'),
     cap, brim: ids.brim === 'match' ? cap : pal(ids.brim, 'white'), capLogo: ids.capLogo === 'auto' ? null : ids.capLogo,
-    trousers: pal(ids.trousers, 'navy'),
+    trousers: pal(ids.trousers, 'navy'), hairStyle: ids.hairStyle, hairColor: C.hairColors[ids.hairColor].color, bottoms: ids.bottoms,
     shaft: C.shafts[ids.shaft].color, grip: C.grips[ids.grip].color,
     clubHeads: C.clubHeads.classic,
     // the clubs (render/clubModels.js): models, finishes, shaft and grip
@@ -143,7 +151,7 @@ export function resolveLook(player = {}, index = 0) {
     },
     bag: { type: ids.bagType, body: pal(ids.bagColor, 'navy'), trim: pal(ids.bagTrim, 'white'), pattern: ids.bagPattern },
     cart: { body: pal(ids.cartBody, 'white'), roof: pal(ids.cartRoof, 'green'), seat: pal(ids.cartSeat, 'brown'), trim: 0x2b2f33, wheels: ids.wheels, plate: ids.plate || '' },
-    ball: Object.assign({}, C.balls[ids.ball], { line: ids.ballLine === 'none' ? null : pal(ids.ballLine, 'red') }),
+    ball: Object.assign({}, C.balls[ids.ball], { line: ids.ballLine === 'none' ? null : pal(ids.ballLine, 'red'), size: C.ballSizes[ids.ballSize].size }),
     trail: ids.trail === 'player' ? shirt : '#' + pal(ids.trail, 'white').toString(16).padStart(6, '0'),
     shirtHex,
   };

@@ -113,14 +113,16 @@ function dome(g, top, cx, cz, rx, rz, hgt) {
   for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < top * 0.55) continue; const dx = (p.getX(i) - cx) / rx, dz = (p.getZ(i) - cz) / rz, r = Math.min(1, dx * dx + dz * dz); p.setY(i, y + hgt * (1 - r) * ((y - top * 0.55) / (top * 0.45))); }
   p.needsUpdate = true; g.computeVertexNormals(); return g;
 }
-// a flat piece (a face, a sight line, a decal) shaped like an outline, facing -z, with UVs 0..1
+// a flat piece (a face, a decal) shaped like an outline, facing -z, with UVs 0..1.
+// The outline keeps its x exactly as drawn, so it lines up with the solid it sits on (it used to be mirrored by
+// rotating it half a turn, which put the grooves on the wrong end of the plate). Seen from the front +x is on the
+// viewer's left, so u runs the other way round: text and grooves read the right way.
 function flatPiece(shape, w, h) {
-  const g = new THREE.ShapeGeometry(shape, 12); const p = g.attributes.position, uv = g.attributes.uv;
-  g.computeBoundingBox(); const b = g.boundingBox;
-  for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - b.min.x) / (b.max.x - b.min.x || 1), (p.getY(i) - b.min.y) / (b.max.y - b.min.y || 1));
-  const shift = b.max.x + b.min.x; // (read before rotating: rotating updates the bounding box)
-  g.rotateY(Math.PI); g.translate(shift, 0, 0); // face -z, same x span
-  void w; void h; return g;
+  const g = new THREE.ShapeGeometry(shape, 12); const p = g.attributes.position, uv = g.attributes.uv, nr = g.attributes.normal;
+  g.computeBoundingBox(); const b = g.boundingBox, rx = b.max.x - b.min.x || 1, ry = b.max.y - b.min.y || 1;
+  for (let i = 0; i < p.count; i++) { uv.setXY(i, 1 - (p.getX(i) - b.min.x) / rx, (p.getY(i) - b.min.y) / ry); nr.setXYZ(i, 0, 0, -1); }
+  if (g.index) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const s = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = s; } g.index.needsUpdate = true; }
+  g.boundingBox = null; void w; void h; return g;
 }
 const rr = (x, y, w, h, r) => [[x + r, y], [x + w - r, y], ['q', x + w, y, x + w, y + r], [x + w, y + h - r], ['q', x + w, y + h, x + w - r, y + h], [x + r, y + h], ['q', x, y + h, x, y + h - r], [x, y + r], ['q', x, y, x + r, y]];
 const M = (g, m, cast = true) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; return o; };
@@ -161,6 +163,7 @@ function woodHead(id, model, look) {
   const markM = M(mark, paint(0xf4f4f0, 'mark'), false);
   // sit the mark on the crown: find the crown height near the front-middle
   markM.position.set(0, H * 0.36 + H * (retro ? 0.66 : 0.62) * 0.93, 0); g.add(markM);
+  g.userData.attach = { x: L * 0.16, y: H * 0.5, z: D * 0.3 }; // the hosel: on the heel side of the crown, a third of the way back
   return g;
 }
 
@@ -171,9 +174,10 @@ function ironHead(id, model, look, wedge) {
   const g = new THREE.Group(), loft = LOFT[id] || 34;
   const step = wedge ? 1 : IRON_N.indexOf(id) / 5;               // 4 iron (0) to 9 iron (1)
   const wide = model === 'wide', blade = model === 'blade';
-  const L = 0.074 + (wide ? 0.004 : 0), hToe = (wedge ? 0.06 : 0.044 + step * 0.008) + (wide ? 0.002 : 0), hHeel = hToe * 0.55;
+  const WEDGE_H = { PW: 0.045, SW: 0.041, LW: 0.037 }; // a wedge's face is tilted far back, so its height stays small (the shear would make a 60 degree head giant)
+  const L = 0.074 + (wide ? 0.004 : 0), hToe = (wedge ? WEDGE_H[id] || 0.041 : 0.044 + step * 0.008) + (wide ? 0.002 : 0), hHeel = hToe * 0.55;
   const top = blade ? 0.005 : wide ? 0.009 : 0.0065;               // top line thickness (the thickness behind the top edge)
-  const sole = wedge ? 0.026 : wide ? 0.024 : blade ? 0.015 : 0.019; // sole width front to back (bounce on wedges)
+  const sole = wedge ? 0.021 : wide ? 0.024 : blade ? 0.015 : 0.019; // sole width front to back (bounce on wedges)
   const key = `${id}:${model}`;
   const outline = [[0, 0], [L * 0.9, 0], ['q', L * 1.04, 0.001, L * 1.03, hToe * 0.45], ['q', L * 1.0, hToe * 1.02, L * 0.8, hToe], [L * 0.12, hHeel], ['q', 0.004, hHeel * 0.9, 0.002, hHeel * 0.55], [0, 0]];
   // the blade: a thin plate the shape of the face
@@ -210,6 +214,8 @@ function ironHead(id, model, look, wedge) {
     const y = hToe * 0.72, hold = new THREE.Group(); hold.position.set(L * 0.8, y, y * Math.tan(loft * Math.PI / 180) - 0.0016); hold.rotation.x = loft * Math.PI / 180;
     hold.add(new THREE.Mesh(num, lam(`loft:${n}`, { map: loftTex(n), transparent: true, depthWrite: false }))); g.add(hold);
   }
+  // where the shaft joins: the top of the heel, behind the face by the loft (see golfer.js setClub)
+  { const ay = hHeel * 0.85; g.userData.attach = { x: 0.016, y: ay, z: top * 0.5 + ay * Math.tan(loft * Math.PI / 180) }; }
   return g;
 }
 function mergeList(list) {
@@ -253,15 +259,17 @@ function putterHead(model, look) {
     const n = M(cached('neck:centre', () => { const a = new THREE.Vector3(0, 0.002, 0.012), b = new THREE.Vector3(0.05, H, 0.02), d = b.clone().sub(a); const c = new THREE.CylinderGeometry(0.0042, 0.0046, d.length(), 10); c.translate(0, d.length() / 2, 0); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); c.translate(a.x, a.y, a.z); return c; }), neckM); g.add(n);
   } else if (model === 'blade-flow' || model === 'fang') { const n = M(cached('neck:slant', () => { const c = new THREE.CylinderGeometry(0.0045, 0.005, 0.03, 10); c.rotateZ(0.45); c.translate(0.008, H + 0.012, 0.008); return c; }), neckM); g.add(n); }
   else { const n = M(cached('neck:plumber', () => mergeList([(() => { const c = new THREE.CylinderGeometry(0.0045, 0.0045, 0.016, 10); c.translate(0.012, H + 0.008, 0.006); return c; })(), (() => { const c = new THREE.CylinderGeometry(0.004, 0.004, 0.014, 10); c.rotateZ(Math.PI / 2); c.translate(0.006, H + 0.016, 0.006); return c; })()])), neckM); g.add(n); }
+  // where the shaft joins: the top of the neck (the middle of the head on the centre-shafted one)
+  g.userData.attach = model === 'round' ? { x: 0.05, y: H, z: 0.02 } : model === 'blade-flow' || model === 'fang' ? { x: 0.012, y: H + 0.022, z: 0.01 } : { x: 0.012, y: H + 0.02, z: 0.006 };
   return g;
 }
 
 // ---------- shafts and grips ----------
 // Built for a club length; the club group's origin is the top of the grip, the shaft runs down -y.
-export function shaftAndGrip(len, look) {
+export function shaftAndGrip(len, look, tip = 0) { // tip: how far the shaft's lower end is raised above the head's origin
   const g = new THREE.Group(), graphite = look.shaftKind && look.shaftKind !== 'steel';
-  const shaftLen = len - 0.27;
-  const sg = cached(`shaft:${len.toFixed(2)}`, () => { const c = new THREE.CylinderGeometry(0.0062, 0.0043, shaftLen, 12, 1); c.translate(0, -(0.27 + shaftLen / 2), 0); return c; });
+  const shaftLen = len - 0.27 - tip;
+  const sg = cached(`shaft:${len.toFixed(2)}:${tip.toFixed(3)}`, () => { const c = new THREE.CylinderGeometry(0.0062, 0.0043, shaftLen, 12, 1); c.translate(0, -(0.27 + shaftLen / 2), 0); return c; });
   const shaftM = graphite ? std(`graphite:${look.shaftColor || 0x1b1d20}`, { color: look.shaftColor || 0x1b1d20, metalness: 0.2, roughness: 0.42 }) : std('steel', { color: 0xdfe3e7, metalness: 1, roughness: 0.16 });
   g.add(M(sg, shaftM));
   if (!graphite) { // the steps on a steel shaft
@@ -277,7 +285,7 @@ export function shaftAndGrip(len, look) {
   const cap = M(cached('gripcap', () => { const c = new THREE.CylinderGeometry(0.0118, 0.0128, 0.006, 14); c.translate(0, -0.002, 0); return c; }), std('gripcap', { color: 0x1a1b1e, roughness: 0.7 }), false); g.add(cap);
   const band = M(cached('gripband', () => new THREE.CylinderGeometry(0.0124, 0.0124, 0.012, 14)), paint(look.gripBand || 0xffffff, 'gripband'), false); band.position.y = -0.05; g.add(band);
   // the ferrule (black) just above the head; irons and wedges also show a hosel coming out of the heel
-  const fer = M(cached('ferrule', () => new THREE.CylinderGeometry(0.0062, 0.0068, 0.018, 12)), std('ferrule', { color: 0x15161a, roughness: 0.4 }), false); fer.position.y = -(len - 0.065); g.add(fer);
+  const fer = M(cached('ferrule', () => new THREE.CylinderGeometry(0.0062, 0.0068, 0.018, 12)), std('ferrule', { color: 0x15161a, roughness: 0.4 }), false); fer.position.y = -(len - tip - 0.06); g.add(fer);
   return g;
 }
 export function hosel(kind, look) {

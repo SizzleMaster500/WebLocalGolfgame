@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../physics.js';
 import { matTexture, turfTexture, woodTexture, signTexture, netTexture } from './textures.js';
-import { BAY_COUNT, BAY_SPACING, bayX, TARGETS, RANGE, BOARD_YARDS, BOARD_METRES, fieldHalfWidth, height } from '../range.js';
+import { BAY_COUNT, BAY_SPACING, bayX, TARGETS, PUTTING_GREEN, RANGE, BOARD_YARDS, BOARD_METRES, fieldHalfWidth, height } from '../range.js';
 import { M_TO_YD } from '../units.js';
 import { PickerCart } from './pickerCart.js';
 
@@ -91,6 +91,16 @@ function buildBays(group) {
   shed.position.set(-24, 0, 14); shed.rotation.y = 0.2; group.add(shed);
 }
 
+function buildPuttingGreen(group, flags) {
+  const g = PUTTING_GREEN, y = height(g.cupX, g.cupZ);
+  const f = new Flag(0xffffff, 1.9);
+  f.group.position.set(g.cupX, y, g.cupZ); group.add(f.group); flags.push(f);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.054, 0.075, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  ring.position.set(g.cupX, y + 0.012, g.cupZ); group.add(ring);
+  const cup = new THREE.Mesh(new THREE.CircleGeometry(0.054, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c140e }));
+  cup.position.set(g.cupX, y + 0.01, g.cupZ); group.add(cup);
+}
+
 function buildTargets(group, flags) {
   for (const t of TARGETS) {
     const f = new Flag(t.color, 2.6);
@@ -168,6 +178,7 @@ export function buildRangeProps(scene, world, units) {
   const flags = [];
   buildBays(group);
   buildTargets(group, flags);
+  buildPuttingGreen(group, flags);
   buildNets(group);
   buildRangeBalls(group, world);
   group.traverse(o => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });

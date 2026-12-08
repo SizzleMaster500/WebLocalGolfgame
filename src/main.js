@@ -10,7 +10,7 @@ import { settings, setSetting, onSettingsChange } from './settings.js';
 import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById, CUP_R } from './physics.js';
 import { getBag } from './bag.js';
 import { fmtDist, fmtShort, toUnits } from './units.js';
-import { buildRangeWorld, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
+import { buildRangeWorld, PUTTING_GREEN, pgDist, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
 import { createWorld, applyQuality, updateWorld, buildHorizon, autoQuality } from './render/scene.js';
 import { buildTerrain } from './render/terrainMesh.js';
 import { GrassField } from './render/grass.js';
@@ -25,6 +25,7 @@ import * as UI from './ui.js';
 import * as SFX from './audio.js';
 import { M_TO_YD } from './units.js';
 import { createCourse } from './course/play.js';
+import { clubColor } from './clubColors.js';
 import { createLobby } from './net/lobby.js';
 
 const $ = UI.$;
@@ -80,8 +81,9 @@ const tracers = [];
 const oldBalls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }), 40);
 oldBalls.count = 0; oldBalls.frustumCulled = false; rangeRoot.add(oldBalls);
 let oldBallIdx = 0;
-function addOldBall(p) {
+function addOldBall(p, clubId) {
   const m = new THREE.Matrix4().makeTranslation(p.x, p.y + 0.03, p.z);
+  oldBalls.setColorAt(oldBallIdx % 40, new THREE.Color(clubColor(clubId))); oldBalls.instanceColor.needsUpdate = true;
   oldBalls.setMatrixAt(oldBallIdx % 40, m); oldBallIdx++;
   oldBalls.count = Math.min(40, oldBallIdx); oldBalls.instanceMatrix.needsUpdate = true;
 }
@@ -156,10 +158,41 @@ function placeBall(x, z, lie, opts = {}) {
 // F after a shot: a new ball on your mat, and straight back to the ball (every range shot is hit from the mat)
 function nextBall(gesture) {
   if (game.res && (game.state === 'flight' || game.state === 'rest')) finishShotIfNeeded();
+  if (game.putting) { placePuttBall(false); UI.hideCarryCard(); enterAddress(gesture); return; }
   if (club().putter) game.clubIdx = Math.max(0, game.bag.findIndex(c => c.id === (game.lastFull || '7i')));
   placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: false });
   UI.hideCarryCard();
   enterAddress(gesture);
+}
+// ---------- the practice putting green (range only): G walks you over, G again walks you back to the mats ----------
+// A new putt from a random spot 2 to 11 m from the cup, on the green. The putter is the only club here, and it is not allowed on the mats.
+function placePuttBall(snap) {
+  const g = PUTTING_GREEN;
+  let x = g.cupX, z = g.cupZ + 3;
+  for (let tries = 0; tries < 40; tries++) {
+    const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 9;
+    const tx = g.cupX + Math.sin(a) * d, tz = g.cupZ + Math.cos(a) * d;
+    if (pgDist(tx, tz) < -1.2) { x = tx; z = tz; break; }
+  }
+  game.putting = true;
+  game.clubIdx = Math.max(0, game.bag.findIndex(c => c.putter));
+  placeBall(x, z, 'green', { snap });
+  game.yaw = Math.atan2(g.cupX - x, -(g.cupZ - z)); placeGolfer(); pathKey = '';
+}
+function togglePutting() {
+  if (game.mode !== 'range' || game.state === 'menu' || swing.swinging) return;
+  if (game.res && (game.state === 'flight' || game.state === 'rest')) finishShotIfNeeded();
+  UI.hideCarryCard();
+  if (game.putting) {
+    game.putting = false;
+    game.clubIdx = Math.max(0, game.bag.findIndex(c => c.id === (game.lastFull || '7i')));
+    game.yaw = 0; placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });
+    UI.toast('Back on the mats: full swings only.', 2200);
+  } else {
+    placePuttBall(true);
+    UI.toast('On the putting green: only the putter. <b>G</b> walks back to the mats, <b>F</b> rolls the next putt.', 3600);
+  }
+  enterAddress(true);
 }
 // woods are teed up on the mat; on a tee box every club but the putter is
 function isTeed() { return (game.lie === 'mat' && club().kind === 'wood') || (game.lie === 'tee' && !club().putter); }
@@ -178,7 +211,12 @@ function placeGolfer() {
 // ---------- club and aim ----------
 function setClub(i) {
   if (!(game.state === 'aim' || game.state === 'address') || swing.swinging) return;
-  game.clubIdx = Math.max(0, Math.min(game.bag.length - 1, i));
+  i = Math.max(0, Math.min(game.bag.length - 1, i));
+  if (game.mode === 'range') { // the putter only on the putting green, never on the mats
+    if (game.putting) i = game.bag.findIndex(c => c.putter);
+    else if (game.bag[i].putter) i = i > game.clubIdx ? game.clubIdx : Math.max(0, i - 1);
+  }
+  game.clubIdx = i;
   game.teed = isTeed(); ball.teed = game.teed;
   placeGolfer(); pathKey = '';
   refreshHUD(); SFX.playClick();
@@ -385,12 +423,12 @@ function endShot() {
   });
   if (game.mode === 'course') { course.onShotEnd(r); refreshHints(); return; }
   if (!c.putter) {
-    game.shots.push({ carry: Math.max(0, land.along), side: land.side, total: Math.max(0, fin.along), tside: fin.side, color: settings.color, club: c.id });
+    game.shots.push({ carry: Math.max(0, land.along), side: land.side, total: Math.max(0, fin.along), tside: fin.side, color: clubColor(c.id), club: c.id });
     if (game.shots.length > 10) game.shots.shift();
     drawDispersion();
   }
   game.last = { x: r.end.x, z: r.end.z };
-  if (!r.water) addOldBall(r.end);
+  if (!r.water) addOldBall(r.end, c.id);
   refreshHints();
 }
 // What the spin did after landing, for the carry card: "Backspin: pulled back 3 m"
@@ -414,10 +452,11 @@ function refreshHUD() {
   UI.renderBag(game.bag, c.id, lieMul, id => { const i = game.bag.findIndex(x => x.id === id); if (i >= 0) setClub(i); });
   if (game.mode === 'course') { course.refreshInfo(); }
   else {
-  const t = aimTarget();
-  $('info').innerHTML = `<div class="t">Driving range &middot; Bay ${MY_BAY + 1}</div>
+  const t = game.putting ? null : aimTarget();
+  const pd = Math.hypot(PUTTING_GREEN.cupX - game.pos.x, PUTTING_GREEN.cupZ - game.pos.z);
+  $('info').innerHTML = `<div class="t">${game.putting ? 'Putting green' : 'Driving range &middot; Bay ' + (MY_BAY + 1)}</div>
     <span class="dot" style="background:${settings.color}"></span> <b>${UI.esc(settings.name)}</b> &middot; ${game.shots.length ? game.shots.length + ' shot' + (game.shots.length > 1 ? 's' : '') + ' on the map' : 'unlimited balls'}<br>
-    ${t ? `Aiming at the <b>${t.t.name.toLowerCase()} flag</b>: <b>${fmtDist(t.dist, { round: true })}</b>` : 'Aim with <b>&larr;</b> <b>&rarr;</b>'}`;
+    ${game.putting ? `To the hole: <b>${fmtDist(pd, { round: true })}</b>` : t ? `Aiming at the <b>${t.t.name.toLowerCase()} flag</b>: <b>${fmtDist(t.dist, { round: true })}</b>` : 'Aim with <b>&larr;</b> <b>&rarr;</b>'}`;
   }
   $('lieInfo').innerHTML = `Lie: <b>${SURF[game.lie] ? SURF[game.lie].name : game.lie}</b>${lieMul(c) < 1 && !c.putter ? ` (&minus;${Math.round((1 - lieMul(c)) * 100)}% distance)` : ''}${game.teed ? ' &middot; teed up' : ''}`;
   UI.setupSwingPanel(game.handed, settings.swingStyle === 'vertical');
@@ -437,7 +476,7 @@ function swingIdleText() {
 function refreshHints() {
   if (game.mode === 'course' && course.hints()) return;
   const st = game.state, follow = ['T', settings.followBall ? 'Stop following' : 'Follow the ball'];
-  if (st === 'aim') UI.setHints([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', game.overview ? 'Back' : 'Overview'], ['O', 'Options']]);
+  if (st === 'aim') UI.setHints([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['G', game.putting ? 'Back to the mats' : 'Putting green'], ['V', game.overview ? 'Back' : 'Overview'], ['O', 'Options']]);
   else if (st === 'address') {
     const m = inputMode();
     if (swing.swinging) UI.setHints(m === 'click' ? [['Release', ' Cancel']] : [['Hold', ' button: hit it'], ['Release', ' Cancel the shot']]);
@@ -446,7 +485,7 @@ function refreshHints() {
     else UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['Q E', ' Spin'], ['F Esc', ' Step back']]);
   }
   else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], follow, ['F', 'Next ball']]);
-  else if (st === 'rest') UI.setHints([['F', 'Next ball'], follow]);
+  else if (st === 'rest') UI.setHints([['F', game.putting ? 'Next putt' : 'Next ball'], ['G', game.putting ? 'Back to the mats' : 'Putting green'], follow]);
   else UI.setHints([]);
 }
 function drawDispersion() { UI.drawDispersion(game.shots, settings.units === 'metres' ? BOARD_METRES : BOARD_YARDS.map(y => y / M_TO_YD)); }
@@ -499,6 +538,7 @@ window.addEventListener('keydown', e => {
     else if (game.mode === 'range') nextBall(true);
     return;
   }
+  if (k === 'g' && game.mode === 'range') { togglePutting(); return; }
   if (k === 't') { setSetting('followBall', !settings.followBall); if (game.state === 'flight') rig.setMode(settings.followBall ? 'flight' : 'address'); refreshHints(); UI.toast(settings.followBall ? 'Camera follows the ball' : 'Camera stays with the golfer', 1200); }
   if (e.key === ' ') { e.preventDefault(); if (game.state === 'flight') { game.fast = !game.fast; refreshHints(); } }
   if (game.state === 'aim' || game.state === 'address') {
@@ -590,6 +630,10 @@ function showMenu() {
       if (course.hosting) { const f = document.createElement('button'); f.className = 'secondary'; f.innerHTML = 'Fix game'; f.title = 'Sends the game to everyone again'; f.onclick = () => course.fixGame(); m.insertBefore(f, l.nextSibling); }
       for (const id of ['mRange', 'mCourse', 'mOnline', 'mResume']) if ($(id)) $(id).style.display = 'none';
     }
+    if (!course.online) { // one computer: a way to finish the round early
+      const e = document.createElement('button'); e.className = 'secondary'; e.innerHTML = 'End round';
+      e.onclick = () => course.endRound(); m.insertBefore(e, b.nextSibling);
+    }
     // the Locker room during a round: not while it's your turn to hit
     if ($('mLocker') && !course.lockerAllowed()) { $('mLocker').disabled = true; $('mLocker').title = 'After your shot'; }
     {
@@ -599,6 +643,12 @@ function showMenu() {
     b.onclick = () => UI.closeOv();
     const m = document.querySelector('#ovBox .menu'); m.insertBefore(b, m.firstChild);
     $('mRange').classList.replace('primary', 'secondary'); $('mRange').innerHTML = 'Restart the range <span>&#x21BB;</span>';
+    if (game.mode === 'range') {
+      const pg = document.createElement('button'); pg.className = 'secondary';
+      pg.innerHTML = game.putting ? 'Back to the mats <span>&#x1F3CC;</span>' : 'Putting green <span>&#x26F3;</span>';
+      pg.onclick = () => { UI.closeOv(); togglePutting(); };
+      m.insertBefore(pg, b.nextSibling);
+    }
   }
 }
 // Switch the engine to another world (the range, or a hole), and to the golfer and ball being played
@@ -614,6 +664,7 @@ function startRange() {
   game.started = true;
   game.bag = getBag();
   game.clubIdx = game.bag.findIndex(c => c.id === '7i'); if (game.clubIdx < 0) game.clubIdx = 0;
+  game.putting = false;
   game.shots = []; game.last = null; drawDispersion();
   golfer.setColors(settings.color);
   newWind();
