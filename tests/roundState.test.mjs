@@ -97,18 +97,44 @@ test('water, out of bounds, holed, gimme and picking up', () => {
   }
 });
 
-test('end of the hole: cards filled in, next hole after everyone is ready or 20 s', () => {
+test('end of the hole: nobody is rushed; next hole only when every active player is ready (then 3 s)', () => {
   const R = round(2), H = RS.newHole(R, W, { now: 0 });
   for (let i = 0; i < 2; i++) { const pid = H.cur; RS.applyShot(H, R, W, pid, shot({ x: H.hs[pid].bx, z: H.hs[pid].bz }, cup, { holed: true, surf: 'green' }), i * 1e4); RS.resolveShot(H, R, W, i * 1e4 + 9000); }
   assert.equal(H.phase, 'holeEnd'); assert.equal(R.players[0].card[W.n], 1); assert.equal(R.players[1].card[W.n], 1);
   const t0 = H.holeEndAt;
-  assert.equal(RS.tick(H, R, W, t0 + 1000), null);
-  RS.markReady(H, 0); assert.equal(RS.tick(H, R, W, t0 + 2000), null);
-  RS.markReady(H, 1); assert.equal(RS.tick(H, R, W, t0 + 2000), 'nextHole');
-  // or after 20 s, even if nobody pressed anything
-  const H2 = RS.newHole(round(2), W, { now: 0 }); H2.phase = 'holeEnd'; H2.holeEndAt = 0;
-  assert.equal(RS.tick(H2, round(2), W, RS.NEXT_HOLE_WAIT - 1), null);
-  assert.equal(RS.tick(H2, round(2), W, RS.NEXT_HOLE_WAIT), 'nextHole');
+  // no time limit: an hour later it still waits for both
+  assert.equal(RS.tick(H, R, W, t0 + 3600e3), null);
+  RS.markReady(H, 0); assert.equal(RS.tick(H, R, W, t0 + 3601e3), null);
+  assert.deepEqual(RS.waitingFor(H, R, t0 + 3601e3), [1]);
+  RS.markReady(H, 1);
+  assert.equal(RS.tick(H, R, W, t0 + 3602e3), null, 'a 3 s pause first');
+  assert.equal(RS.tick(H, R, W, t0 + 3602e3 + RS.READY_PAUSE), 'nextHole');
+});
+
+test('away players never hold the group up: disconnected, or game hidden for over a minute', () => {
+  const R = round(3), H = RS.newHole(R, W, { now: 0 });
+  H.phase = 'holeEnd'; H.holeEndAt = 0; H.ready = {};
+  RS.markReady(H, 0);
+  RS.setAway(H, R, W, 1, true, 0);          // disconnected
+  RS.setHidden(R, 2, true, 1000);           // tab hidden...
+  assert.equal(RS.tick(H, R, W, 30000), null, '...but only for 29 s: still waited for');
+  assert.deepEqual(RS.waitingFor(H, R, 30000), [2]);
+  assert.equal(RS.tick(H, R, W, 62000), null, 'over a minute: no longer waited for, the 3 s pause starts');
+  assert.equal(RS.tick(H, R, W, 65000), 'nextHole');
+  // only away players left: it moves on
+  const R2 = round(2), H2 = RS.newHole(R2, W, { now: 0 }); H2.phase = 'holeEnd'; H2.ready = {};
+  RS.setAway(H2, R2, W, 0, true, 0); RS.setAway(H2, R2, W, 1, true, 0);
+  RS.tick(H2, R2, W, 100); assert.equal(RS.tick(H2, R2, W, 100 + RS.READY_PAUSE), 'nextHole');
+});
+
+test('the host can turn on auto next hole (60 or 120 s); off by default', () => {
+  const R = round(2, { autoNext: '60' }), H = RS.newHole(R, W, { now: 0 }); H.phase = 'holeEnd'; H.holeEndAt = 0; H.ready = {};
+  assert.equal(RS.tick(H, R, W, 59999), null);
+  assert.equal(RS.tick(H, R, W, 60000), 'nextHole');
+  const R2 = round(2, { autoNext: '120' }), H2 = RS.newHole(R2, W, { now: 0 }); H2.phase = 'holeEnd'; H2.holeEndAt = 0; H2.ready = {};
+  assert.equal(RS.tick(H2, R2, W, 119999), null); assert.equal(RS.tick(H2, R2, W, 120000), 'nextHole');
+  const R3 = round(2), H3 = RS.newHole(R3, W, { now: 0 }); H3.phase = 'holeEnd'; H3.holeEndAt = 0; H3.ready = {};
+  assert.equal(RS.tick(H3, R3, W, 1e9), null);
 });
 
 test('a disconnected player is skipped, never holds the group up, and gets the limit if still away', () => {
@@ -126,7 +152,7 @@ test('a disconnected player is skipped, never holds the group up, and gets the l
   RS.endHole(H, R, W, 5e4);
   assert.equal(R.players[0].card[W.n], strokeLimit(W.par, true)); assert.ok(R.players[0].picked[W.n]);
   RS.markReady(H, 1); RS.markReady(H, 2);
-  assert.equal(RS.tick(H, R, W, 5e4 + 10), 'nextHole');
+  RS.tick(H, R, W, 5e4 + 10); assert.equal(RS.tick(H, R, W, 5e4 + 10 + RS.READY_PAUSE), 'nextHole');
 });
 
 test('mulligan: the tee shot again, no penalty; unplayable: one stroke and a drop', () => {

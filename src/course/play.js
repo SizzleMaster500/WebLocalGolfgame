@@ -230,6 +230,7 @@ export function createCourse(E) {
       if (!net.isHost || !C.H || !C.world) return;
       const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
       const now = Date.now();
+      if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
       if ((m.a === 'ready' && RS.markReady(C.H, m.pid)) || (m.a === 'mulligan' && RS.applyMulligan(C.H, C.R, C.world, m.pid, now)) || (m.a === 'unplayable' && RS.applyUnplayable(C.H, C.R, C.world, m.pid, now))) commit();
       hostTick();
     });
@@ -797,6 +798,12 @@ export function createCourse(E) {
   document.addEventListener('visibilitychange', () => {
     if (!C.active) return;
     if (C.net && C.net.isHost) send('hostAway', { away: document.hidden });
+    // a game hidden for over a minute stops holding up the next hole (roundState.js isActive)
+    const me = myPlayer();
+    if (C.net && me) {
+      if (C.net.isHost) { if (C.H && RS.setHidden(C.R, me.id, document.hidden, Date.now())) { C.H.seq++; commit(); } }
+      else send('req', { a: 'hidden', pid: me.id, hidden: document.hidden });
+    }
     if (!document.hidden) { hostTick(); catchUp(); }
   });
   // skip whatever this screen was still animating if the game has moved on meanwhile
@@ -1005,7 +1012,8 @@ export function createCourse(E) {
       const host = isHost(), leave = { label: 'Leave game', onClick: leaveOnline };
       const me = myPlayer();
       const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave])
-        : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } }, leave];
+        : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } },
+          ...(host ? [{ label: 'Start next hole now', onClick: () => { UI.closeOv(); nextHole(); } }] : []), leave];
       CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
       if (last && !host) $('scB0').disabled = true;
       if (!last) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
@@ -1015,9 +1023,13 @@ export function createCourse(E) {
   // "Next hole in 14 s · waiting for Ann, Ben"
   function updateHoleEndWait() {
     const el = $('heWait'), H = C.H; if (!el || !H || H.phase !== 'holeEnd') return;
-    const left = Math.max(0, Math.ceil((RS.NEXT_HOLE_WAIT - (Date.now() - H.holeEndAt)) / 1000));
-    const waiting = C.R.players.map((rp, i) => (!rp.left && !rp.away && !H.ready[i] ? rp.name : null)).filter(Boolean);
-    el.innerHTML = `Next hole in ${left} s${waiting.length ? ` &middot; waiting for ${UI.esc(waiting.join(', '))}` : ''}`;
+    // nobody is rushed: just who we're waiting for (seconds only if the host turned on auto next hole)
+    const now = Date.now(), waiting = RS.waitingFor(H, C.R, now).map(i => C.R.players[i].name);
+    const away = C.R.players.filter(rp => !rp.left && !RS.isActive(rp, now)).map(rp => rp.name);
+    const auto = RS.AUTO_NEXT[C.R.setup.autoNext] || 0, left = Math.max(0, Math.ceil((auto - (now - H.holeEndAt)) / 1000));
+    el.innerHTML = (waiting.length ? `Waiting for ${UI.esc(waiting.join(', '))}` : 'Everyone is ready: next hole&hellip;')
+      + (auto && waiting.length ? ` &middot; next hole in ${left} s` : '') + (away.length ? ` <span class="small">&middot; away: ${UI.esc(away.join(', '))}</span>` : '');
+    if (!waiting.length && !C.shown.goBanner) { C.shown.goBanner = true; CU.showBanner('<div class="bt">Next hole&hellip;</div>', 2600); }
     const b = $('scB0'); if (b && C.shown.ready) { b.disabled = true; b.innerHTML = 'Ready &#x2714;'; }
   }
   setInterval(() => { if (C.active && C.net && C.H && C.H.phase === 'holeEnd') updateHoleEndWait(); }, 500);

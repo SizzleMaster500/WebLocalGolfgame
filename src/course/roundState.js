@@ -14,7 +14,11 @@ import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, c
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
 export const RESULT_PAUSE = 1500;   // ms after the ball stops, to read the result
-export const NEXT_HOLE_WAIT = 20000; // ms: the host moves everyone on after this, ready or not
+// Nobody is rushed: there's never a time limit on a shot, and the next hole waits until everyone
+// who's actually there has pressed "Next hole". Only the host can turn on an auto-advance.
+export const READY_PAUSE = 3000;   // ms after everyone is ready, with a short "Next hole..." banner
+export const IDLE_AFTER = 60000;   // ms with the game's tab hidden before a player stops holding the group up
+export const AUTO_NEXT = { off: 0, '60': 60000, '120': 120000 }; // the host's "Auto next hole" setting
 
 const copyHs = h => Object.assign({}, h, h.prev ? { prev: Object.assign({}, h.prev) } : {});
 const bump = H => { H.seq++; return H; };
@@ -142,7 +146,7 @@ export function endHole(H, R, W, now = 0) {
     R.players[id].card[n] = h.strokes; if (h.picked) R.players[id].picked[n] = true; R.lastScores[id] = h.strokes;
   });
   R.order = H.order.slice();
-  H.cur = -1; H.shot = null; H.until = 0; H.mull = null; H.ready = {}; H.holeEndAt = now;
+  H.cur = -1; H.shot = null; H.until = 0; H.mull = null; H.ready = {}; H.holeEndAt = now; H.readyAt = 0;
   H.phase = R.holeIdx + 1 >= holeCount(R) ? 'roundEnd' : 'holeEnd';
   return H;
 }
@@ -150,11 +154,24 @@ export const holeCount = R => (R.setup.holeNums ? R.setup.holeNums.length : { fu
 
 // "Next hole" pressed by a player at the end of a hole
 export function markReady(H, pid) { if (H.phase !== 'holeEnd' || H.ready[pid]) return false; H.ready[pid] = true; return bump(H); }
-// Should the host move everyone on? Every connected player is ready, or the wait is over.
+// Is this player actually here? Not left, not disconnected, and their game not hidden for over a minute.
+export const isActive = (rp, now) => !rp.left && !rp.away && !(rp.hiddenSince && now - rp.hiddenSince > IDLE_AFTER);
+// A player's game window was hidden (true) or is showing again (false). Returns true if it changed.
+export function setHidden(R, pid, hidden, now) {
+  const rp = R.players[pid]; if (!rp || !!rp.hiddenSince === !!hidden) return false;
+  rp.hiddenSince = hidden ? now : 0; return true;
+}
+// Who the next hole is waiting for: active players who haven't pressed "Next hole"
+export const waitingFor = (H, R, now) => R.players.map((rp, i) => i).filter(i => isActive(R.players[i], now) && !H.ready[i]);
+// Should the host move everyone on? Everyone active is ready (then a 3 s pause), or the host's
+// auto-advance is on and its time is up. Players who are away never hold the group up.
 export function readyForNextHole(H, R, now) {
   if (H.phase !== 'holeEnd') return false;
-  const live = R.players.map((rp, i) => i).filter(i => !R.players[i].left && !R.players[i].away);
-  return live.every(i => H.ready[i]) || now - H.holeEndAt >= NEXT_HOLE_WAIT;
+  const auto = AUTO_NEXT[R.setup.autoNext] || 0;
+  if (auto && now - H.holeEndAt >= auto) return true;
+  if (waitingFor(H, R, now).length) { H.readyAt = 0; return false; }
+  if (!H.readyAt) H.readyAt = now; // everyone's ready: a short pause, then go
+  return now - H.readyAt >= READY_PAUSE;
 }
 
 // A player's connection: away (disconnected) or back. Returns true if anything changed.

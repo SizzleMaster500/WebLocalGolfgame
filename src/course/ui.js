@@ -14,7 +14,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true };
+  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, autoNext: 'off' };
   s = Object.assign(d, s || {});
   for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -58,6 +58,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
       <label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>
+      ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
       <label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>
       <label><span>Start turns at my ball</span>${seg('sAuto', S.autoTravel, [['false', 'No, walk'], ['true', 'Yes']])}</label>
       <label><span>Distances</span>${seg('sUnits', settings.units, [['metres', 'Metres'], ['yards', 'Yards']])}</label>
@@ -74,6 +75,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sMax', v => { S.maxDouble = v === 'true'; });
     bindSeg('sAuto', v => { S.autoTravel = v === 'true'; });
     bindSeg('sMull', v => { S.mulligans = v; });
+    bindSeg('sNext', v => { S.autoNext = v; });
     bindSeg('sUnits', v => { setSetting('units', v); render(); });
     for (let i = 0; i < S.count; i++) bindSeg('pHand' + i, v => { S.players[i].handed = v; });
     document.querySelectorAll('.pName').forEach(inp => inp.oninput = () => { S.players[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || DEFAULT_NAMES[+inp.dataset.i]; });
