@@ -279,6 +279,14 @@ export class HoleMap {
     }, '#ffd23f');
     // green reading (slope balls) when they're on and you've zoomed in
     if (st.slope && this.zoom > 2) { g.fillStyle = 'rgba(255,255,255,0.8)'; for (const [x, z] of st.slope) { const [px, py] = this.toMap(x, z); g.fillRect(px - k * 0.8, py - k * 0.8, k * 1.6, k * 1.6); } }
+    // the carts: a small cart shape, with a dot for each bag on board in its owner's colour
+    for (const c of st.carts || []) {
+      const [x, y] = this.toMap(c.x, c.z); if (x < -8 || y < -8 || x > w + 8 || y > h + 8) continue;
+      g.save(); g.translate(x, y); g.rotate(c.yaw - this.ang); g.fillStyle = '#f2f2ec'; g.strokeStyle = '#102017'; g.lineWidth = k;
+      g.fillRect(-3 * k, -4.5 * k, 6 * k, 9 * k); g.strokeRect(-3 * k, -4.5 * k, 6 * k, 9 * k);
+      c.colors.forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.arc((c.colors.length > 1 ? (i ? 1.5 : -1.5) : 0) * k, 2.5 * k, 1.4 * k, 0, 7); g.fill(); });
+      g.restore();
+    }
     // everyone else's ball, in their colour
     for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue; g.fillStyle = o.color; g.strokeStyle = '#102017'; g.lineWidth = k; g.beginPath(); g.arc(x, y, 3 * k, 0, 7); g.fill(); g.stroke(); }
     if (st.ball) {

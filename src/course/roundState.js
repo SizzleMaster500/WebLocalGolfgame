@@ -10,6 +10,7 @@
 // ("has enough time passed since the shot?"), so it keeps going even when its tab is hidden.
 //
 // Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
+import { newSeats } from './carts.js';
 import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName } from './rules.js';
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
@@ -33,6 +34,7 @@ export function newHole(R, W, { seq = 0, wind = { x: 0, z: 0 }, now = 0 } = {}) 
       ? { strokes: strokeLimit(W.par, true), bx: tee.x, bz: tee.z, lie: 'tee', teedOff: true, done: true, picked: true }
       : { strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: false, done: false, picked: false })),
     shot: null, until: 0, msg: '', msgNo: 0, mull: null, ready: {}, holeEndAt: 0, emote: null,
+    carts: newSeats(R.players.length), parked: {}, // who sits in which cart, and where carts nobody drives were left (carts.js)
   };
   nextTurn(H, R, W, now);
   return bump(H);

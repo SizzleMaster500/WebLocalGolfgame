@@ -19,13 +19,15 @@ import { fmtDist, unitLabel, toUnits } from '../units.js';
 import { carryAt, mulberry32, clubById } from '../physics.js';
 import { HOLES, TEE_NAMES } from './holes.js';
 import * as RS from './roundState.js';
+import * as CT from './carts.js';
 import { buildHoleWorld } from './hole.js';
 import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals } from './rules.js';
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
 import { fitFontSize } from '../render/signFit.js';
-import { Golfer, buildCan } from '../golfer.js';
+import { Golfer, buildCan, buildBag } from '../golfer.js';
+import { mergeStatic } from '../render/merge.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook } from '../cosmetics.js';
 import * as UI from '../ui.js';
@@ -65,7 +67,7 @@ export function createCourse(E) {
     if (C.R.online && !(C.net && C.net.isHost)) return; // guests don't save: the host has the round
     C.R.hole = C.world && C.H ? {
       H: C.H, wind: game.wind,
-      players: C.P.map(p => ({ x: p.x, z: p.z, heading: p.heading, inCart: p.inCart, cart: { x: p.cart.x, z: p.cart.z, yaw: p.cart.yaw } })),
+      players: C.P.map(p => ({ x: p.x, z: p.z, heading: p.heading })), carts: C.carts.map(k => ({ x: k.x, z: k.z, yaw: k.yaw })),
     } : null;
     C.P.forEach(p => { const rp = C.R.players[p.id]; if (rp) { rp.buzz = +(p.buzz || 0).toFixed(3); rp.beers = p.beers || 0; } }); // beer, saved with the round
     try {
@@ -86,27 +88,27 @@ export function createCourse(E) {
       const look = resolveLook(rp, i);
       const golfer = new Golfer({ look }); golfer.setHanded(rp.handed); E.scene.add(golfer.root);
       const ball = new Ball(E.scene); ball.setVisible(false);
-      const cart = new GolfCart(look); E.scene.add(cart.group);
       const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 7, 8, 1, true), new THREE.MeshBasicMaterial({ color: rp.color, transparent: true, opacity: 0.45, depthWrite: false }));
       beacon.renderOrder = 8; beacon.visible = false; E.scene.add(beacon);
       const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}<span class="nbr"></span></span>`;
       $('tags').appendChild(tag);
-      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
+      // their bag: put on whichever cart they get into (carts.js), built once and moved between carts
+      const bag = buildBag(look); mergeStatic(bag, [], { colors: true }); bag.rotation.x = -0.25;
+      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart: null, cid: null, bag, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
     });
-    // more than 3 players online: two to a cart (paired in join order), so 6 players share 3 carts.
-    // Either of the two can drive; the other rides along (or walks). Q swaps seats.
-    if (C.R.online && C.P.length > 3) for (let i = 1; i < C.P.length; i += 2) {
-      const p = C.P[i], q = C.P[i - 1];
-      E.scene.remove(p.cart.group); p.cart = q.cart; p.mate = q.id; q.mate = p.id;
-    }
+    // Shared carts: one for every two players (at least 2), not tied to anyone. Anyone can drive any
+    // free one (carts.js). Each starts in the colours of the first player whose bag is on it.
+    C.carts = Array.from({ length: CT.cartCount(C.P.length) }, (_, i) => { const k = new GolfCart(C.P[Math.min(C.P.length - 1, i * 2)].look, { bag: false }); k.id = i; E.scene.add(k.group); return k; });
+    C.P.forEach((p, i) => { p.cart = C.carts[Math.floor(i / 2) % C.carts.length]; });
   }
   function disposePlayers() {
     for (const p of C.P) {
-      p.cart.setDriver(null, E.scene); p.cart.setPassenger(null, E.scene);
-      E.scene.remove(p.golfer.root, p.cart.group, p.beacon, p.ball.mesh, p.ball.shadow, p.ball.tee);
+      E.scene.remove(p.golfer.root, p.beacon, p.ball.mesh, p.ball.shadow, p.ball.tee);
+      if (p.bag.parent) p.bag.parent.remove(p.bag);
       p.tag.remove();
     }
-    C.P = [];
+    for (const k of C.carts || []) { k.setDriver(null, E.scene); k.setPassenger(null, E.scene); E.scene.remove(k.group); }
+    C.P = []; C.carts = [];
   }
   const curP = () => C.P[C.cur];
   // online helpers: is this golfer controlled on this computer? is this computer the host?
@@ -131,7 +133,7 @@ export function createCourse(E) {
   // Everything my golfer or cart can bump into: tree trunks, other golfers (not ones sitting in a
   // cart or standing at their ball to hit), and the carts. Other players are fixed obstacles.
   function obstacles(me, forCart) {
-    const circles = [], boxes = [], seen = new Set(), W = C.world, mx = forCart ? me.cart.x : me.x, mz = forCart ? me.cart.z : me.z;
+    const circles = [], boxes = [], W = C.world, mx = forCart ? me.cart.x : me.x, mz = forCart ? me.cart.z : me.z;
     if (!forCart) for (const t of W.trees) if (Math.abs(t.x - mx) < NEAR && Math.abs(t.z - mz) < NEAR) circles.push({ x: t.x, z: t.z, r: TRUNK_R });
     for (const q of C.P) {
       if (C.R.players[q.id] && C.R.players[q.id].left) continue;
@@ -142,9 +144,12 @@ export function createCourse(E) {
         else if (!atBall) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id });
         else if (forCart) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id, noKnock: true }); // at the ball: a bump, never a knockdown
       }
-      if (seen.has(q.cart) || (forCart && q.cart === me.cart) || (me.inCart && q.cart === me.cart)) continue; seen.add(q.cart);
-      if (!(forCart && q === me) && !(q === me && me.inCart)) boxes.push(Object.assign(cartBox(q.cart.x, q.cart.z, q.cart.yaw), { name: q.inCart && q !== me ? q.name : null }));
     }
+    C.carts.forEach((k, cid) => {
+      if (me.inCart && k === me.cart) return; // the one I'm driving
+      const d = C.H && C.H.carts[cid] && C.H.carts[cid].driver, dn = d != null && C.P[d] ? C.P[d].name : null;
+      boxes.push(Object.assign(cartBox(k.x, k.z, k.yaw), { name: dn }));
+    });
     const bc = C.beerCart && C.beerCart.cart; if (bc) boxes.push(Object.assign(cartBox(bc.x, bc.z, bc.yaw), { name: 'the beer cart' }));
     return { circles, boxes };
   }
@@ -230,6 +235,7 @@ export function createCourse(E) {
       if (!net.isHost || !C.H || !C.world) return;
       const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
       const now = Date.now();
+      if (m.a === 'cart') { if (applySeatOp(m)) { C.H.seq++; commit(); applySeats(); } return; }
       if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
       if ((m.a === 'ready' && RS.markReady(C.H, m.pid)) || (m.a === 'mulligan' && RS.applyMulligan(C.H, C.R, C.world, m.pid, now)) || (m.a === 'unplayable' && RS.applyUnplayable(C.H, C.R, C.world, m.pid, now))) commit();
       hostTick();
@@ -352,7 +358,7 @@ export function createCourse(E) {
     if (!beerOn()) { UI.toast('No beer on the course in this game', 1400); return; }
     if (st === 'aim' || st === 'address') { UI.toast('Not while you are at the ball', 1200); return; }
     if (!p.can) {
-      const nearCart = p.inCart || p.ride != null || Math.hypot(p.cart.x - p.x, p.cart.z - p.z) < NEAR_CART;
+      const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
       const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < 4.5;
       if (nearCart || nearBeerCart) {
         p.can = { left: 1, opened: false }; SFX.playClick();
@@ -610,19 +616,23 @@ export function createCourse(E) {
     C.order = C.H.order;
     // carts parked by the cart path near the tee, golfers waiting beside the tee box
     const cp = world.cartPath, ci = nearestIdx(cp, tee.x, tee.z);
+    C.carts.forEach((k, i) => {
+      k.setDriver(null, E.scene); k.setPassenger(null, E.scene); k.parkKey = null; k.auto = null;
+      const a = cp[Math.min(cp.length - 1, ci + i * 2)], b = cp[Math.min(cp.length - 1, ci + i * 2 + 1)], sv = H && H.carts && H.carts[i];
+      if (sv) k.place(world, sv.x, sv.z, sv.yaw); else k.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)) || tee.yaw);
+    });
     C.P.forEach((p, i) => {
       const hs = H ? Object.assign({}, C.H.hs[i], H.players[i]) : null;
       p.hs = Object.assign({}, C.H.hs[i]);
-      p.cart.setDriver(null, E.scene); p.cart.setPassenger(null, E.scene); p.inCart = false; p.ride = null; p.net = null;
+      p.inCart = false; p.ride = null; p.cid = null; p.net = null;
       p.golfer.root.visible = !C.R.players[i].left;
-      const a = cp[Math.min(cp.length - 1, ci + i)], b = cp[Math.min(cp.length - 1, ci + i + 1)];
-      if (hs) p.cart.place(world, hs.cart.x, hs.cart.z, hs.cart.yaw); else p.cart.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)) || tee.yaw);
       // everyone starts the hole in a group beside and behind the tee box, never on the hitting spot
       const e = teeWaitSpot(i);
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
-      if (hs && hs.inCart) { p.inCart = true; p.cart.setDriver(p.golfer, E.scene); } else standGolfer(p);
+      standGolfer(p);
     });
+    applySeats();
     C.slopeOn = false; C.cur = -1; C.replay = null;
     renderBalls();
     E.refreshHUD();
@@ -717,7 +727,7 @@ export function createCourse(E) {
       p.golfer.setFade(rp.away ? 0.35 : 1);
       p.tag.classList.toggle('away', !!rp.away);
     });
-    if (fresh) renderBalls();
+    if (fresh) { renderBalls(); applySeats(); }
     let did = fresh;
     // the result of the last shot (or a mulligan, an unplayable): once this screen's replay is over
     // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)
@@ -906,7 +916,7 @@ export function createCourse(E) {
     }
     if (p.ride != null && p.hs.teedOff && Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz) > NEAR_BALL && !C.R.setup.autoTravel) {
       setMyMode('ride');
-      UI.toast(`Your turn: you're riding with <b>${UI.esc(C.P[p.ride].name)}</b>. <b>E</b> to get out, <b>T</b> to go to your ball.`, 3600);
+      UI.toast(`Your turn: you're riding in a cart. <b>E</b> to get out, <b>T</b> to go to your ball.`, 3600);
       E.refreshHUD(); renderPlayers(); return;
     }
     const pin = Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz);
@@ -1034,51 +1044,100 @@ export function createCourse(E) {
   }
   setInterval(() => { if (C.active && C.net && C.H && C.H.phase === 'holeEnd') updateHoleEndWait(); }, 500);
 
-  // ---------- riding in someone else's cart ----------
-  function enterRide(p, q) {
-    p.ride = q.id; q.cart.setPassenger(p.golfer, E.scene);
-    if (mine(p) && p === ctlP()) { setMyMode('ride'); UI.toast(`Riding with <b>${UI.esc(q.name)}</b>. <b>E</b> to get out.`, 2200); }
+  // ---------- shared carts: seats and bags (carts.js); the host decides who sits where ----------
+  // the nearest cart within r metres of a player (on foot)
+  function nearestCart(p, r) { let best = null, bd = r; C.carts.forEach(k => { const d = Math.hypot(k.x - p.x, k.z - p.z); if (d < bd) { bd = d; best = k; } }); return best; }
+  // Ask for a seat change. The host (or a single computer) does it straight away and tells everyone;
+  // a guest asks the host. Getting out and parking can't clash with anyone, so a guest does those at
+  // once too (the host's state then says the same).
+  function seatOp(a, p, extra = {}) {
+    const op = Object.assign({ a, pid: p.id }, extra);
+    if (isHost()) { if (applySeatOp(op)) { C.H.seq++; commit(); applySeats(); return true; } return false; }
+    if (a === 'leave' || a === 'park') { applySeatOp(op); applySeats(); }
+    send('req', Object.assign(op, { a: 'cart', op: a }));
+    return true;
   }
-  function leaveRide(p) {
-    const q = C.P[p.ride]; if (!q) { p.ride = null; return; }
-    const e = q.cart.passengerExit(); q.cart.setPassenger(null, E.scene); p.ride = null;
-    p.x = e.x; p.z = e.z; p.heading = q.cart.yaw; standGolfer(p);
-    if (p === ctlP() && moveState() === 'ride') setMyMode('walk');
+  function applySeatOp(op) {
+    const S = C.H && C.H.carts; if (!S) return false;
+    const a = op.op || op.a;
+    if (a === 'claim') return CT.claimSeat(S, op.cid, op.pid, op.seat || 'driver') != null;
+    if (a === 'leave') { const was = CT.seatOf(S, op.pid), ok = CT.leaveSeat(S, op.pid); if (ok && was && was.seat === 'driver' && op.pos) park(was.cid, op.pos); return ok; }
+    if (a === 'slide') return CT.slideOver(S, op.pid);
+    if (a === 'park') { if (S[op.cid] && S[op.cid].driver == null && op.pos) { park(op.cid, op.pos); return true; } return false; }
+    return false;
   }
-
-  // ---------- carts ----------
-  function enterCart(p) {
-    // a shared cart that your partner is already driving: hop in beside them
-    const drv = p.cart.driver && p.cart.driver !== p.golfer ? C.P.find(q => q.golfer === p.cart.driver) : null;
-    if (drv) { enterRide(p, drv); return; }
-    p.inCart = true; p.cart.setDriver(p.golfer, E.scene);
-    C.camYaw = p.cart.yaw; setMyMode('cart');
-  }
-  function leaveCart(p) {
-    if (!p.inCart) return;
-    const e = p.cart.exitPoint();
-    p.cart.setDriver(null, E.scene); p.inCart = false; p.cart.speed = 0;
-    p.x = e.x; p.z = e.z; p.heading = p.cart.yaw;
-    standGolfer(p);
-    if (p === ctlP() && moveState() === 'cart') setMyMode('walk');
+  // where a cart nobody's driving was left: sent once in the state, so every screen puts it there
+  function park(cid, pos) { const P = C.H.parked || (C.H.parked = {}), old = P[cid]; P[cid] = { x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), yaw: +pos.yaw.toFixed(3), n: (old ? old.n : 0) + 1 }; }
+  // Show the seats from the state: who drives and who rides each cart, the bags on the back, and
+  // carts nobody drives where they were parked. My own golfer's mode follows (walking, driving, riding).
+  function applySeats() {
+    const S = C.H && C.H.carts; if (!S || !C.carts.length || !C.world) return;
+    S.forEach((c, cid) => {
+      const k = C.carts[cid]; if (!k) return;
+      const d = c.driver != null ? C.P[c.driver] : null, pa = c.passenger != null ? C.P[c.passenger] : null;
+      if (k.driver !== (d ? d.golfer : null)) k.setDriver(d ? d.golfer : null, E.scene);
+      if (k.passenger !== (pa ? pa.golfer : null)) k.setPassenger(pa ? pa.golfer : null, E.scene);
+      // the bags on the back: two places, side by side
+      c.bags.forEach((pid, slot) => { const b = C.P[pid] && C.P[pid].bag; if (!b) return; if (b.parent !== k.chassis) k.chassis.add(b); b.position.set(c.bags.length > 1 ? (slot ? 0.3 : -0.3) : 0, 0.6, -1.12); });
+      const pk = C.H.parked && C.H.parked[cid];
+      if (!d && pk && !k.auto && k.parkKey !== pk.n) { k.place(C.world, pk.x, pk.z, pk.yaw); k.parkKey = pk.n; }
+    });
+    const me = ctlP();
+    for (const p of C.P) {
+      const st = CT.seatOf(S, p.id), was = p.inCart ? 'driver' : p.ride != null ? 'passenger' : null;
+      p.inCart = !!st && st.seat === 'driver'; p.ride = st && st.seat === 'passenger' ? st.cid : null; p.cid = st ? st.cid : null;
+      if (st) { p.cart = C.carts[st.cid]; p.x = p.cart.x; p.z = p.cart.z; }
+      if (p === me) {
+        const mv = moveState(), want = st ? (st.seat === 'driver' ? 'cart' : 'ride') : null;
+        if (want && mv !== want && mv !== 'rangefinder' && !['aim', 'address'].includes(mv)) {
+          setMyMode(want); if (want === 'cart') C.camYaw = p.cart.yaw;
+          if (!was) UI.toast(want === 'cart' ? 'You\'re driving. <b>E</b> to get out.' : `Riding along. <b>E</b> to get out, <b>hold E</b> to take the wheel if it's free.`, 2200);
+        }
+        if (!want && (mv === 'cart' || mv === 'ride')) setMyMode('walk');
+      }
+      if (was && !st && !mine(p)) standGolfer(p);
+    }
     E.refreshHints();
   }
+  // E near a cart: drive it if the driver's seat is free, otherwise ride, otherwise "Cart full"
+  function getIn(p) {
+    const k = nearestCart(p, NEAR_CART);
+    if (!k) { const own = C.carts[CT.bagCart(C.H.carts, p.id)] || p.cart; UI.toast(`The nearest cart is ${fmtDist(Math.min(...C.carts.map(c => Math.hypot(c.x - p.x, c.z - p.z))), { round: true })} away. <b>C</b> calls the one with your bag${own ? '' : ''}.`, 1800); return; }
+    const c = C.H.carts[k.id];
+    if (c.driver != null && c.passenger != null) { UI.toast('Cart full', 1200); return; }
+    seatOp('claim', p, { cid: k.id, seat: 'driver' });
+  }
+  // get out of whichever seat: drivers leave the cart parked where it is
+  function getOut(p) {
+    if (!p.inCart && p.ride == null) return;
+    const k = p.cart, e = p.inCart ? k.exitPoint() : k.passengerExit();
+    if (p.inCart) k.speed = 0;
+    p.x = e.x; p.z = e.z; p.heading = k.yaw;
+    seatOp('leave', p, { pos: { x: k.x, z: k.z, yaw: k.yaw } });
+    standGolfer(p);
+    if (p === ctlP() && ['cart', 'ride'].includes(moveState())) setMyMode('walk');
+    E.refreshHints();
+  }
+  const leaveCart = getOut, leaveRide = getOut;
+
   // park the cart somewhere it's allowed, a few metres from the ball
   function moveCartNear(p) {
     const W = C.world, hs = p.hs, toCup = Math.atan2(W.cupX - hs.bx, -(W.cupZ - hs.bz));
     for (let r = 6; r < 40; r += 3) for (let i = 0; i < 12; i++) {
       const a = toCup + Math.PI / 2 + i * Math.PI / 6, x = hs.bx + Math.sin(a) * r, z = hs.bz - Math.cos(a) * r;
       const s = W.surf(x, z);
-      if (s !== 'green' && s !== 'tee' && s !== 'sand' && s !== 'water' && s !== 'ob' && !W.trees.some(t => Math.hypot(t.x - x, t.z - z) < 2.5)) { p.cart.place(W, x, z, toCup); return; }
+      if (s !== 'green' && s !== 'tee' && s !== 'sand' && s !== 'water' && s !== 'ob' && !W.trees.some(t => Math.hypot(t.x - x, t.z - z) < 2.5)) { p.cart.place(W, x, z, toCup); p.x = x; p.z = z; return; }
     }
   }
+  // C: the cart with your bag on it drives itself to the cart path near you (if nobody's driving it)
   function callCart(p) {
-    const W = C.world, cp = W.cartPath;
-    const target = nearestIdx(cp, p.x, p.z), from = nearestIdx(cp, p.cart.x, p.cart.z);
+    const W = C.world, cp = W.cartPath, cid = Math.max(0, CT.bagCart(C.H.carts, p.id)), k = C.carts[cid], c = C.H.carts[cid];
+    if (c.driver != null) { UI.toast(`<b>${UI.esc(C.P[c.driver].name)}</b> is driving the cart with your bag`, 1800); return; }
+    const target = nearestIdx(cp, p.x, p.z), from = nearestIdx(cp, k.x, k.z);
     const pts = [];
     if (from <= target) for (let i = from; i <= target; i++) pts.push(cp[i]); else for (let i = from; i >= target; i--) pts.push(cp[i]);
-    p.cart.driveTo(pts, () => UI.toast('Your cart is waiting on the cart path', 1800));
-    UI.toast('Your cart is on its way to the cart path near you', 1800);
+    k.driveTo(pts, () => { UI.toast('The cart is waiting on the cart path', 1800); seatOp('park', p, { cid, pos: { x: k.x, z: k.z, yaw: k.yaw } }); });
+    UI.toast('The cart with your bag is on its way to the cart path near you', 1800);
   }
 
   // ---------- fast travel ----------
@@ -1339,7 +1398,7 @@ export function createCourse(E) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
     return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: p.beers || 0,
-      inCart: p.inCart, ride: p.ride, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
+      inCart: p.inCart, ride: p.ride, cid: p.cid, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
   function netFrame(dt) {
@@ -1358,11 +1417,12 @@ export function createCourse(E) {
     for (const q of C.P) {
       const n = q.net; if (!n || mine(q) || q.rag) continue;
       const sm = sampleBuf(q.buf, performance.now() - 100);
-      if (n.inCart) {
-        if (sm) { q.cart.x = sm.c[0]; q.cart.z = sm.c[1]; q.cart.yaw = sm.c[2]; }
-        q.cart.speed = n.cart[3]; q.cart.steer = n.cart[4]; q.cart.sync(dt);
-        q.x = q.cart.x; q.z = q.cart.z;
-      } else if (n.ride != null) { const c = C.P[n.ride]; if (c) { q.x = c.cart.x; q.z = c.cart.z; } }
+      if (q.inCart && n.inCart && n.cid === q.cid) { // driving: the cart follows them
+        const k = q.cart;
+        if (sm) { k.x = sm.c[0]; k.z = sm.c[1]; k.yaw = sm.c[2]; }
+        k.speed = n.cart[3]; k.steer = n.cart[4]; k.sync(dt);
+        q.x = k.x; q.z = k.z;
+      } else if (q.inCart || q.ride != null) { q.x = q.cart.x; q.z = q.cart.z; }
       else if (n.st === 'aim' || n.st === 'address') {
         if (n.club) q.golfer.setClub(clubById(n.club));
         q.golfer.place({ x: q.hs.bx, z: q.hs.bz }, n.yaw, E.visualGround(q.hs.bx, q.hs.bz));
@@ -1409,7 +1469,8 @@ export function createCourse(E) {
   function lodShadows() {
     const now = performance.now(); if (now - lodT < 500) return; lodT = now;
     const c = E.camera.position, carts = new Set();
-    for (const q of C.P) { q.golfer.setShadows(c.distanceTo(q.golfer.root.getWorldPosition(tmpV)) < 40); carts.add(q.cart); }
+    for (const q of C.P) q.golfer.setShadows(c.distanceTo(q.golfer.root.getWorldPosition(tmpV)) < 40);
+    for (const k of C.carts) carts.add(k);
     if (C.beerCart) carts.add(C.beerCart.cart);
     for (const k of carts) setCartShadows(k, c.distanceTo(k.group.position) < 40);
   }
@@ -1418,27 +1479,24 @@ export function createCourse(E) {
   // Presence goes as a short array, not JSON with field names (about a third of the size)
   const PST = ['walk', 'cart', 'ride', 'aim', 'address', 'flight', 'rest', 'between', 'flyover', 'rangefinder', 'spectate', 'teeing', 'menu'];
   function encodePres(m) {
-    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0];
+    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0, m.cid == null ? -1 : m.cid];
   }
   function decodePres(a) {
     return { pid: a[0], st: PST[a[1]], x: a[2], z: a[3], h: a[4], ph: a[5], mv: a[6], jp: a[7], can: a[8], bz: a[9], br: a[10], inCart: !!a[11], ride: a[12] < 0 ? null : a[12],
-      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22] };
+      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22], cid: a[23] == null || a[23] < 0 ? null : a[23] };
   }
   function applyPresence(m) {
     const q = C.P[m.pid]; if (!q || mine(q) || !C.world) return;
     if (m.ts && q.net && q.net.ts && m.ts <= q.net.ts) return; // arrived late (the fast channel isn't in order): a newer one is already here
     // getting into or out of carts
-    if (m.inCart && !q.inCart) { if (q.ride != null) leaveRideVisual(q); q.inCart = true; q.cart.setDriver(q.golfer, E.scene); }
-    if (!m.inCart && q.inCart) { q.cart.setDriver(null, E.scene); q.inCart = false; }
-    if (m.ride != null && q.ride !== m.ride && C.P[m.ride]) { q.ride = m.ride; C.P[m.ride].cart.setPassenger(q.golfer, E.scene); }
-    if (m.ride == null && q.ride != null) leaveRideVisual(q);
-    if (m.inCart && !q.net) { q.cart.x = m.cart[0]; q.cart.z = m.cart[1]; q.cart.yaw = m.cart[2]; }
+    // (who sits where comes from the host's state, see applySeats; presence only moves the cart they drive)
+    const mk = m.inCart && m.cid != null ? C.carts[m.cid] : null;
+    if (mk && !q.net) { mk.x = m.cart[0]; mk.z = m.cart[1]; mk.yaw = m.cart[2]; }
     q.net = m;
     // keep the last few for smooth movement, about 100 ms behind (see netFrame)
     (q.buf || (q.buf = [])).push({ t: performance.now(), x: m.x, z: m.z, h: m.h, c: m.cart });
     if (q.buf.length > 8) q.buf.shift();
   }
-  function leaveRideVisual(q) { const c = C.P[q.ride]; if (c) c.cart.setPassenger(null, E.scene); q.ride = null; }
 
   // ---------- per-frame ----------
   function frame(dt, time) {
@@ -1459,7 +1517,7 @@ export function createCourse(E) {
       SFX.setCartSound(me.cart.speed, true);
       if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
-    for (const q of C.P) if (q.cart.auto) { q.cart.update(dt, {}); }
+    for (const k of C.carts) if (k.auto) k.update(dt, {});
     beerCartFrame(dt);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
@@ -1475,7 +1533,7 @@ export function createCourse(E) {
     for (const q of C.P) if (q !== p) q.ball.update(E.camera);
     if (C.net) { const tn = performance.now(); netFrame(dt); if (window.__perf) window.__perf.net += performance.now() - tn; }
     lodShadows();
-    if (me && me.ride != null) { const q = C.P[me.ride]; if (q) { me.x = q.cart.x; me.z = q.cart.z; } }
+    if (me && me.ride != null && me.cart) { me.x = me.cart.x; me.z = me.cart.z; }
     ragFrame(dt);
     emoteFrame(dt);
     beerFrame(dt);
@@ -1498,7 +1556,7 @@ export function createCourse(E) {
     }
     else if (me && mv === 'walk' && (other || game.state === 'walk')) follow = followCamera({ x: me.x, y: W.height(me.x, me.z), z: me.z }, 4.6, 1.2, 7);
     else if (me && mv === 'cart' && (other || game.state === 'cart')) follow = followCamera({ x: me.cart.x, y: W.height(me.cart.x, me.cart.z), z: me.cart.z }, 7.5, 1.8, 5);
-    else if (me && mv === 'ride' && C.P[me.ride] && (other || game.state === 'ride')) { const c = C.P[me.ride].cart; follow = followCamera({ x: c.x, y: W.height(c.x, c.z), z: c.z }, 7.5, 1.8, 5); }
+    else if (me && mv === 'ride' && me.cart && (other || game.state === 'ride')) { const c = me.cart; follow = followCamera({ x: c.x, y: W.height(c.x, c.z), z: c.z }, 7.5, 1.8, 5); }
     if (!follow) return false;
     if (E.rig.mode !== 'follow') E.rig.setMode('follow');
     E.rig.update(dt, { world: { height: W.height }, follow, time });
@@ -1618,7 +1676,8 @@ export function createCourse(E) {
     const st = { ball, yaw, club: atBall ? E.club() : null, lie: game.lie, color: p ? p.color : '#fff',
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
       others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
-      mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null, slope: C.slopeOn && C.slope ? slopePoints() : null };
+      mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null,
+      carts: C.H && C.H.carts ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slopeOn && C.slope ? slopePoints() : null };
     C.map.draw(st);
     if (bigMapOpen()) C.bigMap.draw(st);
     $('mapRead').innerHTML = C.map.readout(ball, yaw);
@@ -1645,7 +1704,7 @@ export function createCourse(E) {
     else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...(beerOn() ? [['K', 'Beer']] : []), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes'], ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
     else if (st === 'spectate') H([['Tab', 'Scorecard'], ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
-    else if (st === 'ride') H([['E', 'Get out'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
+    else if (st === 'ride') H([['E', 'Get out'], ['Hold E', ' Drive (if free)'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
     else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...(game.lie === 'green' ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : []), ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
     else if (st === 'rest') H([['Space', 'Next player'], ...(myPlayer() && mullFor(myPlayer()) && mulligansLeft(myPlayer()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
@@ -1671,11 +1730,8 @@ export function createCourse(E) {
     if (k === 'y' && other) { toggleWatch(); return true; }
     if (other && k === ' ' && game.state === 'flight') return false; // fast-forward their ball on my screen
     if (st === 'ride') {
-      if (k === 'e') { leaveRide(p); return true; }
-      if (k === 'q') { // take the wheel if the driver's seat is free
-        const q = C.P[p.ride]; if (q && q.inCart) { UI.toast(`<b>${UI.esc(q.name)}</b> is driving`, 1200); return true; }
-        if (q && q.cart === p.cart) { leaveRide(p); enterCart(p); } return true;
-      }
+      // E gets out; holding E slides over into the driver's seat if it's empty (see keyup)
+      if (k === 'e') { if (!e.repeat) C.eDown = performance.now(); return true; }
       if (k === 't') { if (other) travelNearBall(p); else fastTravel(); return true; }
       return true;
     }
@@ -1696,12 +1752,7 @@ export function createCourse(E) {
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
     if (st === 'walk') {
       if (k === 'e') {
-        if (Math.hypot(p.cart.x - p.x, p.cart.z - p.z) < NEAR_CART) enterCart(p);
-        else {
-          // or hop into someone else's cart, if the passenger seat is free
-          const q = C.P.find(o => o !== p && !o.cart.passenger && Math.hypot(o.cart.x - p.x, o.cart.z - p.z) < NEAR_CART);
-          if (q) enterRide(p, q); else UI.toast(`Your cart is ${fmtDist(Math.hypot(p.cart.x - p.x, p.cart.z - p.z), { round: true })} away. Press <b>C</b> to call it.`, 1800);
-        }
+        if (!e.repeat) getIn(p); // any cart: drive it if you can, else ride, else "Cart full"
         return true;
       }
       if (k === 'c') { callCart(p); return true; }
@@ -1713,11 +1764,6 @@ export function createCourse(E) {
     }
     if (st === 'cart') {
       if (k === 'e') { if (Math.abs(p.cart.speed) < 2) leaveCart(p); else UI.toast('Slow down first', 900); return true; }
-      if (k === 'q' && p.mate != null) { // move over to the passenger's seat, so your partner can drive
-        if (Math.abs(p.cart.speed) > 1) { UI.toast('Slow down first', 900); return true; }
-        if (p.cart.passenger) { UI.toast('The other seat is taken', 1200); return true; }
-        const mate = C.P[p.mate]; p.cart.setDriver(null, E.scene); p.inCart = false; p.cart.speed = 0; enterRide(p, mate); p.ride = mate.id; return true;
-      }
       if (k === 'f') {
         if (other) { UI.toast(`Waiting for <b>${UI.esc(curP().name)}</b> to play`, 1600); return true; }
         const d = Math.hypot(p.cart.x - p.hs.bx, p.cart.z - p.hs.bz); if (d < 9) goToBall(p); else UI.toast(`Drive to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true;
@@ -1733,7 +1779,18 @@ export function createCourse(E) {
     }
     return false;
   }
-  function keyup(e, k) { if (k === 'b') closeWheel(true); if (k === 'k') { const p = ctlP(); if (p) p.drinking = false; } }
+  function keyup(e, k) {
+    if (k === 'b') closeWheel(true);
+    if (k === 'k') { const p = ctlP(); if (p) p.drinking = false; }
+    // riding: a tap of E gets out, holding it (half a second) takes the wheel if the driver's seat is free
+    if (k === 'e' && C.eDown) {
+      const p = ctlP(), held = performance.now() - C.eDown; C.eDown = 0;
+      if (!p || p.ride == null || moveState() !== 'ride') return;
+      if (held < 450) { getOut(p); return; }
+      const c = C.H.carts[p.ride];
+      if (c && c.driver != null) UI.toast(`<b>${UI.esc(C.P[c.driver].name)}</b> is driving`, 1200); else seatOp('slide', p);
+    }
+  }
   function escape() {
     if (!C.active) return false;
     if (bigMapOpen()) { toggleBigMap(false); return true; }
