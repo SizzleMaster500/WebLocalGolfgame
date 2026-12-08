@@ -288,7 +288,6 @@ export function createCourse(E) {
     E.setActor(p.golfer, p.ball, p.handed, p.color);
     C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + (C.H && C.H.shot && C.H.shot.pid === p.id && C.H.phase === 'shotInFlight' ? 0 : 1), t0: performance.now(), dur: m.res.duration || 6 };
     noteStrike(p, m.res);
-    if (C.rf) closeRangefinder();
     game.lie = p.hs.lie; game.yaw = m.res.yaw;
     p.golfer.setClub(clubById(m.res.club) || E.club());
     E.startFlight(m.res);
@@ -331,6 +330,15 @@ export function createCourse(E) {
         r.y = E.visualGround(r.x, r.z) + (u > 0 && u < 1 ? Math.sin(Math.PI * u) * 0.22 : 0);
       }
       if (m.t >= dur) { q.emo = null; q.golfer.applyEmote(m.i, m.t, 0); }
+    }
+  }
+  // golfers using a rangefinder hold it up to their eye (mine, and others' from their presence); fades in and out
+  function rfPoseFrame(dt) {
+    for (const q of C.P) {
+      const on = !q.rag && (mine(q) ? q === ctlP() && rfOn() : !!(q.net && q.net.rf));
+      q.rfW = Math.max(0, Math.min(1, (q.rfW || 0) + (on ? dt : -dt) * 3));
+      if (q.rfW > 0 && !q.emo && !(q.drinkW > 0) && !q.rag) { q.rfT = (q.rfT || 0) + dt; q.golfer.applyEmote(9, q.rfT, q.rfW); }
+      else if (q.rfW === 0 && q.golfer.rfDev.visible) q.golfer.applyEmote(-1, 0, 0);
     }
   }
   // ---------- beer (a joke for the owner and friends: funny, harmless, never unplayable) ----------
@@ -547,7 +555,14 @@ export function createCourse(E) {
     E.showRange(false); $('hud').classList.remove('hidden'); $('coursePanels').classList.remove('hidden');
     game.started = true;
     buildPlayers();
-    C.map = C.map || new CU.HoleMap();
+    if (!C.map) {
+      C.map = new CU.HoleMap($('mapCanvas'), mapOpts);
+      const btns = document.createElement('div'); btns.className = 'mapBtns';
+      btns.innerHTML = '<button title="Zoom in">+</button><button title="Zoom out">&minus;</button><button title="The whole hole">Reset</button><button title="Big map (N)">N</button>';
+      const [bi, bo, br, bn] = btns.querySelectorAll('button');
+      bi.onclick = () => C.map.zoomAt(1.5); bo.onclick = () => C.map.zoomAt(1 / 1.5); br.onclick = () => C.map.reset() || drawMap(); bn.onclick = () => toggleBigMap();
+      $('holeMapPanel').insertBefore(btns, $('mapRead'));
+    }
   }
   function teardownHole() {
     E.exitAddress();
@@ -576,7 +591,7 @@ export function createCourse(E) {
     C.world = world; E.setWorld(world);
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
     clearCans(); setupBeerCart(world);
-    C.map.setHole(world);
+    C.map.setHole(world); if (C.bigMap) C.bigMap.setHole(world);
     const H = restore && C.R.hole && C.R.hole.H ? C.R.hole : null;
     // wind for this hole; the hardest hole plays into a stiff breeze
     if (H) game.wind = H.wind;
@@ -848,7 +863,7 @@ export function createCourse(E) {
   // the replay of the last shot on this screen is over: tidy up the golfer who hit it
   function endReplay() {
     const r = C.replay; if (!r) return;
-    C.replay = null;
+    C.replay = null; C.lastReplay = null;
     const p = C.P[r.pid]; if (!p) return;
     if (game.state === 'flight') E.finishShotIfNeeded();
     p.golfer.pose(0);
@@ -869,7 +884,7 @@ export function createCourse(E) {
     if (!mine(p)) { // someone else's turn (online): I keep moving my own golfer; I just can't hit yet
       game.lie = p.hs.lie;
       if (game.state === 'aim' || game.state === 'address') E.exitAddress();
-      const mode = game.state === 'rangefinder' ? 'rangefinder' : me && me.inCart ? 'cart' : me && me.ride != null ? 'ride' : 'walk';
+      const mode = rfOn() ? 'rangefinder' : me && me.inCart ? 'cart' : me && me.ride != null ? 'ride' : 'walk';
       if (mode !== 'rangefinder') setMyMode(mode);
       p.ball.setVisible(!p.hs.done && p.hs.teedOff); if (p.hs.teedOff && !p.hs.done) { const y = E.visualGround(p.hs.bx, p.hs.bz); p.ball.set(p.hs.bx, y, p.hs.bz, y); }
       UI.toast(`<b>${UI.esc(p.name)}</b> to play &middot; ${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin. <b>Y</b> to watch.`, 2600);
@@ -877,7 +892,7 @@ export function createCourse(E) {
       return;
     }
     C.watch = false;
-    if (game.state === 'rangefinder') closeRangefinder();
+    if (rfOn()) closeRangefinder();
     if (C.net && prev !== id) { // online: make it obvious that it's your turn now
       CU.showBanner(`<div class="bt">Your turn</div><div class="bs">${fmtDist(Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz), { round: true })} to the pin</div>`, 2400);
       SFX.playTurn();
@@ -958,6 +973,7 @@ export function createCourse(E) {
   // a single computer, where the pause after the shot starts now (there's nobody else to wait for).
   function onShotEnd(res) {
     const r = C.replay, p = r ? C.P[r.pid] : curP();
+    C.lastReplay = r;
     if (p && mine(p)) { p.x = p.golfer.root.position.x; p.z = p.golfer.root.position.z; p.heading = res.yaw; }
     const H = C.H;
     C.restUntil = performance.now() + (H && H.shot ? Math.min(H.shot.pause, 2600) : 1500);
@@ -1179,26 +1195,35 @@ export function createCourse(E) {
   }
 
   // ---------- rangefinder ----------
+  // V: the rangefinder, any time except while swinging, while your own ball is in the air, or
+  // lying on the ground after a cart. It's a mode of your own golfer (like walking), so it also works
+  // while someone else's ball is in the air. Others see you holding it up (presence: rf).
+  const rfOn = () => moveState() === 'rangefinder' && !!C.rf;
   function openRangefinder() {
-    const p = ctlP(); if (!p) return;
-    if (['flight', 'rest'].includes(game.state)) { UI.toast('After the shot', 900); return; } // a ball is in the air
+    const p = ctlP(); if (!p || p.rag) return;
+    const st = moveState();
+    if (st === 'address' && E.swing.swinging) return;
+    if (['flight', 'rest'].includes(st)) { UI.toast('After the shot', 900); return; } // your own ball is in the air
+    if (p.inCart) p.cart.speed = 0; // it stops the cart
     const from = rfOrigin();
-    C.rf = { back: game.state, yaw: Math.atan2(C.world.cupX - from.x, -(C.world.cupZ - from.z)), pitch: -0.02, cx: 0, cy: 0 };
-    if (game.state === 'address') E.exitAddress();
-    game.state = 'rangefinder'; E.rig.setMode('follow');
+    C.rf = { back: st, yaw: Math.atan2(C.world.cupX - from.x, -(C.world.cupZ - from.z)), pitch: -0.02, cx: 0, cy: 0 };
+    if (st === 'address') E.exitAddress();
+    if (C.net && !myTurn() && ['flight', 'rest', 'between'].includes(game.state)) C.myMode = 'rangefinder'; else game.state = 'rangefinder';
+    C.myMode = C.myMode === 'rangefinder' || game.state === 'rangefinder' ? 'rangefinder' : C.myMode;
+    E.rig.setMode('follow');
     $('rangefinder').classList.remove('hidden');
     E.refreshHints();
   }
   function closeRangefinder() {
     if (!C.rf) return;
-    const back = C.rf.back; C.rf = null; $('rangefinder').classList.add('hidden');
-    game.state = back === 'address' ? 'aim' : back;
-    E.rig.setMode(game.state === 'aim' ? 'address' : 'follow');
+    const back = C.rf.back === 'address' ? 'aim' : C.rf.back; C.rf = null; $('rangefinder').classList.add('hidden');
+    if (back === 'aim') { game.state = 'aim'; C.myMode = null; E.rig.setMode('address'); }
+    else setMyMode(['walk', 'cart', 'ride'].includes(back) ? back : (ctlP() && ctlP().inCart ? 'cart' : 'walk'));
     E.refreshHints();
   }
   function rfOrigin() {
     const p = ctlP();
-    if (myTurn() && (game.state === 'aim' || game.state === 'address' || (C.rf && (C.rf.back === 'aim' || C.rf.back === 'address')))) return { x: game.pos.x, z: game.pos.z };
+    if (myTurn() && C.cur >= 0 && (game.state === 'aim' || game.state === 'address' || (C.rf && (C.rf.back === 'aim' || C.rf.back === 'address')))) return { x: game.pos.x, z: game.pos.z };
     if (p.inCart) return { x: p.cart.x, z: p.cart.z };
     return { x: p.x, z: p.z };
   }
@@ -1216,7 +1241,10 @@ export function createCourse(E) {
     const dist = lock ? Math.hypot(W.cupX - o.x, W.cupZ - o.z) : hit ? Math.hypot(hit.x - o.x, hit.z - o.z) : null;
     const el = $('rfReticle'); el.style.transform = `translate(${lock ? fx : rf.cx}px, ${lock ? fy : rf.cy}px)`; el.classList.toggle('lock', lock);
     $('rfRead').innerHTML = dist == null ? '- - -' : `${lock ? '<span>FLAG</span> ' : ''}${Math.round(toUnits(dist))} <small>${unitLabel()}</small>`;
-    $('rfSurf').textContent = lock ? 'locked on the flag' : hit ? (W.surf(hit.x, hit.z)) : 'sky';
+    // and how far up or down it is from where you stand
+    const tgt = lock ? { x: W.cupX, z: W.cupZ } : hit, dy = tgt ? W.height(tgt.x, tgt.z) - W.height(o.x, o.z) : 0;
+    const hTxt = !tgt || Math.abs(dy) < 0.5 ? '' : ` \u00b7 ${dy > 0 ? '+' : '\u2212'}${settings.units === 'yards' ? Math.round(Math.abs(dy) * 3.281) + ' ft' : Math.round(Math.abs(dy)) + ' m'} ${dy > 0 ? 'uphill' : 'downhill'}`;
+    $('rfSurf').textContent = (lock ? 'locked on the flag' : hit ? W.surf(hit.x, hit.z) : 'sky') + hTxt;
     const pos = new THREE.Vector3(o.x, y, o.z), look = pos.clone().add(new THREE.Vector3(Math.sin(rf.yaw) * Math.cos(rf.pitch), Math.sin(rf.pitch), -Math.cos(rf.yaw) * Math.cos(rf.pitch)));
     return { pos, look, k: 30, fov: 9, fovSnap: true };
   }
@@ -1298,7 +1326,7 @@ export function createCourse(E) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: p.beers || 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: p.beers || 0,
       inCart: p.inCart, ride: p.ride, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -1329,7 +1357,6 @@ export function createCourse(E) {
         // their swing angle arrives 10-20 times a second: ease towards it so the swing looks smooth
         q.alphaSm = q.alphaSm == null ? n.a : q.alphaSm + (n.a - q.alphaSm) * Math.min(1, dt * 18);
         q.golfer.pose(q.alphaSm);
-        if (C.watch && C.cur === q.id && !myTurn() && game.state !== 'flight' && game.state !== 'rest') { game.yaw = n.yaw; game.pos.set(q.hs.bx, E.visualGround(q.hs.bx, q.hs.bz), q.hs.bz); } // watch mode: only the camera goes there
       } else if (n.st !== 'flight' && n.st !== 'rest') {
         if (sm) { q.x = sm.x; q.z = sm.z; q.heading = sm.h; } else { q.x = n.x; q.z = n.z; q.heading = n.h; }
         const g = q.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
@@ -1440,6 +1467,7 @@ export function createCourse(E) {
     ragFrame(dt);
     emoteFrame(dt);
     beerFrame(dt);
+    rfPoseFrame(dt);
     updateTags();
     if (C.slope || C.slopeOn) updateSlope(dt);
     mapT -= dt; if (mapT <= 0) { mapT = 0.25; drawMap(); }
@@ -1450,18 +1478,11 @@ export function createCourse(E) {
     const me = ctlP(), mv = moveState(), other = C.net && !myTurn();
     let follow = null;
     if (game.state === 'flyover' && C.fly) follow = flyCamera();
-    else if (game.state === 'rangefinder' && C.rf) follow = rangefinderFrame();
+    else if (rfOn()) follow = rangefinderFrame();
     else if (game.state === 'between' && p) follow = followCamera({ x: W.cupX, y: W.height(W.cupX, W.cupZ), z: W.cupZ }, 14, 4, 1.5);
-    else if (other && (C.watch || (settings.watchShots && (game.state === 'flight' || (game.state === 'rest' && game.restT < 1.6))))) {
-      // watching the player who is hitting: their shot in the air, or them at their ball
-      if (game.state === 'flight' || game.state === 'rest') return false;
-      const n = p.net;
-      if (n && (n.st === 'aim' || n.st === 'address')) { if (E.rig.mode !== 'address') { E.rig.setMode('address'); E.rig.zoomTarget = 0; } return false; }
-      const tx = p.inCart ? p.cart.x : p.x, tz = p.inCart ? p.cart.z : p.z, want = p.inCart ? p.cart.yaw : p.heading;
-      let d = want - C.watchYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.watchYaw += d * Math.min(1, dt * 1.5);
-      const keep = C.camYaw; C.camYaw = C.watchYaw;
-      follow = followCamera({ x: tx, y: W.height(tx, tz), z: tz }, p.inCart ? 7.5 : 5, p.inCart ? 1.8 : 1.3, 4);
-      C.camYaw = keep;
+    else if (other && (C.watch || (settings.watchShots && watchingShot()))) {
+      follow = watchCamera(dt);
+      if (follow === 'flight') return false; // their ball in the air: the same flight camera as your own shots (main.js)
     }
     else if (me && mv === 'walk' && (other || game.state === 'walk')) follow = followCamera({ x: me.x, y: W.height(me.x, me.z), z: me.z }, 4.6, 1.2, 7);
     else if (me && mv === 'cart' && (other || game.state === 'cart')) follow = followCamera({ x: me.cart.x, y: W.height(me.cart.x, me.cart.z), z: me.cart.z }, 7.5, 1.8, 5);
@@ -1471,18 +1492,50 @@ export function createCourse(E) {
     E.rig.update(dt, { world: { height: W.height }, follow, time });
     return true;
   }
+  // ---------- the watch camera (Y) ----------
+  // Takes its target straight from the player being watched every frame (never from the shared
+  // aim position or camera mode), so it can't get stuck on old values.
+  const watched = () => (C.H && C.H.cur >= 0 ? C.P[C.H.cur] : curP());
+  // is this screen showing their shot right now (in the air, or for 1.5 s after it stops)?
+  function watchingShot() {
+    const r = C.replay || C.lastReplay;
+    return !!r && ((game.state === 'flight' && C.replay) || (game.state === 'rest' && game.restT < 1.5));
+  }
+  function watchCamera(dt) {
+    const p = watched(), W = C.world; if (!p) return null;
+    if (watchingShot()) { if (E.rig.mode !== 'flight') E.rig.setMode('flight'); return 'flight'; }
+    const n = p.net;
+    if (n && (n.st === 'aim' || n.st === 'address') && p.hs) {
+      // at their ball: behind them and a little to the side, looking down their aim line
+      const yaw = n.yaw || 0, f = { x: Math.sin(yaw), z: -Math.cos(yaw) }, r = { x: -f.z, z: f.x }, side = p.handed === 'left' ? -1 : 1;
+      const bx = p.hs.bx, bz = p.hs.bz, by = W.height(bx, bz);
+      const pos = new THREE.Vector3(bx - f.x * 3.4 - r.x * 1.3 * side, 0, bz - f.z * 3.4 - r.z * 1.3 * side);
+      pos.y = Math.max(W.height(pos.x, pos.z) + 1.2, by + 1.7);
+      const look = new THREE.Vector3(bx + f.x * 18, by + 0.6, bz + f.z * 18);
+      return { pos, look, k: 3 };
+    }
+    // walking or driving: follow from behind
+    const tx = p.inCart ? p.cart.x : p.x, tz = p.inCart ? p.cart.z : p.z, want = p.inCart ? p.cart.yaw : p.heading;
+    if (C.watchYaw == null) C.watchYaw = want;
+    let d = want - C.watchYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.watchYaw += d * Math.min(1, dt * 1.5);
+    const keep = C.camYaw; C.camYaw = C.watchYaw;
+    const fc = followCamera({ x: tx, y: W.height(tx, tz), z: tz }, p.inCart ? 7.5 : 5, p.inCart ? 1.8 : 1.3, 4);
+    C.camYaw = keep;
+    return fc;
+  }
   // Y (or clicking their name): watch the player who is hitting, then Y again to come back
   function toggleWatch() {
     if (!C.net || myTurn()) return;
-    C.watch = !C.watch; C.watchYaw = curP().heading;
-    UI.toast(C.watch ? `Watching <b>${UI.esc(curP().name)}</b>. <b>Y</b> to come back.` : 'Back to your own golfer', 1600);
+    const p = watched(); if (!p) return;
+    C.watch = !C.watch; C.watchYaw = p.heading;
+    UI.toast(C.watch ? `Watching <b>${UI.esc(p.name)}</b>. <b>Y</b> to come back.` : 'Back to your own golfer', 1600);
     E.refreshHints();
   }
   function focus() {
     const p = curP();
     if (!C.active || !p) return null;
     const me = ctlP() || p, mv = moveState();
-    if (C.watch && C.net && !myTurn()) return new THREE.Vector3(p.inCart ? p.cart.x : p.x, 0, p.inCart ? p.cart.z : p.z);
+    if (C.watch && C.net && !myTurn()) { const w = watched() || p; if (w.net && (w.net.st === 'aim' || w.net.st === 'address') && w.hs) return new THREE.Vector3(w.hs.bx, 0, w.hs.bz); return new THREE.Vector3(w.inCart ? w.cart.x : w.x, 0, w.inCart ? w.cart.z : w.z); }
     if (['flight', 'rest'].includes(game.state) && (!C.net || myTurn() || settings.watchShots)) return null; // the ball
     if (mv === 'walk' || mv === 'ride') return new THREE.Vector3(me.x, 0, me.z);
     if (mv === 'cart') return new THREE.Vector3(me.cart.x, 0, me.cart.z);
@@ -1520,15 +1573,49 @@ export function createCourse(E) {
   }
   const SURF_NAMES = { tee: 'tee', fairway: 'fairway', fringe: 'fringe', green: 'green', rough: 'rough', sand: 'bunker', path: 'cart path', ob: 'out of bounds', water: 'water' };
   function renderPlayers() { if (C.active && C.P.length && C.P[0].hs) CU.renderPlayers(C.R, C.P, C.H && C.H.cur >= 0 ? C.H.cur : C.cur, C.order); } // who's up: straight from the state
+  // the hole map: a click aims there (when you're at your ball); hover distances are from your ball
+  const mapOpts = {
+    onAim(x, z) {
+      const p = curP(); if (!p || !mine(p) || !myTurn() || game.state !== 'aim') return;
+      game.yaw = Math.atan2(x - p.hs.bx, -(z - p.hs.bz)); E.placeGolfer(); E.refreshHUD(); drawMap();
+    },
+  };
+  // N: a big map in the middle of the screen, with the same zoom, pan and hover
+  function toggleBigMap(show) {
+    let el = $('bigMap');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'bigMap'; el.className = 'hidden';
+      el.innerHTML = '<canvas id="bigMapCanvas"></canvas><div class="mapBtns"><button>+</button><button>&minus;</button><button>Reset</button><button>Close</button></div><p>Scroll to zoom, drag to move, click to aim &middot; <b>N</b> or <b>Esc</b> to close</p>';
+      document.body.appendChild(el);
+      C.bigMap = new CU.HoleMap($('bigMapCanvas'), mapOpts);
+      const [bi, bo, br, bc] = el.querySelectorAll('button');
+      bi.onclick = () => C.bigMap.zoomAt(1.5); bo.onclick = () => C.bigMap.zoomAt(1 / 1.5); br.onclick = () => { C.bigMap.reset(); drawMap(); }; bc.onclick = () => toggleBigMap(false);
+    }
+    const on = show == null ? el.classList.contains('hidden') : show;
+    el.classList.toggle('hidden', !on);
+    if (on && C.world) { C.bigMap.setHole(C.world); drawMap(); }
+    return true;
+  }
+  const bigMapOpen = () => { const el = $('bigMap'); return !!el && !el.classList.contains('hidden'); };
   function drawMap() {
     const p = curP(); if (!C.map || !C.world) return;
+    const me = ctlP();
     const atBall = p && (game.state === 'aim' || game.state === 'address');
     const ball = p && !p.hs.done ? { x: p.hs.bx, z: p.hs.bz } : null;
     const yaw = atBall ? game.yaw : ball ? Math.atan2(C.world.cupX - ball.x, -(C.world.cupZ - ball.z)) : 0;
-    C.map.draw({ ball, yaw, club: atBall ? E.club() : null, lie: game.lie, color: p ? p.color : '#fff',
+    const st = { ball, yaw, club: atBall ? E.club() : null, lie: game.lie, color: p ? p.color : '#fff',
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
-      others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })) });
+      others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
+      mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null, slope: C.slopeOn && C.slope ? slopePoints() : null };
+    C.map.draw(st);
+    if (bigMapOpen()) C.bigMap.draw(st);
     $('mapRead').innerHTML = C.map.readout(ball, yaw);
+  }
+  // where the green-reading balls are right now (for the zoomed map)
+  function slopePoints() {
+    const a = C.slope.balls.instanceMatrix.array, n = C.slope.balls.count, out = [];
+    for (let i = 0; i < n; i++) out.push([a[i * 16 + 12], a[i * 16 + 14]]);
+    return out;
   }
   function hints() {
     if (!C.active) return false;
@@ -1566,6 +1653,7 @@ export function createCourse(E) {
     if (p && p.rag && k !== 'tab') return true; // knocked over: wait to get up
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
     if (k === 'f9') { e.preventDefault(); toggleDebug(); return true; }
+    if (k === 'n' && st !== 'address') { toggleBigMap(); return true; }
     if (/^[1-8]$/.test(k) && st !== 'address') { emote(+k - 1); return true; }
     if (k === 'b' && st !== 'address' && st !== 'rangefinder') { if (!e.repeat) openWheel(); return true; }
     if (k === 'y' && other) { toggleWatch(); return true; }
@@ -1591,7 +1679,7 @@ export function createCourse(E) {
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
     if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
-    if (k === 'v' && (st === 'walk' || st === 'cart' || st === 'aim')) { openRangefinder(); return true; }
+    if (k === 'v' && ['walk', 'cart', 'ride', 'aim', 'address', 'spectate'].includes(st)) { openRangefinder(); return true; }
     if (k === 'g' && (st === 'aim' || st === 'address')) { if (settings.greenRead === 'off') UI.toast('Green reading is off in Options', 1400); else if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('Green reading is for the green', 1200); return true; }
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
     if (st === 'walk') {
@@ -1636,7 +1724,8 @@ export function createCourse(E) {
   function keyup(e, k) { if (k === 'b') closeWheel(true); if (k === 'k') { const p = ctlP(); if (p) p.drinking = false; } }
   function escape() {
     if (!C.active) return false;
-    if (game.state === 'rangefinder') { closeRangefinder(); return true; }
+    if (bigMapOpen()) { toggleBigMap(false); return true; }
+    if (rfOn()) { closeRangefinder(); return true; }
     if (game.state === 'flyover') { endFlyover(); return true; }
     if (UI.ovOpen() && $('ovBox').classList.contains('wide') && game.state !== 'between') { UI.closeOv(); $('ovBox').classList.remove('wide'); return true; }
     return false;
@@ -1665,7 +1754,7 @@ export function createCourse(E) {
   window.addEventListener('mousemove', e => {
     if (!C.active) return;
     const locked = document.pointerLockElement === E.renderer.domElement;
-    if (game.state === 'rangefinder' && C.rf) {
+    if (rfOn()) {
       if (locked) { C.rf.cx = Math.max(-innerWidth / 2, Math.min(innerWidth / 2, C.rf.cx + e.movementX)); C.rf.cy = Math.max(-innerHeight / 2, Math.min(innerHeight / 2, C.rf.cy + e.movementY)); }
       else { const r = E.renderer.domElement.getBoundingClientRect(); C.rf.cx = e.clientX - r.left - r.width / 2; C.rf.cy = e.clientY - r.top - r.height / 2; }
       return;
@@ -1701,7 +1790,7 @@ export function createCourse(E) {
     start, resume, quit, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
-    debug: () => C,
+    debug: () => C, camPos: () => E.camera.position,
     // for automated tests: the player whose turn it is on this screen holes out (a short putt), through the normal shot path
     testHoleOut() {
       const p = curP(); if (!p || !mine(p) || !(game.state === 'aim' || game.state === 'address')) return false;

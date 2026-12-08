@@ -183,6 +183,10 @@ export class Golfer {
     // (the head and its cap, the chest and shoulders, the hips, each shoe except its bending toe)
     mergeStatic(this.head); mergeStatic(this.torso, [this.head]); mergeStatic(this.pelvis, [this.torso]);
     this.feet.forEach(f => mergeStatic(f, [f.userData.toe]));
+    // a small rangefinder, held up to the eye (applyEmote 9): a dark box with a lens, in front of the face
+    this.rfDev = new THREE.Group(); this.rfDev.visible = false; this.rfDev.position.set(0.25, 0.15, 0); this.head.add(this.rfDev);
+    const rfBody = mesh(new THREE.BoxGeometry(0.07, 0.06, 0.11), M.dark); this.rfDev.add(rfBody);
+    const lens = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 10), mat(0x6f8fa8)); lens.rotation.z = Math.PI / 2; lens.position.set(0.045, 0.005, 0.025); this.rfDev.add(lens);
     // remember the last base pose, so a gesture can be laid over it even when nothing re-posed the golfer this frame
     for (const n of ['pose', 'poseWalk', 'poseJump', 'poseSeated']) {
       const f = this[n];
@@ -368,7 +372,7 @@ export class Golfer {
   applyEmote(id, t, w) {
     if (!this._fresh && this._last) this[this._last[0]](...this._last[1]);
     this._fresh = false;
-    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan; this.handBits.rotation.set(0, 0, 0);
+    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan; this.handBits.rotation.set(0, 0, 0); this.rfDev.visible = false;
     if (w <= 0) { this.placeHandBits(); return; }
     if (w > 0.3) this.club.visible = false;
     const qz = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
@@ -379,6 +383,7 @@ export class Golfer {
     if (id === 6) { lean = -0.18; nod = -0.4; }
     if (id === 7) nod = 0.12;
     if (id === 8) nod = 0.45; // drinking: head back
+    if (id === 9) nod = 0.1;  // looking through the rangefinder: chin up a touch
     this.torso.quaternion.premultiply(qz(lean * w)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, shake * w));
     this.head.rotation.z += nod * w;
     this.body.updateMatrixWorld(true);
@@ -395,6 +400,11 @@ export class Golfer {
     if (id === 6) { const f = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.2, 0.15, 0.03))); T[1] = f; }
     if (id === 7) T[1] = new THREE.Vector3(R.x + 0.3, R.y + 0.42, R.z - 0.04);
     if (id === 8) T[1] = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.23, 0.02, 0.05))); // the can to the mouth
+    if (id === 9) { // both hands on the rangefinder, the lead hand underneath
+      this.head.updateMatrixWorld(true);
+      T[0] = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.25, 0.1, -0.05)));
+      T[1] = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.25, 0.12, 0.06)));
+    }
     for (let i = 0; i < 2; i++) {
       const A = this.arms[i], H = A.hand.position.clone();
       if (T[i]) H.lerp(T[i], w);
@@ -404,6 +414,7 @@ export class Golfer {
     this.thumb.visible = id === 1 && w > 0.5; this.finger.visible = id === 3 && w > 0.5;
     if (id === 7 && w > 0.3) this.can.visible = true;
     if (id === 8) this.handBits.rotation.z = 1.8 * w; // tip the can up
+    if (id === 9 && w > 0.4) { this.rfDev.visible = true; this.can.visible = false; }
     this.placeHandBits();
   }
   // The 14 ragdoll points (render/ragdoll.js POINTS order), in world space, from the current pose

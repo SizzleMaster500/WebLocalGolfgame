@@ -127,7 +127,7 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 ## Playing online with friends
 
 1. On the title screen choose **Play online**, then **Host a game**. Pick the round (holes, tees, scoring and so on) and press **Create game**.
-2. You get a link, like `https://<your-user>.github.io/WebLocalGolfgame/#join=K7QXP`. Press **Copy link** and send it to up to three friends. They can also choose **Play online**, then **Join with a code**, and type the five letters.
+2. You get a link, like `https://<your-user>.github.io/WebLocalGolfgame/#join=K7QXP`. Press **Copy link** and send it to up to five friends (6 players in all). They can also choose **Play online**, then **Join with a code**, and type the five letters.
 3. Your friends open the link, type their name and pick a colour, and appear in your lobby.
 4. Press **Tee off**.
 
@@ -140,7 +140,17 @@ During the round:
 - **Beer (a joke, harmless):** press `K` next to your cart's cooler, or walk up to the beer cart pottering along the cart path, to grab a can of Fairway Lager. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty. Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
 - **Cart knockdowns:** drive into another golfer faster than about 12 km/h and they go flying as a ragdoll, then get back up a few seconds later ("Reed ran over Ethan!"). Golfers at their ball are never knocked over, just bumped. The round-end screen counts pedestrians hit. Switch it off with **Cart knockdowns** in Options (online, the host's setting counts).
 - **Riding along:** walk up to a friend's cart and press `E` to hop in as a passenger. You ride along when they drive, and `E` gets you out.
-- **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. If a friend leaves, they pick up on the remaining holes. If the host leaves, the round ends.
+- **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. It moves the game on by the clock, not by its own animations, so the round carries on even when the host switches to another window (the others see a small "Host is away" note).
+- **6 players:** up to 6 online, each in their own colour (white, yellow, red, blue, orange, purple). With more than 3 players there are 3 carts, two players to a cart: either can drive, the other rides along, and `Q` swaps seats. On one computer it's still up to 4.
+- **Next hole:** at the end of a hole everyone presses **Next hole**; the host moves everyone on when all are ready, or after 20 seconds.
+- **Lost connection:** if a friend's connection drops, their golfer fades out with "reconnecting..." over it, and their turn is skipped until they're back. If they refresh the page, or open the same link again, they go straight back into the round with their scores. After 5 minutes away they count as left. If the host's connection drops, the others' games keep trying to reconnect, then show **Waiting for the host to come back**.
+- **Host refreshed or closed the page:** open the game again and the title screen offers **Resume hosting game ABCDE**. Everyone's games find the host again by themselves.
+- **Fix game:** a safety net in the host's `Esc` menu that sends the game to everyone again. It shouldn't be needed.
+- **Watching (`Y`):** follows the player who's hitting: from behind as they walk or drive, from behind and to the side at their ball, then their ball in the air like your own shots. `Y` again (or your turn) brings you back.
+- **Rangefinder (`V`):** any time, walking, waiting, at your ball, in the cart (it stops the cart), except while swinging. It reads from where you stand, locks onto the flag, and shows uphill or downhill. Others see you holding it up to your eye.
+- **Hole map:** scroll over the map to zoom in (up to 6x), drag to move, **Reset** for the whole hole. Hover for the distance from your ball and on to the pin; click to aim there. **`N`** opens a big map; `N` or `Esc` closes it. Zoomed in on the green, it shows the green-reading balls too.
+- **For bug reports:** `F9` shows the network panel (who's host, the state number, whose turn, ping, the last messages) and `F8` shows performance (frame rate, draw calls, and time spent in physics, network, updates and drawing).
+- **Graphics: Auto** (the default) lowers the detail step by step when the frame rate stays under 50, and raises it again above 58. Shadows follow the camera over about 120 m (off on Low).
 
 **How it connects:** online play uses [PeerJS](https://peerjs.com) (MIT licence, included in `lib/peerjs/`). The browsers connect directly to each other, and the free public PeerJS service is only used to introduce them. A few things to know:
 - **It needs the published site.** Use the GitHub Pages version (or `python -m http.server`), not a claude.ai artifact preview.
@@ -166,10 +176,11 @@ src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards
 src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
 src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
 src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
-src/course/play.js      a round: turns, walking, carts, fast travel, rangefinder, saving
+src/course/roundState.js the rules of a round as state: whose turn, every ball, the phase (the host owns it)
+src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/cosmetics.js        every look: clothes, club heads, shafts, grips, bags, carts
-src/net/net.js          online connection (PeerJS): host, join, messages
+src/net/net.js          online connection (PeerJS): host, join, reconnect, a game channel and a fast presence channel
 src/net/lobby.js        online screens: host a game, the link, joining, the lobby
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)

@@ -264,3 +264,13 @@ table.card.tot{margin-top:10px}
 #perfPanel{position:fixed;left:12px;bottom:12px;z-index:45;background:rgba(0,0,0,.78);color:#ffe9a8;font:12px/1.45 ui-monospace,Consolas,monospace;padding:10px 12px;border-radius:8px;display:none;pointer-events:none;white-space:pre}
 #perfPanel.on{display:block}
 .card .dot,.lobbyList .pNum{box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+/* the hole map: zoom buttons, and the big map (N) */
+#holeMapPanel{position:relative}
+.mapBtns{display:flex;gap:4px;margin:6px 0 2px}
+.mapBtns button{font:700 12px system-ui,sans-serif;padding:2px 8px;border-radius:6px;border:0;background:rgba(255,255,255,.16);color:#fff;cursor:pointer}
+.mapBtns button:hover{background:rgba(255,255,255,.3)}
+#bigMap{position:fixed;left:20%;top:12%;width:60%;height:76%;z-index:35;background:rgba(14,30,22,.92);border-radius:16px;padding:12px;display:flex;flex-direction:column;box-shadow:0 16px 50px rgba(0,0,0,.45)}
+#bigMap.hidden{display:none}
+#bigMap canvas{flex:1;width:100%;min-height:0;border-radius:10px;cursor:crosshair}
+#bigMap p{color:#cfe3d4;font-size:12px;margin:6px 2px 0}
+#mapCanvas{cursor:crosshair}

@@ -173,59 +173,144 @@ export function renderPlayers(R, P, cur, order, holeN) {
 // Draws the hole top-down with the tee at the bottom and the green at the top, the balls, the
 // aim line and where a full swing lands, and lists the green and hazard distances underneath.
 export class HoleMap {
-  constructor() { this.cv = $('mapCanvas'); this.g = this.cv.getContext('2d'); this.bg = null; }
+  // canvas: the <canvas> to draw in. opts.onAim(x, z): a click on the map (aim there).
+  // opts.hoverFrom(): where hover distances are measured from (your ball).
+  constructor(canvas = $('mapCanvas'), opts = {}) {
+    this.cv = canvas; this.g = this.cv.getContext('2d'); this.bg = null; this.opts = opts;
+    this.zoom = 1; this.hover = null; this.drag = null; this.last = null;
+    this.bindMouse();
+  }
+  // the canvas keeps its own pixel size in step with how big it's shown (sharp on any screen)
+  fitCanvas() {
+    const r = this.cv.getBoundingClientRect(), k = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(450000 / Math.max(1, r.width * r.height))); // at most ~450k pixels to draw
+    const w = Math.max(50, Math.round(r.width * k)), h = Math.max(50, Math.round(r.height * k)); this.pr = r.width ? w / r.width : 1;
+    if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; this.bg = null; return true; }
+    return false;
+  }
   setHole(world) {
     this.world = world;
     const t = world.tees.back, g = world.green;
     this.ang = Math.atan2(g.x - t.x, -(g.z - t.z));               // tee -> green direction (yaw)
-    const W = this.cv.width, H = this.cv.height;
-    // fit the playing area (tees to behind the green, plus the sides of every path point) in the canvas
+    // the whole hole: tees to behind the green, plus the sides of every path point
     const pts = [[t.x, t.z], [g.x, g.z]].concat(world.def.path, world.cartPath.map(c => [c.x, c.z]));
     let minU = 1e9, maxU = -1e9, minV = 1e9, maxV = -1e9;
     for (const [x, z] of pts) { const [u, v] = this.rot(x, z); minU = Math.min(minU, u); maxU = Math.max(maxU, u); minV = Math.min(minV, v); maxV = Math.max(maxV, v); }
-    minU -= 30; maxU += 30; minV -= 25; maxV += 45;
-    this.sc = Math.min(W / (maxU - minU), H / (maxV - minV));
-    this.cu = (minU + maxU) / 2; this.cvv = (minV + maxV) / 2;
-    // background: sample the surface for every pixel
-    const img = this.g.createImageData(W, H), col = { fairway: [96, 168, 64], green: [120, 200, 90], fringe: [86, 150, 58], rough: [52, 110, 42], sand: [236, 214, 150], water: [60, 135, 190], tee: [110, 180, 80], ob: [44, 84, 40] };
-    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
-      const [x, z] = this.toWorld(px, py), s = world.surf(x, z), c = col[s] || col.rough, i = (py * W + px) * 4;
-      const stripe = s === 'fairway' && (Math.floor((px + py * 0.3) / 6) % 2) ? 8 : 0;
-      img.data[i] = c[0] + stripe; img.data[i + 1] = c[1] + stripe; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
-    }
-    const bg = document.createElement('canvas'); bg.width = W; bg.height = H; bg.getContext('2d').putImageData(img, 0, 0);
-    // trees as dark dots
-    const bgc = bg.getContext('2d'); bgc.fillStyle = 'rgba(20,50,20,0.55)';
-    for (const tr of world.trees) { const [px, py] = this.toMap(tr.x, tr.z); if (px > -4 && px < W + 4 && py > -4 && py < H + 4) { bgc.beginPath(); bgc.arc(px, py, Math.max(1.5, tr.cr * this.sc * 0.8), 0, 7); bgc.fill(); } }
-    this.bg = bg;
+    this.box = { minU: minU - 30, maxU: maxU + 30, minV: minV - 25, maxV: maxV + 45 };
+    this.reset();
+  }
+  // whole hole again
+  reset() { this.zoom = 1; this.cu = (this.box.minU + this.box.maxU) / 2; this.cvv = (this.box.minV + this.box.maxV) / 2; this.bg = null; this.fitCanvas(); }
+  get sc() { const W = this.cv.width, H = this.cv.height, b = this.box; return Math.min(W / (b.maxU - b.minU), H / (b.maxV - b.minV)) * this.zoom; }
+  // zoom by k around canvas point (px, py), from the whole hole to 6x closer
+  zoomAt(k, px = this.cv.width / 2, py = this.cv.height / 2) {
+    const [x, z] = this.toWorld(px, py), [u, v] = this.rot(x, z);
+    const nz = Math.max(1, Math.min(6, this.zoom * k)); if (nz === this.zoom) return;
+    this.zoom = nz; const sc = this.sc;
+    this.cu = u - (px - this.cv.width / 2) / sc; this.cvv = v + (py - this.cv.height / 2) / sc;
+    if (nz === 1) { this.cu = (this.box.minU + this.box.maxU) / 2; this.cvv = (this.box.minV + this.box.maxV) / 2; }
+    this.redraw();
+  }
+  pan(dx, dy) { if (this.zoom <= 1) return; const sc = this.sc; this.cu -= dx / sc; this.cvv += dy / sc; this.redraw(); }
+  redraw() { if (this.last) this.draw(this.last); }
+  bindMouse() {
+    const cv = this.cv, pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    // the wheel over the map zooms the map (and doesn't change club or step back from the ball)
+    cv.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); const [x, y] = pos(e); this.zoomAt(e.deltaY < 0 ? 1.25 : 0.8, x, y); }, { passive: false });
+    cv.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); this.drag = { p: pos(e), moved: 0 }; });
+    window.addEventListener('mousemove', e => {
+      if (!this.world) return;
+      if (this.drag) { const p = pos(e), dx = p[0] - this.drag.p[0], dy = p[1] - this.drag.p[1]; this.drag.moved += Math.abs(dx) + Math.abs(dy); this.drag.p = p; this.pan(dx, dy); }
+      const r = cv.getBoundingClientRect(), inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const was = this.hover; this.hover = inside ? pos(e) : null;
+      if (inside || was) this.redraw();
+    });
+    window.addEventListener('mouseup', e => {
+      const d = this.drag; this.drag = null;
+      if (d && d.moved < 6 && this.opts.onAim) { const [x, z] = this.toWorld(...pos(e)); this.opts.onAim(x, z); } // a click: aim there
+    });
   }
   rot(x, z) { const c = Math.cos(this.ang), s = Math.sin(this.ang); return [x * c + z * s, -(x * -s + z * c)]; } // u = across (right), v = towards the green
-  toMap(x, z) { const [u, v] = this.rot(x, z); return [this.cv.width / 2 + (u - this.cu) * this.sc, this.cv.height / 2 - (v - this.cvv) * this.sc]; }
+  toMap(x, z) { const [u, v] = this.rot(x, z), sc = this.sc; return [this.cv.width / 2 + (u - this.cu) * sc, this.cv.height / 2 - (v - this.cvv) * sc]; }
   toWorld(px, py) {
-    const u = (px - this.cv.width / 2) / this.sc + this.cu, v = -(py - this.cv.height / 2) / this.sc + this.cvv;
+    const sc = this.sc, u = (px - this.cv.width / 2) / sc + this.cu, v = -(py - this.cv.height / 2) / sc + this.cvv;
     const c = Math.cos(this.ang), s = Math.sin(this.ang);
     // invert rot: u = x c + z s ; v = x s - z c  ->  x = u c + v s ; z = u s - v c
     return [u * c + v * s, u * s - v * c];
   }
-  // st: { ball:{x,z}, yaw, club, lie, others:[{x,z,color}], color }
+  // The ground, drawn from the hole itself at the current zoom (so it stays sharp when zoomed in).
+  // Redrawn only when the view changes; while you zoom or pan, the last one is stretched until then.
+  renderBg() {
+    const W = this.cv.width, H = this.cv.height, world = this.world;
+    const img = this.g.createImageData(W, H), col = { fairway: [96, 168, 64], green: [120, 200, 90], fringe: [86, 150, 58], rough: [52, 110, 42], sand: [236, 214, 150], water: [60, 135, 190], tee: [110, 180, 80], ob: [44, 84, 40], path: [176, 170, 158] };
+    const sc = this.sc, stripeW = Math.max(3, 6 * (sc / (this.sc / this.zoom)) * 0.5);
+    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+      const [x, z] = this.toWorld(px, py), s = world.surf(x, z), c = col[s] || col.rough, i = (py * W + px) * 4;
+      const stripe = s === 'fairway' && (Math.floor((x * 0.7 + z * 0.3) / 8) % 2) ? 8 : 0;
+      img.data[i] = c[0] + stripe; img.data[i + 1] = c[1] + stripe; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
+    }
+    void stripeW;
+    const bg = document.createElement('canvas'); bg.width = W; bg.height = H; const bgc = bg.getContext('2d'); bgc.putImageData(img, 0, 0);
+    // trees as dark dots
+    bgc.fillStyle = 'rgba(20,50,20,0.55)';
+    for (const tr of world.trees) { const [px, py] = this.toMap(tr.x, tr.z); if (px > -8 && px < W + 8 && py > -8 && py < H + 8) { bgc.beginPath(); bgc.arc(px, py, Math.max(1.5, tr.cr * sc * 0.8), 0, 7); bgc.fill(); } }
+    this.bg = bg; this.bgView = { zoom: this.zoom, cu: this.cu, cvv: this.cvv, sc };
+  }
+  // st: { ball:{x,z}, yaw, club, lie, others:[{x,z,color}], color, me, slope:[[x,z],...], mine:{x,z} }
   draw(st) {
-    const g = this.g, W = this.world; if (!this.bg) return;
-    g.drawImage(this.bg, 0, 0);
-    const [fx, fy] = this.toMap(W.cupX, W.cupZ);
-    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy - 12); g.stroke();
-    g.fillStyle = '#ffd23f'; g.beginPath(); g.moveTo(fx, fy - 12); g.lineTo(fx + 8, fy - 9); g.lineTo(fx, fy - 6); g.fill();
-    for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); g.fillStyle = o.color; g.strokeStyle = '#102017'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); g.stroke(); }
+    const g = this.g, W = this.world; if (!W) return;
+    this.last = st;
+    this.fitCanvas();
+    const w = this.cv.width, h = this.cv.height, k = this.pr || 1; // marker and text sizes in screen pixels
+    const view = this.bgView, same = this.bg && view && view.zoom === this.zoom && view.cu === this.cu && view.cvv === this.cvv;
+    if (!this.bg) this.renderBg();
+    else if (!same) {
+      // stretch the old picture into place now; draw a sharp one when the view has settled
+      const s = this.sc / view.sc, ox = w / 2 - w / 2 * s + (view.cu - this.cu) * this.sc, oy = h / 2 - h / 2 * s - (view.cvv - this.cvv) * this.sc;
+      g.fillStyle = '#34692a'; g.fillRect(0, 0, w, h); g.drawImage(this.bg, ox, oy, w * s, h * s);
+      clearTimeout(this.bgT); this.bgT = setTimeout(() => { this.renderBg(); this.redraw(); }, 90);
+    }
+    if (same || !view) g.drawImage(this.bg, 0, 0);
+    // the flag (an arrow at the edge if it's off the map)
+    this.marker(W.cupX, W.cupZ, (x, y) => {
+      g.strokeStyle = '#fff'; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 12 * k); g.stroke();
+      g.fillStyle = '#ffd23f'; g.beginPath(); g.moveTo(x, y - 12 * k); g.lineTo(x + 8 * k, y - 9 * k); g.lineTo(x, y - 6 * k); g.fill();
+    }, '#ffd23f');
+    // green reading (slope balls) when they're on and you've zoomed in
+    if (st.slope && this.zoom > 2) { g.fillStyle = 'rgba(255,255,255,0.8)'; for (const [x, z] of st.slope) { const [px, py] = this.toMap(x, z); g.fillRect(px - k * 0.8, py - k * 0.8, k * 1.6, k * 1.6); } }
+    // everyone else's ball, in their colour
+    for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue; g.fillStyle = o.color; g.strokeStyle = '#102017'; g.lineWidth = k; g.beginPath(); g.arc(x, y, 3 * k, 0, 7); g.fill(); g.stroke(); }
     if (st.ball) {
       const [bx, by] = this.toMap(st.ball.x, st.ball.z);
       if (st.club && !st.club.putter) {
         const L = carryAt(st.club, 1) * lieFactor(st.lie, st.club), ex = st.ball.x + Math.sin(st.yaw) * L, ez = st.ball.z - Math.cos(st.yaw) * L;
         const [lx, ly] = this.toMap(ex, ez);
-        g.setLineDash([4, 3]); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bx, by); g.lineTo(lx, ly); g.stroke(); g.setLineDash([]);
-        g.beginPath(); g.arc(lx, ly, Math.max(4, L * 0.06 * this.sc), 0, 7); g.stroke();
+        g.setLineDash([4 * k, 3 * k]); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(bx, by); g.lineTo(lx, ly); g.stroke(); g.setLineDash([]);
+        g.beginPath(); g.arc(lx, ly, Math.max(4 * k, L * 0.06 * this.sc), 0, 7); g.stroke();
       }
-      g.fillStyle = '#fff'; g.strokeStyle = st.color || '#e8412c'; g.lineWidth = 2.5; g.beginPath(); g.arc(bx, by, 4, 0, 7); g.fill(); g.stroke();
+      this.marker(st.ball.x, st.ball.z, (x, y) => { g.fillStyle = '#fff'; g.strokeStyle = st.color || '#e8412c'; g.lineWidth = 2.5 * k; g.beginPath(); g.arc(x, y, 4 * k, 0, 7); g.fill(); g.stroke(); }, st.color || '#fff');
     }
-    if (st.me) { const [mx, my] = this.toMap(st.me.x, st.me.z); g.fillStyle = st.color; g.beginPath(); g.moveTo(mx, my - 5); g.lineTo(mx + 4, my + 4); g.lineTo(mx - 4, my + 4); g.fill(); }
+    if (st.me) { const [mx, my] = this.toMap(st.me.x, st.me.z); g.fillStyle = st.color; g.beginPath(); g.moveTo(mx, my - 5 * k); g.lineTo(mx + 4 * k, my + 4 * k); g.lineTo(mx - 4 * k, my + 4 * k); g.fill(); }
+    // hover: a crosshair, and how far it is from your ball, then on to the pin
+    if (this.hover && !this.drag) {
+      const [hx, hy] = this.hover, [x, z] = this.toWorld(hx, hy), from = st.mine || st.ball;
+      g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = k; g.beginPath(); g.moveTo(hx - 8 * k, hy); g.lineTo(hx + 8 * k, hy); g.moveTo(hx, hy - 8 * k); g.lineTo(hx, hy + 8 * k); g.stroke();
+      if (from) {
+        const [fx, fy] = this.toMap(from.x, from.z); g.setLineDash([2 * k, 3 * k]); g.beginPath(); g.moveTo(fx, fy); g.lineTo(hx, hy); g.stroke(); g.setLineDash([]);
+        const a = Math.hypot(x - from.x, z - from.z), b = Math.hypot(W.cupX - x, W.cupZ - z);
+        const txt = `${Math.round(toUnits(a))} ${unitLabel()} · then ${Math.round(toUnits(b))} to pin`;
+        g.font = `700 ${11 * k}px system-ui, sans-serif`; const tw = g.measureText(txt).width;
+        const tx = Math.max(4 * k, Math.min(w - tw - 10 * k, hx - tw / 2)), ty = hy > 30 * k ? hy - 14 * k : hy + 22 * k;
+        g.fillStyle = 'rgba(14,30,22,0.85)'; g.fillRect(tx - 4 * k, ty - 12 * k, tw + 8 * k, 16 * k); g.fillStyle = '#fff'; g.fillText(txt, tx, ty);
+      }
+    }
+  }
+  // draw a marker at (x, z), or a small arrow at the edge of the map pointing to it when it's off the map
+  marker(x, z, drawIt, color) {
+    const [px, py] = this.toMap(x, z), w = this.cv.width, h = this.cv.height, m = 8 * (this.pr || 1);
+    if (px >= 0 && py >= 0 && px <= w && py <= h) { drawIt(px, py); return; }
+    const cx = Math.max(m, Math.min(w - m, px)), cy = Math.max(m, Math.min(h - m, py)), a = Math.atan2(py - h / 2, px - w / 2), g = this.g;
+    g.save(); g.translate(cx, cy); g.rotate(a); g.fillStyle = color; g.strokeStyle = '#102017'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(m * 0.9, 0); g.lineTo(-m * 0.5, -m * 0.6); g.lineTo(-m * 0.5, m * 0.6); g.closePath(); g.fill(); g.stroke(); g.restore();
   }
   // distances to the front, middle and back of the green, and to hazards along the aim line
   readout(ball, yaw) {
