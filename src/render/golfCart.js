@@ -3,6 +3,7 @@
 // A/D (steer) and Shift (boost), can't go onto greens, tees, bunkers or into water, is slower in
 // the rough, and can drive itself along the cart path when called (C).
 import * as THREE from 'three';
+import { mergeStatic } from './merge.js';
 import { buildBag } from '../golfer.js';
 import { cartHits, cartBox } from '../course/collide.js';
 
@@ -46,6 +47,8 @@ export class GolfCart {
     this.wheelSpec = { x: 0.5, y: 0.96, tilt: 1.05, r: 0.16 };
     this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.steer = 0;
     this.driver = null; this.auto = null; this.blockedT = 0;
+    this.wheels.forEach(w => mergeStatic(w, [], { colors: true })); // each wheel turns as one piece
+    mergeStatic(chassis, [], { colors: true }); // the body, roof and bag never move relative to each other: a few meshes
   }
 
   // world yaw convention: 0 = towards -z

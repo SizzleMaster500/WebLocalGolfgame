@@ -4,6 +4,7 @@
 // Golfer space (before placing in the world): the golfer faces +X (towards the ball),
 // the target is towards -Z, up is +Y. A left-handed golfer is the same model mirrored in X.
 import * as THREE from 'three';
+import { mergeStatic } from './render/merge.js';
 import { smooth } from './physics.js';
 import { resolveLook } from './cosmetics.js';
 
@@ -178,6 +179,10 @@ export class Golfer {
     this.v = { hub: new THREE.Vector3(), u: new THREE.Vector3(), v: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3() };
     this.handed = 'right';
     this.setClub({ id: '7i', kind: 'iron' });
+    // fewer draw calls: the parts that never move relative to each other become one mesh per material
+    // (the head and its cap, the chest and shoulders, the hips, each shoe except its bending toe)
+    mergeStatic(this.head); mergeStatic(this.torso, [this.head]); mergeStatic(this.pelvis, [this.torso]);
+    this.feet.forEach(f => mergeStatic(f, [f.userData.toe]));
     // remember the last base pose, so a gesture can be laid over it even when nothing re-posed the golfer this frame
     for (const n of ['pose', 'poseWalk', 'poseJump', 'poseSeated']) {
       const f = this[n];
