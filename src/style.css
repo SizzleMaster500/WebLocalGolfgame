@@ -41,6 +41,7 @@ button.icon{background:var(--panel2);color:var(--chalk);width:40px;height:40px;p
 #bagPanel .bagRow{display:flex;justify-content:space-between;padding:2px 8px;border-radius:6px;cursor:pointer}
 #bagPanel .bagRow:hover{background:rgba(255,255,255,.1)}
 #bagPanel .bagRow.sel{background:var(--accent);color:var(--ink);font-weight:800}
+#bagPanel .bagRow.off{opacity:.32;cursor:default}
 #bagPanel .bagRow span:last-child{font-variant-numeric:tabular-nums;opacity:.85}
 #clubbox .row{display:flex;align-items:center;gap:8px;justify-content:space-between}
 #clubbox button{background:rgba(255,255,255,.14);color:var(--chalk);min-height:30px;padding:4px 10px}

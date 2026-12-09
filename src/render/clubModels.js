@@ -59,6 +59,67 @@ const grooveTex = (wedge, base) => canvasTex(`grooves:${wedge}:${base}`, 256, 12
   g.globalAlpha = 0.8; g.fillStyle = '#1b1d20';
   const n = wedge ? 12 : 9; for (let i = 0; i < n; i++) { const y = h * (0.14 + i * (0.72 / (n - 1))); g.fillRect(w * 0.16, y, w * 0.7, wedge ? 2 : 3); }
 });
+// The iron and wedge face, drawn onto the head's own front surface (no separate sheet): a colour map (light, so the
+// metal's own colour shows; dark grooves; faint milling), a normal map so the grooves look cut in (their walls catch
+// the light), and a roughness map (the grooves and milling a little rougher than the face). Raw wedges: on rust.
+const GROOVE_Y = (wedge, h) => { const n = wedge ? 12 : 9, out = []; for (let i = 0; i < n; i++) out.push(Math.round(h * (0.14 + i * (0.72 / (n - 1))))); return out; };
+function faceMaps(wedge, raw) {
+  const W = 256, H = 128, gw = wedge ? 3 : 4, x0 = Math.round(W * 0.16), x1 = Math.round(W * 0.86);
+  const map = canvasTex(`face:map:${wedge}:${raw}`, W, H, (g) => {
+    if (raw) { g.fillStyle = '#9c8b7a'; g.fillRect(0, 0, W, H); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${150 + (i % 60)},${70 + (i % 30)},${30 + (i % 20)},${0.15 + (i % 5) * 0.05})`; g.beginPath(); g.arc((i * 37) % W, (i * 53) % H, 1 + (i % 6), 0, 7); g.fill(); } }
+    else { g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, W, H); }
+    g.globalAlpha = 0.08; for (let x = 0; x < W; x += 2) { g.fillStyle = x % 4 ? '#ffffff' : '#000000'; g.fillRect(x, 0, 1, H); } // the milling
+    g.globalAlpha = 1; g.fillStyle = raw ? '#3a3026' : '#4a4d52';
+    for (const y of GROOVE_Y(wedge, H)) g.fillRect(x0, y, x1 - x0, gw);
+  });
+  const nrm = canvasTex(`face:normal:${wedge}`, W, H, (g) => {
+    g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 2) { g.fillStyle = x % 4 ? 'rgb(140,128,254)' : 'rgb(116,128,254)'; g.fillRect(x, 0, 1, H); } // milling: tiny ridges
+    for (const y of GROOVE_Y(wedge, H)) {
+      // the top wall faces down (into the groove), the bottom wall faces up; the floor is flat
+      g.fillStyle = 'rgb(128,48,200)'; g.fillRect(x0, y, x1 - x0, 1);
+      g.fillStyle = 'rgb(128,128,255)'; g.fillRect(x0, y + 1, x1 - x0, gw - 2);
+      g.fillStyle = 'rgb(128,208,200)'; g.fillRect(x0, y + gw - 1, x1 - x0, 1);
+    }
+  });
+  const rough = canvasTex(`face:rough:${wedge}`, W, H, (g) => {
+    g.fillStyle = 'rgb(0,200,0)'; g.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 2) { g.fillStyle = x % 4 ? 'rgb(0,214,0)' : 'rgb(0,186,0)'; g.fillRect(x, 0, 1, H); }
+    g.fillStyle = 'rgb(0,255,0)'; for (const y of GROOVE_Y(wedge, H)) g.fillRect(x0, y, x1 - x0, gw);
+  });
+  if (nrm) nrm.colorSpace = THREE.NoColorSpace; if (rough) rough.colorSpace = THREE.NoColorSpace;
+  return { map, nrm, rough };
+}
+// the material for an iron or wedge face, matched to the head's own metal so the two read as one piece
+function ironFaceMat(finish, wedge) {
+  const raw = finish === 'raw', F = FINISHES[finish] || FINISHES.chrome, T = faceMaps(wedge, raw);
+  return std(`iron:face:${finish}:${wedge}`, raw
+    ? { map: T.map, normalMap: T.nrm, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: T.rough, metalness: 0.75, roughness: 0.6 }
+    : { color: F.color, map: T.map, normalMap: T.nrm, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: T.rough, metalness: F.metalness, roughness: Math.min(1, F.roughness + 0.14) });
+}
+// Split an extruded face plate's caps: the front cap (facing -z) becomes group 0, with its own UVs running 0..1 over
+// the outline; the back cap and the sides become group 1. Done before the loft shear, so the normals worked out
+// after the shear are lofted like the rest of the head.
+function frontFaceGroups(g0) {
+  const g = g0.index ? g0.toNonIndexed() : g0, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+  const front = [], rest = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < P.count / 3; t++) {
+    a.fromBufferAttribute(P, t * 3); b.fromBufferAttribute(P, t * 3 + 1); c.fromBufferAttribute(P, t * 3 + 2);
+    const nz = b.clone().sub(a).cross(c.clone().sub(a)).normalize().z;
+    (nz < -0.9 && Math.abs(a.z) < 1e-6 && Math.abs(b.z) < 1e-6 && Math.abs(c.z) < 1e-6 ? front : rest).push(t);
+  }
+  let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
+  for (const t of front) for (let k = 0; k < 3; k++) { const x = P.getX(t * 3 + k), y = P.getY(t * 3 + k); mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mny = Math.min(mny, y); mxy = Math.max(mxy, y); }
+  const pos = [], nor = [], uv = [];
+  const put = (t, face) => { for (let k = 0; k < 3; k++) { const i = t * 3 + k; pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i)); if (face) uv.push(1 - (P.getX(i) - mnx) / (mxx - mnx || 1), (P.getY(i) - mny) / (mxy - mny || 1)); else uv.push(U.getX(i), U.getY(i)); } };
+  front.forEach(t => put(t, true)); rest.forEach(t => put(t, false));
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.addGroup(0, front.length * 3, 0); out.addGroup(front.length * 3, rest.length * 3, 1);
+  return out;
+}
+// a decal that lies on a surface (a face insert, a number): drawn at exactly the same place, pulled forward in the depth test only
+const decal = m => { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1; return m; };
 // driver face: fine score lines across the middle
 const woodFaceTex = base => canvasTex(`woodface:${base}`, 256, 128, (g, w, h) => {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
@@ -142,7 +203,7 @@ function woodHead(id, model, look) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), back = (z + 1) / 2;
       const X = x * 0.5 * L * (0.9 + 0.16 * back - tri * 0.3 * back * back) + (x > 0 ? 0.04 * L * back : 0); // the toe side fuller
       let Z = z * 0.5 * D;
-      if (Z < zf) Z = zf + (Z - zf) * 0.06;                       // the face: flat
+      if (Z < zf) Z = zf;                                         // the face: flat (the insert lies on it)
       const Y = y > 0 ? y * H * (retro ? 0.66 : 0.62) * (1 - 0.18 * back * back) : Math.max(y, -0.72) * H * 0.5; // crown, then a flat sole
       p.setXYZ(i, X + L * 0.5, Y + 0.72 * H * 0.5, Z - zf);
     }
@@ -154,8 +215,8 @@ function woodHead(id, model, look) {
   // the face: a flat insert with score lines, set into the front
   const fw = L * 0.7, fh = H * 0.56; // on the flat part of the front
   const faceG = cached(`woodface:${id}:${model}`, () => flatPiece(shapeOf(rr(L * 0.15, H * 0.16, fw, fh, fh * 0.35)), fw, fh));
-  const faceM = retro ? std('wood:insert', { map: woodFaceTex('#c7c3b8'), metalness: 0.1, roughness: 0.4 }) : std(`wood:face:${look.finish}`, { map: woodFaceTex('#9aa0a6'), metalness: 0.9, roughness: 0.35, envMap });
-  const face = M(faceG, faceM, false); face.position.z = -0.0006; g.add(face);
+  const faceM = decal(retro ? std('wood:insert', { map: woodFaceTex('#c7c3b8'), metalness: 0.1, roughness: 0.4 }) : std(`wood:face:${look.finish}`, { map: woodFaceTex('#9aa0a6'), metalness: 0.9, roughness: 0.35, envMap }));
+  const face = M(faceG, faceM, false); g.add(face); // on the flat front, at the same place (see decal)
   // sole plate (a coloured one on the Carbon), and the alignment mark on the crown
   const sole = cached(`woodsole:${id}`, () => { const s = topSolid(shapeOf(rr(L * 0.25, D * 0.2, L * 0.5, D * 0.5, D * 0.12)), 0.003, 0.0012, { segs: 1 }); s.translate(0, -0.0015, 0); return s; });
   g.add(M(sole, carbon ? paint(look.accent || 0xe8412c, 'sole') : metal(look.finish)));
@@ -181,10 +242,11 @@ function ironHead(id, model, look, wedge) {
   const key = `${id}:${model}`;
   const outline = [[0, 0], [L * 0.9, 0], ['q', L * 1.04, 0.001, L * 1.03, hToe * 0.45], ['q', L * 1.0, hToe * 1.02, L * 0.8, hToe], [L * 0.12, hHeel], ['q', 0.004, hHeel * 0.9, 0.002, hHeel * 0.55], [0, 0]];
   // the blade: a thin plate the shape of the face
-  const plate = cached(`iron:plate:${key}`, () => shearLoft(faceSolid(shapeOf(outline), top, 0.0009), loft));
+  // its front surface carries the grooves (group 0, the face material); the rest is plain metal
+  const plate = cached(`iron:plate:${key}`, () => shearLoft(frontFaceGroups(faceSolid(shapeOf(outline), top, 0.0009)), loft));
   const finish = wedge && look.wedgeFinish === 'raw' ? 'raw' : look.finish;
   const metalM = finish === 'raw' ? std('wedge:raw', { map: rustTex(), metalness: 0.75, roughness: 0.5 }) : metal(finish);
-  g.add(M(plate, metalM));
+  g.add(M(plate, [ironFaceMat(finish, wedge), metalM]));
   // the back: a sole bar (bounce on wedges), and a muscle, a cavity rim or a deep cavity depending on the model
   const back = cached(`iron:back:${key}`, () => {
     const parts = [];
@@ -192,17 +254,15 @@ function ironHead(id, model, look, wedge) {
     if (blade) parts.push(faceSolid(shapeOf(rr(L * 0.1, hToe * 0.26, L * 0.8, hToe * 0.3, 0.008)), 0.01, 0.003)); // the muscle
     else { // a cavity: a rim round the edge of the back
       const rim = new THREE.Shape(); outline.forEach((p, i) => { if (p[0] === 'q') rim.quadraticCurveTo(p[1], p[2], p[3], p[4]); else if (i) rim.lineTo(p[0], p[1]); else rim.moveTo(p[0], p[1]); });
-      const hole = new THREE.Path(); const ih = rr(L * 0.12, hToe * 0.32, L * 0.76, hToe * (wide ? 0.42 : 0.48), 0.006); hole.moveTo(ih[0][0], ih[0][1]); ih.slice(1).forEach(p => (p[0] === 'q' ? hole.quadraticCurveTo(p[1], p[2], p[3], p[4]) : hole.lineTo(p[0], p[1]))); rim.holes.push(hole);
+      // the opening follows the sloping top line, leaving an even rim, so it never pokes out above the heel
+      const topY = x => hHeel + Math.min(1, Math.max(0, (x - L * 0.12) / (L * 0.68))) * (hToe - hHeel), m = hToe * (wide ? 0.16 : 0.12), y0 = hToe * (wide ? 0.38 : 0.32);
+      const hole = new THREE.Path(); hole.moveTo(L * 0.18, y0); hole.lineTo(L * 0.86, y0); hole.lineTo(L * 0.86, topY(L * 0.86) - m); hole.lineTo(L * 0.18, topY(L * 0.18) - m); hole.lineTo(L * 0.18, y0); rim.holes.push(hole);
       parts.push(faceSolid(rim, wide ? 0.012 : 0.008, 0.0015));
     }
     for (const p of parts) p.translate(0, 0, top - 0.0004);
     const merged = mergeList(parts); return shearLoft(merged, loft);
   });
   g.add(M(back, metalM));
-  // the face: milled, with grooves (a texture), set just in front of the plate
-  const faceG = cached(`iron:face:${key}`, () => shearLoft(flatPiece(shapeOf(outline.map(p => (p[0] === 'q' ? ['q', p[1] * 0.98 + 0.001, p[2] * 0.96 + 0.0008, p[3] * 0.98 + 0.001, p[4] * 0.96 + 0.0008] : [p[0] * 0.98 + 0.001, p[1] * 0.96 + 0.0008]))), L, hToe), loft));
-  const face = M(faceG, std(`iron:face:${finish}:${wedge}`, { map: grooveTex(wedge, finish === 'black' ? '#3a3c40' : finish === 'raw' ? '#a59684' : '#b9bec4'), metalness: 0.85, roughness: wedge ? 0.42 : 0.3, envMap }), false);
-  face.position.z = -0.0011; g.add(face);
   // a badge in the cavity (Cavity Back), and the loft number on a wedge's toe
   if (model === 'cavity' && !wedge) {
     const badge = cached(`iron:badge:${id}`, () => shearLoft(faceSolid(shapeOf(rr(L * 0.3, hToe * 0.42, L * 0.4, hToe * 0.18, 0.004)), 0.0012, 0.0004), loft));
@@ -210,9 +270,10 @@ function ironHead(id, model, look, wedge) {
   }
   if (wedge) {
     // on the face near the toe, tilted back with the loft
+    // it lies exactly on the lofted face (z = y tan(loft)), drawn as a decal so it never floats or flickers
     const n = loft, num = cached('iron:loftnum', () => { const q = new THREE.PlaneGeometry(0.013, 0.0065); q.rotateY(Math.PI); return q; });
-    const y = hToe * 0.72, hold = new THREE.Group(); hold.position.set(L * 0.8, y, y * Math.tan(loft * Math.PI / 180) - 0.0016); hold.rotation.x = loft * Math.PI / 180;
-    hold.add(new THREE.Mesh(num, lam(`loft:${n}`, { map: loftTex(n), transparent: true, depthWrite: false }))); g.add(hold);
+    const y = hToe * 0.72, hold = new THREE.Group(); hold.position.set(L * 0.8, y, y * Math.tan(loft * Math.PI / 180)); hold.rotation.x = loft * Math.PI / 180;
+    hold.add(new THREE.Mesh(num, decal(lam(`loft:${n}`, { map: loftTex(n), transparent: true, depthWrite: false })))); g.add(hold);
   }
   // where the shaft joins: the top of the heel, behind the face by the loft (see golfer.js setClub)
   { const ay = hHeel * 0.85; g.userData.attach = { x: 0.016, y: ay, z: top * 0.5 + ay * Math.tan(loft * Math.PI / 180) }; }
@@ -244,7 +305,8 @@ function putterHead(model, look) {
   g.add(M(geo, metal(fin)));
   // the face: a milled insert across the front
   const faceG = cached(`putter:face:${model}`, () => flatPiece(shapeOf(rr(0.008, 0.003, 0.094, H - 0.006, 0.003)), 0.094, H - 0.006));
-  const face = M(faceG, std(`putter:face:${fin}`, { map: grooveTex(true, fin === 'black' ? '#2e3034' : '#a7acb2'), metalness: 0.8, roughness: 0.45, envMap }), false); face.position.z = -0.0027; g.add(face);
+  const face = M(faceG, decal(std(`putter:face:${fin}`, { map: grooveTex(true, fin === 'black' ? '#2e3034' : '#a7acb2'), metalness: 0.8, roughness: 0.45, envMap })), false);
+  face.position.z = -0.0025 * 0.9; g.add(face); // on the flat front wall (the bevel pushes the wall out by bevelSize)
   // sight lines on top (white paint): one line, a dot, a long line with wing marks, or two lines
   const white = paint(0xf6f6f2, 'sight'), lines = [];
   if (model === 'blade') lines.push([0.055, 0.015, 0.0016, 0.012]);

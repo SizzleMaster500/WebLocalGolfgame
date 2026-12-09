@@ -81,6 +81,7 @@
 <div id="fade"></div>
 <div id="overlay"><div id="ovBox"><h1>Loading&hellip;</h1><p>Getting the range ready.</p></div></div>
 <noscript><p style="padding:20px">This game needs JavaScript.</p></noscript>
-<script type="module" src="src/main.js"></script>
+<!-- ?clubview opens the club inspection view instead of the game (src/clubView.js) -->
+<script type="module">import(new URLSearchParams(location.search).has('clubview') ? './src/clubView.js' : './src/main.js');</script>
 </body>
 </html>

@@ -153,8 +153,8 @@ export function updateWind(wind, cameraYaw) {
   $('windArrow').style.transform = `rotate(${(wYaw - cameraYaw) * 180 / Math.PI}deg)`;
 }
 
-export function renderBag(bag, currentId, lieMul, onPick) {
-  $('bagPanel').innerHTML = bag.map(c => `<div class="bagRow ${c.id === currentId ? 'sel' : ''}" data-id="${c.id}"><span>${c.name}</span><span>${c.putter ? '' : fmtDist(carryAt(c, 1) * (lieMul ? lieMul(c) : 1), { round: true })}</span></div>`).join('');
+export function renderBag(bag, currentId, lieMul, onPick, allowed) {
+  $('bagPanel').innerHTML = bag.map(c => `<div class="bagRow ${c.id === currentId ? 'sel' : ''}${allowed && !allowed(c) ? ' off' : ''}" data-id="${c.id}"><span>${c.name}</span><span>${c.putter ? '' : fmtDist(carryAt(c, 1) * (lieMul ? lieMul(c) : 1), { round: true })}</span></div>`).join('');
   $('bagPanel').querySelectorAll('.bagRow').forEach(r => r.onclick = () => onPick(r.dataset.id));
   const sel = $('bagPanel').querySelector('.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' });
 }

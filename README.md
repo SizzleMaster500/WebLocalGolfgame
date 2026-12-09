@@ -64,14 +64,22 @@ Nothing needs building. Every file, including three.js in `lib/`, is served as i
 | Aim | `←` `→` (hold `Shift` for fine aim) |
 | Club | `↑` `↓`, `Shift` + mouse wheel, or click a club in the bag panel |
 | Next ball on your mat (after a shot) | `F` |
-| Putting green (and back to the mats) | `G` |
+| Short-game area (and back to the mats) | `G` |
 | Overview (from behind the golfer) | `V` |
 | Fast-forward the ball | `Space` |
 | Follow the ball on/off | `T` |
 | Metres / yards | `U`, or the **m / yd** button top right |
 | Mute / Options / Menu | `M` / `O` / `Esc` |
 
-Every full shot is hit from your mat; the putter is only for the **practice putting green** beside the bays (`G` walks you over, `F` rolls a new putt, `G` walks you back). Range balls and the shot map are coloured by club, so you can tell which club went where. Distances are in metres unless your browser is set to US English; the quick **m / yd** button switches everything (boards, carry card, bag, wind, shot map).
+Every full shot is hit from your mat. For chipping and putting there's a **short-game area** beside the bays (`G` takes you there, `G` away from the green takes you back to the mats, or use **Back to the mats** in the `Esc` menu):
+
+- A practice green with a tier and a swale and **5 holes** with numbered flags in different colours, around it a fringe, rough, a bunker and a chipping fairway up to about 30 m out.
+- Walk with `W A S D` (`Shift` to run) and drag the mouse to look round.
+- `R` drops a ball where you stand (up to 5; a sixth picks up the oldest). `F` steps up to the nearest ball within 2 m, `F` again steps back.
+- `Tab` or a click on a flag picks the hole you're aiming at; it gets a ring and a marker.
+- On the green you putt; off it you can use the wedges, the 8 and 9 iron and the putter (the other clubs are greyed out).
+- A ball that drops goes into the cup (with a cheer for a chip-in) and is gone. `C` picks up all your balls. `G` near the green shows the slopes.
+- The HUD shows the hole and the distance, e.g. "Short-game area · Hole 3 · 7.4 m". Range balls and the shot map are coloured by club, so you can tell which club went where. Distances are in metres unless your browser is set to US English; the quick **m / yd** button switches everything (boards, carry card, bag, wind, shot map).
 
 In **Options** you can also set your name and shirt colour, play left-handed (which mirrors the swing and the golfer), switch to the old vertical swing (pull down, push up), set the graphics quality (low, medium or high), and pick which 14 clubs go in your bag. All 15 clubs are available; the default bag leaves out the 3 Iron.
 
@@ -96,7 +104,8 @@ Each hole starts with a short flyover; click to skip it. Everyone tees off in or
 | Call your cart to the cart path near you | `C` |
 | Go straight to your ball (fast travel) | `T` |
 | Rangefinder (locks onto the flag) | `V` |
-| Slope arrows on the green | `G` |
+| Green reading (rolling balls), on or near a green | `G` |
+| Beer: grab, hold to drink, drop it | `K`, hold `K`, `L` |
 | Unplayable lie (one-stroke penalty, drop within two club lengths) | `U` |
 | Mulligan: take a tee shot again (if allowed in the setup) | `R` after the shot |
 | Spin for the next shot: backspin / topspin | `Q` / `E` at the ball |
@@ -109,7 +118,7 @@ Carts can't go onto greens, tees or bunkers, or into water, and they're slower i
 
 **Cart paths:** a ball that stops on a cart path gets **free relief**. It's dropped at the nearest spot off the path, no nearer the hole.
 
-**Reading the greens:** on the green, arrows and little rolling dots show which way the ground falls. Blue means nearly flat and red means steep, and the dots roll faster where it's steeper. `G` hides or shows them.
+**Reading the greens:** press `G` on or near a green (walking up, waiting, at your ball) and little balls roll downhill with short tails. White is nearly flat, yellow about 2%, orange 3% and red 4% or more, and they roll faster where it's steeper. About half of them run in a strip along your line to the hole. They hide while your own ball is rolling. In Options, green reading can be Off, on `G`, or Auto (on whenever you're near the green).
 
 **Rules:**
 - **Water:** a one-stroke penalty, and you drop where the ball went in.
@@ -150,7 +159,7 @@ During the round:
 - **Leaving:** **Leave game** is in the `Esc` menu and on the scorecard. A guest who leaves picks up on the remaining holes, and the host can end the game for everyone. Afterwards **Play online** can host or join a new game straight away, without reloading the page. At the end of a round the host can **Play again with the same players**. Online rounds aren't saved for **Resume round**, which is only for rounds on one computer.
 - **Name tags and emotes:** names float over every player. Hold `B` for the emote wheel (pick with the mouse, let go), or press `1` to `8`: 👋 wave, 👍 thumbs up, 👏 clap (with clapping sounds), 🖕 middle finger, 😂 laugh, 🙌 celebrate, 🤦 facepalm, 🍺 cheers. The golfer acts each one out, and everyone sees it. A birdie or better celebrates by itself, water or out of bounds gets a facepalm. The middle finger can be switched off with **Cheeky emotes** in Options (online, the host's setting counts).
 - **Jumping:** `Space` while walking makes a small hop.
-- **Beer (a joke, harmless):** press `K` next to your cart's cooler, or walk up to the beer cart pottering along the cart path, to grab a can of Fairway Lager. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty. Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
+- **Beer (a joke, harmless):** press `K` next to your cart's cooler, or walk up to the beer cart pottering along the cart path, to grab a can of Fairway Lager. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty, or press **`L` to drop** the can at any time, full, half-full or empty (it spills a little foam, rolls and is gone; online the others see it too). The buzz counts only what you actually drank, so the count goes in halves (🍺 2½). Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
 - **Cart knockdowns:** drive into another golfer faster than about 12 km/h and they go flying as a ragdoll, then get back up a few seconds later ("Reed ran over Ethan!"). Golfers at their ball are never knocked over, just bumped. The round-end screen counts pedestrians hit. Switch it off with **Cart knockdowns** in Options (online, the host's setting counts).
 - **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. It moves the game on by the clock, not by its own animations, so the round carries on even when the host switches to another window (the others see a small "Host is away" note).
 - **6 players:** up to 6 online, each in their own colour (white, yellow, red, blue, orange, purple). On one computer it's still up to 4.
@@ -192,9 +201,12 @@ src/course/collide.js   golfers, carts and tree trunks bumping into each other (
 src/course/roundState.js the rules of a round as state: whose turn, every ball, the phase (the host owns it)
 src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
 src/course/ui.js        setup screen, scorecard, hole map, players panel
+src/shortGame.js        the range's short-game area: walking, dropping balls, picking holes
+src/clubView.js         club inspection page, open index.html?clubview
 src/cosmetics.js        every look: clothes, club heads, shafts, grips, bags, carts
 src/net/net.js          online connection (PeerJS): host, join, reconnect, a game channel and a fast presence channel
 src/net/lobby.js        online screens: host a game, the link, joining, the lobby
+src/render/greenRead.js green reading: the rolling balls with tails (shared by the course and the range)
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)

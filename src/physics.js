@@ -149,7 +149,12 @@ function treeHit(b, H, rng) {
     if (b.y < t.y + t.cy) trunk(b, dx, dz);
   }
 }
-const hasCup = H => H.cupX !== undefined && H.cupX !== null;
+const hasCup = H => (H.cupX !== undefined && H.cupX !== null) || !!(H.cups && H.cups.length);
+// the nearest hole to (x, z): a course hole has one (cupX, cupZ); the range's short-game green has several (cups)
+function nearCup(H, x, z) {
+  if (H.cups) { let best = null, bd = 1e9; for (const c of H.cups) { const d = Math.hypot(x - c.x, z - c.z); if (d < bd) { bd = d; best = c; } } return best ? { x: best.x, z: best.z, d: bd } : null; }
+  return { x: H.cupX, z: H.cupZ, d: Math.hypot(x - H.cupX, z - H.cupZ) };
+}
 
 function landBall(b, H, shot) {
   const s = H.surf(b.x, b.z);
@@ -161,7 +166,7 @@ function landBall(b, H, shot) {
   if (s === 'water') { b.mode = 'rest'; b.water = true; b.vx = b.vy = b.vz = 0; b.ev = 'splash'; return; }
   const sf = SURF[s], n = H.normal(b.x, b.z), vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
   if (vn >= 0) { b.y += 0.002; b.ev = null; return; }
-  if (hasCup(H) && Math.hypot(b.x - H.cupX, b.z - H.cupZ) < CUP_R * 1.2 && -vn < 9) { b.holed = true; b.mode = 'rest'; b.x = H.cupX; b.z = H.cupZ; b.ev = 'holed'; return; }
+  if (hasCup(H)) { const c = nearCup(H, b.x, b.z); if (c.d < CUP_R * 1.2 && -vn < 9) { b.holed = true; b.mode = 'rest'; b.x = c.x; b.z = c.z; b.ev = 'holed'; return; } }
   const firm = FIRM[s];
   // the surface's grip, a little less with topspin (it skids on)
   // (a "flier" out of the rough also lands with less grip and runs on)
@@ -208,10 +213,10 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
     b.vx = nvx; b.vz = nvz; b.x += b.vx * dt; b.z += b.vz * dt; b.y = H.height(b.x, b.z); b.t += dt;
     if (H.trees) for (const t of H.trees) { const dx = b.x - t.x, dz = b.z - t.z; if (Math.abs(dx) < 0.4 && Math.abs(dz) < 0.4) trunk(b, dx, dz); }
     if (hasCup(H)) {
-      const d = Math.hypot(b.x - H.cupX, b.z - H.cupZ);
+      const c = nearCup(H, b.x, b.z), d = c.d;
       if (d < CUP_R) {
         const v = Math.hypot(b.vx, b.vz);
-        if (v < 1.35) { b.holed = true; b.mode = 'rest'; b.x = H.cupX; b.z = H.cupZ; b.ev = 'holed'; return; }
+        if (v < 1.35) { b.holed = true; b.mode = 'rest'; b.x = c.x; b.z = c.z; b.ev = 'holed'; return; }
         if (!b.lip) {
           b.lip = true; b.ev = 'lip';
           const a = (rng() - 0.5) * 0.8, c = Math.cos(a), s2 = Math.sin(a), vx = b.vx * c - b.vz * s2, vz = b.vx * s2 + b.vz * c;

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../physics.js';
 import { matTexture, turfTexture, woodTexture, signTexture, netTexture } from './textures.js';
-import { BAY_COUNT, BAY_SPACING, bayX, TARGETS, PUTTING_GREEN, RANGE, BOARD_YARDS, BOARD_METRES, fieldHalfWidth, height } from '../range.js';
+import { BAY_COUNT, BAY_SPACING, bayX, TARGETS, SHORT_GAME, RANGE, BOARD_YARDS, BOARD_METRES, fieldHalfWidth, height } from '../range.js';
 import { M_TO_YD } from '../units.js';
 import { PickerCart } from './pickerCart.js';
 
@@ -12,16 +12,17 @@ function box(w, h, d, m, x, y, z, cast = true) { const o = new THREE.Mesh(new TH
 
 // A flag on a pole whose cloth waves in the wind (vertices updated each frame).
 export class Flag {
-  constructor(color, poleH = 2.3) {
+  constructor(color, poleH = 2.3, opts = {}) {
     this.group = new THREE.Group();
+    const sc = opts.size || 1;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH, 6), lam(0xf4f4f0));
     pole.position.y = poleH / 2; pole.castShadow = true; this.group.add(pole);
     const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 6), lam(0xe8412c)); stripe.position.y = poleH * 0.55; this.group.add(stripe);
-    this.geo = new THREE.PlaneGeometry(0.75, 0.48, 10, 4);
+    this.geo = new THREE.PlaneGeometry(0.75 * sc, 0.48 * sc, 10, 4); this.w = 0.75 * sc;
     this.base = this.geo.attributes.position.array.slice();
-    this.cloth = new THREE.Mesh(this.geo, lam(color, { side: THREE.DoubleSide }));
+    this.cloth = new THREE.Mesh(this.geo, lam(opts.map ? 0xffffff : color, { side: THREE.DoubleSide, map: opts.map || null }));
     this.cloth.castShadow = true;
-    this.clothPivot = new THREE.Group(); this.clothPivot.position.y = poleH - 0.26;
+    this.clothPivot = new THREE.Group(); this.clothPivot.position.y = poleH - 0.26 * sc;
     this.clothPivot.add(this.cloth); this.group.add(this.clothPivot);
     this.phase = Math.random() * 10;
   }
@@ -33,10 +34,10 @@ export class Flag {
     const p = this.geo.attributes.position.array, b = this.base;
     const amp = 0.03 + Math.min(0.09, s * 0.012), droop = Math.max(0, 0.6 - s * 0.1);
     for (let i = 0; i < p.length; i += 3) {
-      const u = (b[i] + 0.375) / 0.75; // 0 at the pole, 1 at the free end
-      p[i] = b[i] + 0.375 - u * droop * 0.25;
-      p[i + 1] = b[i + 1] - u * u * droop * 0.35;
-      p[i + 2] = Math.sin(time * (3 + s * 0.6) - u * 5 + this.phase) * amp * u * 3;
+      const hw = this.w / 2, k = this.w / 0.75, u = (b[i] + hw) / this.w; // 0 at the pole, 1 at the free end
+      p[i] = b[i] + hw - u * droop * 0.25 * k;
+      p[i + 1] = b[i + 1] - u * u * droop * 0.35 * k;
+      p[i + 2] = Math.sin(time * (3 + s * 0.6) - u * 5 + this.phase) * amp * u * 3 * k;
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.computeVertexNormals();
@@ -91,14 +92,36 @@ function buildBays(group) {
   shed.position.set(-24, 0, 14); shed.rotation.y = 0.2; group.add(shed);
 }
 
-function buildPuttingGreen(group, flags) {
-  const g = PUTTING_GREEN, y = height(g.cupX, g.cupZ);
-  const f = new Flag(0xffffff, 1.9);
-  f.group.position.set(g.cupX, y, g.cupZ); group.add(f.group); flags.push(f);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.054, 0.075, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  ring.position.set(g.cupX, y + 0.012, g.cupZ); group.add(ring);
-  const cup = new THREE.Mesh(new THREE.CircleGeometry(0.054, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c140e }));
-  cup.position.set(g.cupX, y + 0.01, g.cupZ); group.add(cup);
+// a practice-green flag: a coloured pennant with its number on both sides
+function numberFlagTexture(n, color) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 82; const x = cv.getContext('2d');
+  x.fillStyle = '#' + color.toString(16).padStart(6, '0'); x.fillRect(0, 0, 128, 82);
+  x.fillStyle = color === 0xffd23f ? '#1b1d20' : '#ffffff'; x.font = 'bold 62px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(String(n), 64, 44);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// The short-game area: five holes on the practice green, each a cup with a white liner edge and a short numbered flag
+function buildShortGame(group, flags) {
+  const out = [];
+  for (const h of SHORT_GAME.holes) {
+    const y = height(h.x, h.z);
+    const f = new Flag(h.color, 1.25, { size: 0.55, map: numberFlagTexture(h.n, h.color) });
+    f.group.position.set(h.x, y, h.z); group.add(f.group); flags.push(f);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.054, 0.075, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    ring.position.set(h.x, y + 0.012, h.z); group.add(ring);
+    const cup = new THREE.Mesh(new THREE.CircleGeometry(0.054, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c140e }));
+    cup.position.set(h.x, y + 0.01, h.z); group.add(cup);
+    out.push({ hole: h, flag: f, y });
+  }
+  // a little sign at the front of the chipping area
+  const sign = new THREE.Group(), S = SHORT_GAME, sy = height(S.start.x + 2.5, S.chip.z2 + 1.5);
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
+  x.fillStyle = '#1f3d26'; x.fillRect(0, 0, 256, 96); x.fillStyle = '#f4f4f0'; x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillText('SHORT GAME', 128, 44); x.font = '22px sans-serif'; x.fillText('chip \u00b7 pitch \u00b7 putt', 128, 78);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  sign.add(box(1.3, 0.5, 0.05, lam(0xffffff, { map: tex }), 0, 1.05, 0));
+  for (const px of [-0.55, 0.55]) sign.add(box(0.06, 1.0, 0.06, lam(0x5a3d24), px, 0.5, 0));
+  sign.position.set(S.start.x + 2.5, sy, S.chip.z2 + 1.5); sign.rotation.y = Math.PI; group.add(sign);
+  return out;
 }
 
 function buildTargets(group, flags) {
@@ -178,7 +201,7 @@ export function buildRangeProps(scene, world, units) {
   const flags = [];
   buildBays(group);
   buildTargets(group, flags);
-  buildPuttingGreen(group, flags);
+  const sgHoles = buildShortGame(group, flags);
   buildNets(group);
   buildRangeBalls(group, world);
   group.traverse(o => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
@@ -186,7 +209,7 @@ export function buildRangeProps(scene, world, units) {
   let boards = buildBoards(units); scene.add(boards);
   const cart = new PickerCart(scene, world);
   return {
-    group, flags, cart,
+    group, flags, cart, sgHoles,
     setUnits(u) { scene.remove(boards); boards.traverse(o => { if (o.geometry) o.geometry.dispose(); }); boards = buildBoards(u); scene.add(boards); },
     update(dt, time, wind) { for (const f of flags) f.update(time, wind); cart.update(dt); },
   };

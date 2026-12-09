@@ -245,6 +245,15 @@ export function playCanOpen(gain = 1) {
   burst('highpass', 4500, 0.6, t + 0.01, 0.01, 0.12 * gain, 0.35);
 }
 
+// A dropped beer: a soft splat and a short fizz of foam
+export function playSpill(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  burst('bandpass', 900, 0.8, t, 0.004, 0.22 * gain, 0.12);
+  burst('highpass', 3800, 0.5, t + 0.05, 0.05, 0.07 * gain, 0.7);
+  tone('sine', 300, 140, t, 0.003, 0.06 * gain, 0.08);
+}
+
 // Knocked over by a cart: a vocal "oof", then a thud when the body hits the ground
 export function playOof(gain = 1) {
   if (!ensure() || muted || gain < 0.02) return;

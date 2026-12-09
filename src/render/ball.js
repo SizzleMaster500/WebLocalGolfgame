@@ -54,6 +54,7 @@ export class Ball {
     this.tee.position.set(this.pos.x, this.ground + 0.012, this.pos.z);
   }
   setVisible(v) { this.mesh.visible = v; this.shadow.visible = v; if (!v) this.tee.visible = false; }
+  dispose() { for (const o of [this.mesh, this.shadow, this.tee]) if (o.parent) o.parent.remove(o); this.mesh.material.dispose(); this.shadow.geometry.dispose(); this.shadow.material.dispose(); this.tee.geometry.dispose(); this.tee.material.dispose(); }
 }
 
 // A camera-facing ribbon through a list of points, with a per-point alpha.

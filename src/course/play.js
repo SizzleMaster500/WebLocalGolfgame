@@ -34,6 +34,7 @@ import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import { dotTexture } from '../render/textures.js';
+import { GreenReader } from '../render/greenRead.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
@@ -378,7 +379,7 @@ export function createCourse(E) {
       const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
       const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < 4.5;
       if (nearCart || nearBeerCart) {
-        p.can = { left: 1, opened: false }; SFX.playClick();
+        p.can = { left: 1, opened: false }; SFX.playClick(); E.refreshHints();
         UI.toast(`A cold one from the ${nearCart ? 'cooler' : 'beer cart'}. <b>Hold K</b> to drink.`, 1600);
       } else UI.toast("Press <b>K</b> next to your cart's cooler or the beer cart to grab a beer", 1800);
       return;
@@ -388,13 +389,48 @@ export function createCourse(E) {
   }
   // throw the empty can: it bounces on the grass and is gone after a few seconds
   function tossCan(p) {
+    canFall(p, 0, true);
+    p.dropN = (p.dropN || 0) + 1; p.dropLeft = -1; // the others see the throw too (-1: thrown, not dropped)
+    p.can = null; p.drinking = false; E.refreshHints();
+  }
+  // L: put down the can in hand, full, half-full or empty. The buzz already counts what was drunk (per sip).
+  function dropKey(p) {
+    if (!p.can) { UI.toast('No beer in your hand', 1000); return; }
+    const left = Math.max(0, p.can.left);
+    p.dropN = (p.dropN || 0) + 1; p.dropLeft = +left.toFixed(2); // sent to the others, who play the same drop
+    canFall(p, left, false);
+    p.can = null; p.drinking = false; E.refreshHints();
+    UI.toast(left > 0.05 ? 'Dropped it. <b>K</b> by a cooler for a fresh one.' : 'Can dropped', 1300);
+  }
+  // a can leaving the hand: thrown forward (an empty) or let go (a drop); one that still has beer in it spills on landing
+  function canFall(p, left, thrown) {
     const g = p.golfer, m = buildCan(), h = g.arms[1].hand.getWorldPosition(new THREE.Vector3());
     m.position.copy(h); E.scene.add(m);
-    const f = { x: Math.sin(p.heading), z: -Math.cos(p.heading) };
-    (C.cans || (C.cans = [])).push({ m, v: new THREE.Vector3(f.x * 3 + (Math.random() - 0.5), 2.6, f.z * 3 + (Math.random() - 0.5)), t: 0, spin: 6 + Math.random() * 6 });
-    p.can = null; p.drinking = false;
+    const f = { x: Math.sin(p.heading), z: -Math.cos(p.heading) }, r = () => Math.random() - 0.5;
+    const v = thrown ? new THREE.Vector3(f.x * 3 + r(), 2.6, f.z * 3 + r()) : new THREE.Vector3(f.x * 0.5 + r() * 0.3, 0.3, f.z * 0.5 + r() * 0.3);
+    (C.cans || (C.cans = [])).push({ m, v, t: 0, spin: thrown ? 6 + Math.random() * 6 : 2 + Math.random() * 2, left, landed: false, life: thrown ? 4 : 5 });
   }
-  function clearCans() { for (const c of C.cans || []) E.scene.remove(c.m); C.cans = []; }
+  // foam: a few small white blobs that pop out of the can, and a pale puddle that soaks in
+  const FOAM = { geo: null, mat: null };
+  function spill(pos, left, gain) {
+    if (!FOAM.geo) { FOAM.geo = new THREE.SphereGeometry(1, 6, 4); FOAM.mat = new THREE.MeshLambertMaterial({ color: 0xfffbe8, transparent: true, opacity: 0.9, depthWrite: false }); }
+    const n = 6 + Math.round(left * 8), bits = [];
+    for (let i = 0; i < n; i++) {
+      const b = new THREE.Mesh(FOAM.geo, FOAM.mat); const s = 0.012 + Math.random() * 0.014; b.scale.setScalar(s); b.position.copy(pos);
+      const a = Math.random() * Math.PI * 2, sp = 0.4 + Math.random() * 0.9 * (0.5 + left);
+      bits.push({ b, s, v: new THREE.Vector3(Math.cos(a) * sp, 0.8 + Math.random() * 1.2, Math.sin(a) * sp) }); E.scene.add(b);
+    }
+    const pm = new THREE.Mesh(new THREE.CircleGeometry(0.08 + left * 0.14, 14), new THREE.MeshLambertMaterial({ color: 0xf3e7b5, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    pm.rotation.x = -Math.PI / 2; pm.position.set(pos.x, E.visualGround(pos.x, pos.z) + 0.01, pos.z); E.scene.add(pm);
+    (C.foam || (C.foam = [])).push({ bits, pm, t: 0 });
+    SFX.playSpill(gain * (0.5 + left * 0.5));
+  }
+  function clearCans() {
+    for (const c of C.cans || []) E.scene.remove(c.m); C.cans = [];
+    for (const f of C.foam || []) { f.bits.forEach(x => E.scene.remove(x.b)); E.scene.remove(f.pm); f.pm.geometry.dispose(); f.pm.material.dispose(); } C.foam = [];
+  }
+  // the beer count in halves: 2.5 -> 2½
+  const fmtBeers = n => { const h = Math.round((n || 0) * 2) / 2, w = Math.floor(h); return (w || h % 1 === 0 ? String(w) : '') + (h % 1 ? '\u00bd' : ''); };
   function beerFrame(dt) {
     const now = performance.now() / 1000;
     for (const q of C.P) {
@@ -407,13 +443,14 @@ export function createCourse(E) {
       if (own && drinking) {
         if (!q.can.opened) { q.can.opened = true; SFX.playCanOpen(); }
         const sip = Math.min(q.can.left, dt / SIP_T); q.can.left -= sip; q.buzz = Math.min(1.25, (q.buzz || 0) + sip * BUZZ_PER_BEER);
+        q.beers = (q.beers || 0) + sip; // what was actually drunk, so a dropped half can counts as half
         q.gulpT = (q.gulpT || 0) - dt; if (q.gulpT <= 0) { q.gulpT = 0.5; SFX.playGulp(); }
-        if (q.can.left <= 0) { q.beers = (q.beers || 0) + 1; q.drinking = false; UI.toast(`Empty! Beer number ${q.beers}. Press <b>K</b> to toss the can.`, 1800); }
+        if (q.can.left <= 0) { q.beers = Math.round(q.beers * 100) / 100; q.drinking = false; UI.toast(`Empty! Beer number ${fmtBeers(q.beers)}. Press <b>K</b> to toss the can.`, 1800); }
       }
       if (own && q.buzz > 0.05 && q.buzz < 0.6) { q.hicT = (q.hicT == null ? 20 : q.hicT) - dt; if (q.hicT <= 0) { q.hicT = 25 + Math.random() * 30; SFX.playHiccup(0.8); } } // a happy hiccup
       q.drinkW = Math.max(0, Math.min(1, (q.drinkW || 0) + (drinking ? dt : -dt) * 4));
       // the name tag shows the beer count
-      const br = own ? q.beers || 0 : (q.net && q.net.br) || 0, nbr = q.tag.querySelector('.nbr'), txt = br ? ` \u{1F37A}${br}` : '';
+      const br = own ? q.beers || 0 : (q.net && q.net.br) || 0, nbr = q.tag.querySelector('.nbr'), txt = br >= 0.25 ? ` \u{1F37A}${fmtBeers(br)}` : '';
       if (nbr.textContent !== txt) nbr.textContent = txt;
       if (q.rag || q.emo) continue;
       if (q.drinkW > 0) { q.drinkT = (q.drinkT || 0) + dt; g.applyEmote(8, q.drinkT, q.drinkW); }
@@ -424,10 +461,31 @@ export function createCourse(E) {
     }
     // thrown cans
     for (let i = (C.cans || []).length - 1; i >= 0; i--) {
-      const c = C.cans[i]; c.t += dt; c.v.y -= 9.81 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.6 * dt;
-      const gy = E.visualGround(c.m.position.x, c.m.position.z) + 0.05;
-      if (c.m.position.y < gy) { c.m.position.y = gy; c.v.y = Math.abs(c.v.y) * 0.4; c.v.x *= 0.7; c.v.z *= 0.7; c.spin *= 0.6; if (Math.abs(c.v.y) > 0.6) SFX.playClick(); }
-      if (c.t > 4) { E.scene.remove(c.m); C.cans.splice(i, 1); }
+      const c = C.cans[i]; c.t += dt; c.v.y -= 9.81 * dt; c.m.position.addScaledVector(c.v, dt);
+      if (!c.landed) { c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.6 * dt; }
+      const gy = E.visualGround(c.m.position.x, c.m.position.z) + 0.035;
+      if (c.m.position.y < gy) {
+        if (!c.landed) { // first touch: a can with beer left in it spills
+          c.landed = true; const me = myPlayer(), gain = me ? Math.max(0.15, 1 - Math.hypot(me.x - c.m.position.x, me.z - c.m.position.z) / 40) : 1;
+          if (c.left > 0.02) spill(c.m.position, c.left, gain);
+          c.m.rotation.set(Math.PI / 2, Math.atan2(c.v.x, c.v.z) + Math.PI / 2, 0, 'YXZ'); // tips over onto its side, across the way it is moving
+        }
+        c.m.position.y = gy; c.v.y = Math.abs(c.v.y) * (c.left > 0.3 ? 0.15 : 0.35); if (Math.abs(c.v.y) > 0.6) SFX.playClick();
+        c.v.x *= Math.pow(0.35, dt); c.v.z *= Math.pow(0.35, dt); // rolls a little, then stops
+        c.m.rotateY(Math.hypot(c.v.x, c.v.z) * dt / 0.033); // rolling about its own axis
+      }
+      if (c.t > c.life - 0.6) c.m.scale.setScalar(Math.max(0.01, (c.life - c.t) / 0.6)); // shrinks away at the end
+      if (c.t > c.life) { E.scene.remove(c.m); C.cans.splice(i, 1); }
+    }
+    for (let i = (C.foam || []).length - 1; i >= 0; i--) {
+      const f = C.foam[i]; f.t += dt;
+      for (const x of f.bits) {
+        x.v.y -= 9.81 * dt; x.b.position.addScaledVector(x.v, dt);
+        const gy = E.visualGround(x.b.position.x, x.b.position.z) + 0.006; if (x.b.position.y < gy) { x.b.position.y = gy; x.v.set(0, 0, 0); }
+        x.b.scale.setScalar(x.s * Math.max(0.01, 1 - f.t / 1.6));
+      }
+      f.pm.material.opacity = 0.75 * Math.max(0, 1 - f.t / 5); f.pm.scale.setScalar(Math.min(1, 0.3 + f.t * 2));
+      if (f.t > 5) { f.bits.forEach(x => E.scene.remove(x.b)); E.scene.remove(f.pm); f.pm.geometry.dispose(); f.pm.material.dispose(); C.foam.splice(i, 1); }
     }
     // my own screen: the drunk effects (render/drunkFx.js), and the swing sway
     const me = ctlP(), lv = drunkLevel(me);
@@ -443,7 +501,7 @@ export function createCourse(E) {
   function updateBeerHud(p) {
     const show = C.active && p && (p.beers > 0 || p.buzz > 0.01 || p.can);
     beerHud.classList.toggle('on', !!show); if (!show) return;
-    beerHud.querySelector('b').textContent = p.beers || 0;
+    beerHud.querySelector('b').textContent = fmtBeers(p.beers);
     beerHud.classList.toggle('can', !!(p.can && p.can.left > 0)); // an open can in hand
     beerHud.querySelector('i').style.width = `${Math.round(Math.min(1, (p.buzz || 0)) * 100)}%`;
     beerHud.classList.toggle('drunk', (p.buzz || 0) >= 0.6);
@@ -591,7 +649,7 @@ export function createCourse(E) {
   function teardownHole() {
     E.exitAddress();
     if (C.view) { C.view.dispose(); C.view = null; }
-    if (C.slope) { E.scene.remove(C.slope.obj); C.slope.geos.forEach(g => g.dispose()); C.slope = null; }
+    if (C.slope) { C.slope.dispose(); C.slope = null; }
     E.clearTracers();
     clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
   }
@@ -981,8 +1039,6 @@ export function createCourse(E) {
     if (hs.lie === 'sand' && dist < 45 && !C.sandTip) { C.sandTip = true; UI.toast('Bunker shot: the sand takes the pace off, so <b>swing about twice as hard</b> as the distance looks.', 4200); }
     // Green reading (Options): off, with G (default), or automatic on the green
     if (settings.greenRead === 'off') C.slopeOn = false;
-    else if (hs.lie === 'green' && settings.greenRead === 'auto' && C.slopeAuto !== false) C.slopeOn = true;
-    C.slopeOn = C.slopeOn && hs.lie === 'green';
     updateSlope();
     E.refreshHUD();
   }
@@ -1003,7 +1059,7 @@ export function createCourse(E) {
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
     if (C.shots.length > 40) C.shots.shift();
     if (p.hs) p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie };
-    if (C.slope) C.slope.obj.visible = false;
+    if (C.slope) C.slope.visible = false;
   }
   // The replay of a shot finished on this screen. Nothing about the game depends on this, except on
   // a single computer, where the pause after the shot starts now (there's nobody else to wait for).
@@ -1262,51 +1318,46 @@ export function createCourse(E) {
     if (RS.applyUnplayable(C.H, C.R, C.world, p.id, Date.now())) commit();
   }
 
-  // ---------- reading the green: little balls rolling downhill ----------
-  // About 320 tiny white balls spread evenly (a jittered grid) over the green and its collar. Each
-  // fades in, rolls a metre or two downhill and fades out, then starts again in its own patch.
-  // On flat parts they hardly move; on steep parts they run. A faint tint shows steepness
-  // (white -> yellow -> orange). Only shown with G (or automatically, in Options), and hidden
-  // while you swing and while the ball rolls.
+  // ---------- reading the green: little balls rolling downhill (render/greenRead.js) ----------
+  // G shows or hides them any time you're on or next to the green: walking up, waiting while someone
+  // else putts, or at your ball. They hide during your own stroke and while your ball rolls, then come back.
   function buildSlope() {
-    const W = C.world, g = W.green, R = Math.max(g.rx, g.rz) + 3;
-    const cells = [];
-    for (let x = g.x - R; x <= g.x + R; x += 1) for (let z = g.z - R; z <= g.z + R; z += 1) if (W.greenDist(x + 0.5, z + 0.5) < 1.0) cells.push([x, z]);
-    const N = Math.min(400, Math.max(250, cells.length)), step = cells.length / N;
-    const geo = new THREE.SphereGeometry(0.013, 8, 6), mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false });
-    const balls = new THREE.InstancedMesh(geo, mat, N); balls.renderOrder = 8; balls.frustumCulled = false;
-    const sgeo = new THREE.CircleGeometry(0.012, 10).rotateX(-Math.PI / 2), smat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
-    const shadows = new THREE.InstancedMesh(sgeo, smat, N); shadows.renderOrder = 7; shadows.frustumCulled = false;
-    const rnd = mulberry32(W.n * 31 + 7), dots = [];
-    const spawn = d => {
-      for (let k = 0; k < 12; k++) { const c = cells[Math.floor(d.cell + rnd() * step) % cells.length]; const x = c[0] + rnd(), z = c[1] + rnd(); if (W.greenDist(x, z) < 1.0) { d.x = x; d.z = z; break; } }
-      d.age = 0; d.dist = 0; d.reach = 1 + rnd(); d.life = 2.5 + rnd() * 1.5;
-    };
-    for (let i = 0; i < N; i++) { const d = { cell: i * step }; spawn(d); d.age = rnd() * d.life; dots.push(d); }
-    const obj = new THREE.Group(); obj.add(shadows, balls); E.scene.add(obj);
-    C.slope = { obj, dots, balls, shadows, spawn, geos: [geo, sgeo] };
+    const W = C.world, g = W.green;
+    C.slope = new GreenReader(E.scene, { x: g.x, z: g.z, r: Math.max(g.rx, g.rz), dist: W.greenDist }, W, E.visualGround, W.n);
   }
-  const slopeM = new THREE.Matrix4(), slopeC = new THREE.Color();
+  // am I on or next to the green (me, or my ball when I'm at it)?
+  function nearGreen() {
+    const W = C.world, p = ctlP(); if (!W || !p || !W.greenDist) return false;
+    const st = moveState();
+    if ((st === 'aim' || st === 'address') && myTurn()) return game.lie === 'green' || W.greenDist(game.pos.x, game.pos.z) < 4;
+    if (st === 'walk' || st === 'spectate' || st === 'rangefinder') return W.greenDist(p.x, p.z) < 5;
+    return false;
+  }
+  function slopeVisible() {
+    if (!C.slopeOn || settings.greenRead === 'off') return false;
+    if (game.state === 'address' && E.swing.swinging) return false;        // my stroke
+    if (game.state === 'flight' && myTurn()) return false;                 // my ball rolling
+    if (game.state === 'between' || game.state === 'flyover') return false;
+    return nearGreen();
+  }
   function updateSlope(dt = 0) {
+    if (!C.world || !C.world.green) return;
     if (!C.slope) buildSlope();
-    const S = C.slope;
-    const at = game.state === 'aim' || (game.state === 'address' && !E.swing.swinging);
-    const on = C.slopeOn && at && myTurn() && game.lie === 'green';
-    S.obj.visible = on; if (!on || !dt) return;
-    const W = C.world;
-    S.dots.forEach((d, i) => {
-      d.age += dt;
-      const gr = W.grad(d.x, d.z), s = Math.hypot(gr[0], gr[1]);
-      const v = 0.02 + s * 30; // m/s: creeping on the flat, running on steep slopes
-      if (s > 1e-5) { d.x -= gr[0] / s * v * dt; d.z -= gr[1] / s * v * dt; d.dist += v * dt; }
-      if (d.age > d.life || d.dist > d.reach || W.greenDist(d.x, d.z) > 1.2) S.spawn(d);
-      const fade = Math.max(0, Math.min(1, d.age * 2.5, (d.life - d.age) * 2.5, (d.reach - d.dist) * 3));
-      const y = E.visualGround(d.x, d.z);
-      slopeM.makeScale(fade, fade, fade).setPosition(d.x, y + 0.01 * fade, d.z); S.balls.setMatrixAt(i, slopeM);
-      slopeM.makeScale(fade, 1, fade).setPosition(d.x + 0.004, y + 0.002, d.z + 0.004); S.shadows.setMatrixAt(i, slopeM);
-      const k = Math.min(1, s / 0.03); slopeC.setRGB(1, 1 - 0.25 * k, 1 - 0.75 * k); S.balls.setColorAt(i, slopeC);
-    });
-    S.balls.instanceMatrix.needsUpdate = true; S.shadows.instanceMatrix.needsUpdate = true; if (S.balls.instanceColor) S.balls.instanceColor.needsUpdate = true;
+    const S = C.slope, me = myPlayer(), W = C.world, ng = nearGreen();
+    if (ng !== C.lastNear) { C.lastNear = ng; E.refreshHints(); } // the G hint comes and goes at the green
+    // auto (Options): on by itself whenever you come to the green, unless you've hidden it with G
+    if (settings.greenRead === 'auto' && C.slopeAuto !== false && ng) C.slopeOn = true;
+    S.visible = slopeVisible();
+    if (!S.visible) return;
+    // the line of my putt: from my ball (if it's on or by the green) to the hole
+    const bx = me && me.hs ? me.hs.bx : null, bz = me && me.hs ? me.hs.bz : null;
+    if (bx != null && !me.hs.done && W.greenDist(bx, bz) < 1.5) S.setLine(bx, bz, W.cupX, W.cupZ); else S.setLine(null);
+    S.update(dt, E.camera);
+  }
+  function toggleSlope() {
+    if (settings.greenRead === 'off') { UI.toast('Green reading is off in Options', 1400); return; }
+    if (!nearGreen()) { UI.toast('Green reading works on or next to the green', 1300); return; }
+    C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints();
   }
 
   // ---------- rangefinder ----------
@@ -1441,7 +1492,7 @@ export function createCourse(E) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: p.beers || 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: +(p.beers || 0).toFixed(2), dc: p.dropN || 0, dl: p.dropLeft || 0,
       inCart: p.inCart, ride: p.ride, cid: p.cid, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -1524,11 +1575,11 @@ export function createCourse(E) {
   // Presence goes as a short array, not JSON with field names (about a third of the size)
   const PST = ['walk', 'cart', 'ride', 'aim', 'address', 'flight', 'rest', 'between', 'flyover', 'rangefinder', 'spectate', 'teeing', 'menu'];
   function encodePres(m) {
-    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0, m.cid == null ? -1 : m.cid];
+    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0, m.cid == null ? -1 : m.cid, m.dc || 0, m.dl || 0];
   }
   function decodePres(a) {
     return { pid: a[0], st: PST[a[1]], x: a[2], z: a[3], h: a[4], ph: a[5], mv: a[6], jp: a[7], can: a[8], bz: a[9], br: a[10], inCart: !!a[11], ride: a[12] < 0 ? null : a[12],
-      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22], cid: a[23] == null || a[23] < 0 ? null : a[23] };
+      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22], cid: a[23] == null || a[23] < 0 ? null : a[23], dc: a[24] || 0, dl: a[25] || 0 };
   }
   function applyPresence(m) {
     const q = C.P[m.pid]; if (!q || mine(q) || !C.world) return;
@@ -1537,6 +1588,9 @@ export function createCourse(E) {
     // (who sits where comes from the host's state, see applySeats; presence only moves the cart they drive)
     const mk = m.inCart && m.cid != null ? C.carts[m.cid] : null;
     if (mk && !q.net) { mk.x = m.cart[0]; mk.z = m.cart[1]; mk.yaw = m.cart[2]; }
+    // they dropped their beer: play the same drop and spill here (a counter, so a lost message only loses the show)
+    if (q.lastDc !== undefined && m.dc > q.lastDc && q.golfer.root.parent) canFall(q, Math.max(0, m.dl), m.dl < 0);
+    q.lastDc = m.dc;
     q.net = m;
     // keep the last few for smooth movement, about 100 ms behind (see netFrame)
     (q.buf || (q.buf = [])).push({ t: performance.now(), x: m.x, z: m.z, h: m.h, c: m.cart });
@@ -1584,7 +1638,7 @@ export function createCourse(E) {
     beerFrame(dt);
     rfPoseFrame(dt);
     updateTags();
-    if (C.slope || C.slopeOn) updateSlope(dt);
+    updateSlope(dt);
     mapT -= dt; if (mapT <= 0) { mapT = 0.25; drawMap(); }
   }
   function camera(dt, time) {
@@ -1722,36 +1776,33 @@ export function createCourse(E) {
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
       others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
       mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null,
-      carts: C.H && C.H.carts ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slopeOn && C.slope ? slopePoints() : null };
+      carts: C.H && C.H.carts ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null };
     C.map.draw(st);
     if (bigMapOpen()) C.bigMap.draw(st);
     $('mapRead').innerHTML = C.map.readout(ball, yaw);
   }
-  // where the green-reading balls are right now (for the zoomed map)
-  function slopePoints() {
-    const a = C.slope.balls.instanceMatrix.array, n = C.slope.balls.count, out = [];
-    for (let i = 0; i < n; i++) out.push([a[i * 16 + 12], a[i * 16 + 14]]);
-    return out;
-  }
+  const slopePoints = () => C.slope.points();
+  const beerHint = p => (!beerOn() ? [] : p && p.can ? [['K', 'Drink'], ['L', 'Drop']] : [['K', 'Beer']]);
   function hints() {
     if (!C.active) return false;
     const st = game.state, p = curP();
     const H = UI.setHints;
     const other = C.net && !myTurn(), mv = moveState();
+    const gr = settings.greenRead !== 'off' && nearGreen() ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : [];
     if (other && st !== 'flyover' && st !== 'between' && st !== 'rangefinder') {
       const nm = UI.esc(curP().name), watch = ['Y', C.watch ? 'Stop watching' : `Watch ${nm}`];
       if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
       else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
-      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
+      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ...beerHint(ctlP()), ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, watch, ['B', 'Emotes'], ['Tab', 'Card']]);
       return true;
     }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
-    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...(beerOn() ? [['K', 'Beer']] : []), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes'], ['Tab', 'Card']]);
+    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...beerHint(p), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, ['B', 'Emotes'], ['Tab', 'Card']]);
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
-    else if (st === 'spectate') H([['Tab', 'Scorecard'], ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
+    else if (st === 'spectate') H([['Tab', 'Scorecard'], ...gr, ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
     else if (st === 'ride') H([['E', 'Get out'], ['Hold E', ' Drive (if free)'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
-    else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...(game.lie === 'green' ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : []), ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
+    else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...gr, ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
     else if (st === 'rest') H([['Space', 'Next player'], ...(myPlayer() && mullFor(myPlayer()) && mulligansLeft(myPlayer()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
     else if (st === 'between') H([['Tab', 'Scorecard']]);
     else if (st === 'flight') H([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], ['Tab', 'Scorecard']]);
@@ -1789,11 +1840,12 @@ export function createCourse(E) {
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); C.restUntil = 0; if (!C.net && C.localResolveAt) C.localResolveAt = 1; return true; }
     if (!p) return false;
     if (k === 'k') { if (!e.repeat) beerKey(p, st); return true; }
+    if (k === 'l') { if (!e.repeat) dropKey(ctlP() || p); return true; }
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
     if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
     if (k === 'v' && ['walk', 'cart', 'ride', 'aim', 'address', 'spectate'].includes(st)) { openRangefinder(); return true; }
-    if (k === 'g' && (st === 'aim' || st === 'address')) { if (settings.greenRead === 'off') UI.toast('Green reading is off in Options', 1400); else if (game.lie === 'green') { C.slopeOn = !C.slopeOn; C.slopeAuto = C.slopeOn; updateSlope(); E.refreshHints(); } else UI.toast('Green reading is for the green', 1200); return true; }
+    if (k === 'g' && ['walk', 'aim', 'address', 'spectate'].includes(st)) { if (!(st === 'address' && E.swing.swinging)) toggleSlope(); return true; }
     if (k === 'u' && (st === 'aim' || st === 'address')) { unplayable(); return true; }
     if (st === 'walk') {
       if (k === 'e') {
@@ -1819,7 +1871,7 @@ export function createCourse(E) {
       // walk away from the ball
       p.x = game.pos.x - Math.cos(game.yaw) * (p.handed === 'left' ? -1.2 : 1.2); p.z = game.pos.z - Math.sin(game.yaw) * (p.handed === 'left' ? -1.2 : 1.2);
       E.aim.clearClubTracer(); E.aim.hide();
-      p.heading = game.yaw; C.camYaw = game.yaw; setMyMode('walk'); C.slopeOn = false; updateSlope();
+      p.heading = game.yaw; C.camYaw = game.yaw; setMyMode('walk'); updateSlope();
       return true;
     }
     return false;

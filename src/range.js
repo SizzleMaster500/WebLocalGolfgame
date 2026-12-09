@@ -30,13 +30,40 @@ export function blobDist(t, x, z) {
   return Math.hypot(dx, dz) - r;
 }
 
-// The practice putting green beside the first bays: walk over to it (G) to roll putts at the cup.
-// It is a real, gently sloping green; the putter is only for here (never on the mats).
-export const PUTTING_GREEN = { x: -26, z: -16, r: 8.5, cupX: -24.6, cupZ: -17.4, name: 'Putting green',
-  lobes: [0.07, 1.3, 0.05, 4.1, 0.03, 2.2] };
-export function pgDist(x, z) {
-  const t = PUTTING_GREEN, dx = x - t.x, dz = z - t.z, a = Math.atan2(dz, dx), L = t.lobes;
-  return Math.hypot(dx, dz) - t.r * (1 + L[0] * Math.sin(2 * a + L[1]) + L[2] * Math.sin(3 * a + L[3]) + L[4] * Math.sin(5 * a + L[5]));
+// The short-game area beside the first bays (G walks you over): a practice green of about 25 x 18 m with
+// five holes, a tier and a swale so putts break both ways, a fringe and rough round it, a practice bunker,
+// and a strip of fairway in front for chips and pitches up to about 30 m. You hit towards -z, like the bays.
+export const SHORT_GAME = {
+  x: -44, z: -18, rx: 12.5, rz: 9,                 // the green
+  lobes: [0.04, 0.9, 0.03, 3.6, 0.02, 1.7],
+  area: { x1: -62, z1: -33, x2: -24, z2: 20 },     // everything that counts as the short-game area
+  chip: { x1: -54, z1: -6, x2: -34, z2: 16 },      // the chipping fairway in front of the green
+  bunker: { x: -27.6, z: -18.5, r: 3 },            // the practice bunker
+  start: { x: -44, z: 8 },                         // where you arrive
+  // the holes: numbered 1 to 5, each with its own flag colour
+  holes: [
+    { n: 1, x: -50, z: -13, color: 0xe8412c },
+    { n: 2, x: -38, z: -12.5, color: 0xffd23f },
+    { n: 3, x: -44.5, z: -15.6, color: 0x2a7bff },
+    { n: 4, x: -49, z: -23.5, color: 0xff8a1f },
+    { n: 5, x: -37.5, z: -24, color: 0xb455e0 },
+  ],
+};
+// signed distance to the practice green's edge (negative on the green)
+export function sgDist(x, z) {
+  const t = SHORT_GAME, dx = x - t.x, dz = z - t.z, a = Math.atan2(dz, dx), L = t.lobes;
+  const R = 1 / Math.hypot(Math.cos(a) / t.rx, Math.sin(a) / t.rz);
+  return Math.hypot(dx, dz) - R * (1 + L[0] * Math.sin(2 * a + L[1]) + L[2] * Math.sin(3 * a + L[3]) + L[4] * Math.sin(5 * a + L[5]));
+}
+export const inShortGame = (x, z) => shapeDist(SHORT_GAME.area, x, z) < 0;
+// the practice green's contours, as a height above its base: a gentle fall to the front and right,
+// an upper tier at the back (an 11 cm step over about 5 m) and a shallow swale across the front
+function sgContour(x, z) {
+  const dx = x - SHORT_GAME.x, dz = z - SHORT_GAME.z;
+  const tierLine = -1.5 + 0.12 * dx;                        // the tier runs a little across the green
+  return -0.012 * dz + 0.007 * dx
+    + 0.11 * smooth(-2.5, 2.5, tierLine - dz)
+    - 0.035 * Math.exp(-((dx - 1.5) ** 2) / 8) * smooth(0, 4, dz);
 }
 
 // Bunkers beside some targets
@@ -78,15 +105,18 @@ function baseHeight(x, z) {
   return h;
 }
 
-const PG_BASE = baseHeight(PUTTING_GREEN.x, PUTTING_GREEN.z);
+const SG_BASE = baseHeight(SHORT_GAME.x, SHORT_GAME.z) + 0.15;
 export function height(x, z) {
   let h = baseHeight(x, z);
-  { // the putting green: flat-ish with a gentle tilt and a soft swale, so putts break
-    const d = pgDist(x, z);
-    if (d < 4) {
-      const g = PUTTING_GREEN, dx = x - g.x, dz = z - g.z;
-      const flat = PG_BASE + 0.035 * dx - 0.02 * dz + 0.07 * Math.sin(dx * 0.35) * Math.cos(dz * 0.3);
-      h = lerp(h, flat, smooth(4, -0.5, d));
+  { // the short-game area: a level pad, the chipping fairway rising gently away from the green, the contoured green
+    const S = SHORT_GAME, ad = shapeDist(S.area, x, z);
+    if (ad < 6) {
+      let a = SG_BASE + 0.012 * Math.max(0, z - S.chip.z1) - 0.004 * Math.max(0, S.chip.z1 - z - 12);
+      const d = sgDist(x, z);
+      if (d < 4) a = lerp(a, SG_BASE + sgContour(x, z), smooth(4, -0.5, d));
+      const b = shapeDist(S.bunker, x, z);
+      if (b < 2.5) a += 0.25 * smooth(2.5, 0.8, b) - 0.7 * smooth(0.4, -1.3, b); // the bunker's lip, then the dip
+      h = lerp(h, a, smooth(6, -3, ad));
     }
   }
   for (const t of TARGETS) {
@@ -101,10 +131,16 @@ export function height(x, z) {
 }
 
 export function surf(x, z) {
+  if (inShortGame(x, z)) {
+    const S = SHORT_GAME;
+    if (shapeDist(S.bunker, x, z) < 0) return 'sand';
+    const d = sgDist(x, z); if (d < 0) return 'green'; if (d < 1.6) return 'fringe';
+    if (shapeDist(S.chip, x, z) < 0) return 'fairway';
+    return 'rough';
+  }
   if (z > -2.2) return (Math.abs(x) < BAY_COUNT * BAY_SPACING / 2 + 1 && z < 2.2) ? 'mat' : 'rough';
   for (const b of BUNKERS) if (shapeDist(b, x, z) < 0) return 'sand';
   for (const t of TARGETS) { const d = blobDist(t, x, z); if (d < 0) return 'green'; if (d < 1.6) return 'fringe'; }
-  { const d = pgDist(x, z); if (d < 0) return 'green'; if (d < 1.6) return 'fringe'; }
   const hw = fieldHalfWidth(z), ax = Math.abs(x);
   if (z > RANGE.endZ && z < -6 && ax < hw) return 'fairway';
   if (ax < RANGE.netX + 14 && z > RANGE.endZ - 40) return 'rough';
@@ -121,6 +157,7 @@ export function placeScenery() {
     const s = surf(x, z);
     if (s === 'fairway' || s === 'green' || s === 'sand' || s === 'fringe' || s === 'mat') return;
     if (z > -6 && Math.abs(x) < 48 && z < 30) return;        // keep the hitting area clear
+    if (shapeDist(SHORT_GAME.area, x, z) < 5) return;        // and the short-game area
     if (Math.abs(x) < RANGE.netX + 3 && z > RANGE.endZ - 4) return; // nothing inside the nets
     const sc = 0.8 + rnd() * 0.6;
     const t = { x, z, y: height(x, z), type, s: sc, autumn: rnd() < 0.12, shade: rnd() };
@@ -164,7 +201,9 @@ export function buildRangeWorld() {
   const scenery = placeScenery();
   return {
     kind: 'range',
-    cupX: PUTTING_GREEN.cupX, cupZ: PUTTING_GREEN.cupZ, // the practice putting green's hole (the physics holes out only when a ball gets that close)
+    // the short-game area's five holes (the physics holes out in any of them)
+    cups: SHORT_GAME.holes.map(h => ({ x: h.x, z: h.z })),
+    greenDist: sgDist,
     height, surf, grad, normal,
     // only trees near the field can be hit; physics ignores the far wood
     trees: scenery.trees.filter(t => Math.abs(t.x) < 130 && t.z > -380),
