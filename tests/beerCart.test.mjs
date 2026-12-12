@@ -25,10 +25,11 @@ function fakeCart(x, z) {
     sync() {},
   };
 }
-function setup(players, cx = 20) {
-  const cart = fakeCart(cx, 0), horns = [];
-  const bc = new BeerCart(cart, { applyEmote() {} }, W, { players: () => players.map(p => ({ ...p })), horn: () => horns.push(1) });
-  return { bc, cart, horns };
+function setup(players, cx = 20, world = W) {
+  const cart = fakeCart(cx, 0), horns = [], notices = [], resets = [];
+  const bc = new BeerCart(cart, { applyEmote() {} }, world, { players: () => players.map(p => ({ ...p })), horn: () => horns.push(1),
+    notice: (pid, d) => notices.push([pid, Math.round(d)]), reset: () => resets.push(1) });
+  return { bc, cart, horns, notices, resets };
 }
 const run = (bc, secs, until) => { for (let t = 0; t < secs; t += 0.05) { bc.frame(0.05); if (until && until()) return t; } return null; };
 
@@ -114,7 +115,27 @@ test('the host sends a short state; a guest draws it in between updates', () => 
   const me = { pid: 0, x: 80, z: 0, hasDrink: false, addressing: null };
   const host = setup([me]); host.bc.call(0); run(host.bc, 2);
   const a = host.bc.netState();
-  assert.equal(a.length, 9); assert.equal(a[5], 2); // mode 'go'
+  assert.equal(a.length, 11); assert.equal(a[5], 2); // mode 'go'; [9] restarts, [10] fade
   const guest = setup([], 0); guest.bc.applyNet(a); guest.bc.guestFrame(0.016);
   assert.ok(Math.abs(guest.cart.x - a[0]) < 1e-6 && guest.bc.mode === 'go' && guest.bc.etaFor(0) === host.bc.etaFor(0));
+});
+
+test('called, but trees block the way off the path: it waits on the path and says how far away', () => {
+  const W2 = { ...W, trees: [{ x: 80, z: 5 }] };
+  const me = { pid: 0, x: 80, z: 12, hasDrink: false, addressing: null };
+  const { bc, cart, notices } = setup([me], 20, W2);
+  bc.call(0);
+  run(bc, 40, () => bc.mode === 'stop');
+  assert.equal(bc.mode, 'stop');
+  assert.ok(Math.abs(cart.z) < 1e-6, 'stays on the path');
+  assert.deepEqual(notices, [[0, 12]]);
+});
+
+test('a guest hears when the host\'s cart started again somewhere else', () => {
+  const host = setup([]), guest = setup([], 0);
+  guest.bc.applyNet(host.bc.netState());
+  host.cart.onReset(); host.cart.fade = 0.5;
+  guest.bc.applyNet(host.bc.netState()); guest.bc.guestFrame(0.016);
+  assert.equal(guest.resets.length, 1);
+  assert.equal(guest.cart.fade, 0.5);
 });

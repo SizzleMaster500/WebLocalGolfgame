@@ -92,6 +92,10 @@ Choose **Play a round** on the title screen. Pick:
 - the scoring: stroke play, Stableford, or match play for 2 players
 - whether gimmes, wind and the double-par pick-up are on, and the units
 
+The bar at the bottom shows at most five key hints for what you're doing right now (cart keys only when you're next to a cart), ending with **H All controls**, and fades after a few seconds. **Options → Control hints** switches it to Full (every hint) or Off.
+
+**Self-driving carts** (a cart you call with `C`, and the beer cart) look a few metres ahead and steer round trees, golfers and other carts, back up for a sharp turn-round, and if they get stuck they reverse and try the other side. If that still doesn't work within about 10 seconds, the cart fades out and back in at the nearest free spot on the path ("The beer cart found another way"). When the beer cart can't get off the path to you, it waits on the path and tells you how far away it is.
+
 Each hole starts with a short flyover; click to skip it. Everyone tees off in order of honours (the lowest score on the last hole goes first). After that, whoever is furthest from the hole plays next. The camera follows whoever's turn it is, and their ball has a coloured beacon over it. On one computer you can stop early with **End round** (in the `Esc` menu or on the scorecard): it shows the card so far and doesn't keep the round to resume.
 
 | Action | Control |
@@ -105,14 +109,15 @@ Each hole starts with a short flyover; click to skip it. Everyone tees off in or
 | Go straight to your ball (fast travel) | `T` |
 | Rangefinder (locks onto the flag) | `V` |
 | Green reading (rolling dots), on or near a green | `G` |
-| Beer: grab, hold to drink, drop it | `K`, hold `K`, `L` |
+| Beer: grab and drink (keep holding), drop it | hold `K`, `L` |
 | Call the beer cart | `J` (or the button under the drinks icon) |
-| VOLT energy drink: grab, hold to drink | `I`, hold `I` (`L` drops it) |
+| VOLT energy drink: grab and drink (keep holding) | hold `I` (`L` drops it) |
 | Unplayable lie (one-stroke penalty, drop within two club lengths) | `U` |
 | Mulligan: take a tee shot again (if allowed in the setup) | `R` after the shot |
 | Spin for the next shot: backspin / topspin | `Q` / `E` at the ball |
 | Emotes (with more than one player) | `1` to `6` |
 | Ride in a friend's cart / get out | `E` next to their cart |
+| All the controls (a Controls tab, then How to play) | `H`, or the **?** button top right (`H` or `Esc` closes it) |
 | Scorecard | `Tab` |
 | Metres / yards | the **m / yd** button, top right |
 
@@ -162,7 +167,7 @@ During the round:
 - **Name tags and emotes:** names float over every player. Hold `B` for the emote wheel (pick with the mouse, let go), or press `1` to `8`: 👋 wave, 👍 thumbs up, 👏 clap (with clapping sounds), 🖕 middle finger, 😂 laugh, 🙌 celebrate, 🤦 facepalm, 🍺 cheers. The golfer acts each one out, and everyone sees it. A birdie or better celebrates by itself, water or out of bounds gets a facepalm. The middle finger can be switched off with **Cheeky emotes** in Options (online, the host's setting counts).
 - **Jumping:** `Space` while walking makes a small hop.
 - **Beer (a joke, harmless):** press `K` next to your cart's cooler or the beer cart to grab a can of Fairway Lager. The beer cart potters along the cart path and stops for you when you walk or drive towards it (the driver waves and beeps); press `J` to call it and it drives to the point of the path nearest you (off the path for the last 15 m if it's fairway or rough), shown on the map with "on its way (about 25 s)" in the HUD. It waits until everyone near it has a drink, and never moves in front of someone at address. Online, the host drives it, so it's in the same place on every screen. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty, or press **`L` to drop** the can at any time, full, half-full or empty (it spills a little foam, rolls and is gone; online the others see it too). The buzz counts only what you actually drank, so the count goes in halves (🍺 2½). Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
-- **VOLT energy drink (a power-up):** press `I` at the cooler or the beer cart and **hold `I`** to drink (about 2 seconds). Each player gets 2 a round (1 for nine holes). Once the can is finished you're **charged** for your next 3 full shots with the driver to the 9 iron: about 7% more carry, but the hands get a little jittery (slightly more random error). Wedges, chips and putts aren't affected and don't use up a charge. Charged golfers have blue sparks round their hands, the HUD counts the shots down, and the scorecard shows ⚡ on every hole where a player used one. A VOLT also halves the drunk wobble while it lasts. The host can switch **Power-ups** off in the round setup.
+- **VOLT energy drink (a power-up):** press and **hold `I`** at the cooler or the beer cart: it grabs a can and, still held after 0.4 s, starts drinking (about 2 seconds). You hold one can at a time. A VOLT counts as soon as it's grabbed, so dropping it doesn't give you another (online the host says yes first). The host picks how many in the round setup under **VOLT energy drinks**: Off, 1, 2 (the default) or 3 per round, or Unlimited; the HUD shows ⚡ and how many are left (⚡ ∞ when unlimited), and the end-of-round screen says which it was. Once the can is finished you're **charged** for your next 3 full shots with the driver to the 9 iron: about 7% more carry, but the hands get a little jittery (slightly more random error). Wedges, chips and putts aren't affected and don't use up a charge. Charged golfers have blue sparks round their hands, the HUD counts the shots down, and the scorecard shows ⚡ on every hole where a player used one. A VOLT also halves the drunk wobble while it lasts. Finishing one while already charged sets you back to 3 charged shots (it never adds up).
 - **Cart knockdowns:** drive into another golfer faster than about 12 km/h and they go flying as a ragdoll, then get back up a few seconds later ("Reed ran over Ethan!"). Golfers at their ball are never knocked over, just bumped. The round-end screen counts pedestrians hit. Switch it off with **Cart knockdowns** in Options (online, the host's setting counts).
 - **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. It moves the game on by the clock, not by its own animations, so the round carries on even when the host switches to another window (the others see a small "Host is away" note).
 - **6 players:** up to 6 online, each in their own colour (white, yellow, red, blue, orange, purple). On one computer it's still up to 4.
@@ -204,6 +209,8 @@ src/course/collide.js   golfers, carts and tree trunks bumping into each other (
 src/course/roundState.js the rules of a round as state: whose turn, every ball, the phase (the host owns it)
 src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
 src/course/beerCart.js  the beer cart's brain: pottering, stopping for players, calls, waiting (the host runs it)
+src/course/cartDrive.js how a cart moves, and the self-driving: looking ahead, three-point turns, getting unstuck
+src/course/volt.js      VOLT energy drinks: the per-round setting, grabbing, finishing, charged shots
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/shortGame.js        the range's short-game area: walking, dropping balls, picking holes
 src/clubView.js         club inspection page, open index.html?clubview
@@ -214,7 +221,7 @@ src/render/greenRead.js green reading: the rolling balls with tails (shared by t
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
-tests/                  physics, rules, swing, collision and beer cart tests
+tests/                  physics, rules, swing, collision, beer cart, VOLT and self-driving cart tests
 prototype/              the original single-file prototype
 ```
 

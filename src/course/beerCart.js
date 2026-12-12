@@ -44,12 +44,16 @@ export class BeerCart {
   // cart: a GolfCart (with the driver seated), H: hooks from course/play.js:
   //   players(): [{ pid, x, z, hasDrink, addressing: { bx, bz, yaw } | null }]  (only the ones it can serve)
   //   horn(), toast(html), me(): my pid (for the "on its way" line)
+//   avoid(): golfers and carts to steer round, reset(): it got stuck and started again somewhere else,
+//   notice(pid, metres): it can't get off the path to someone and waits on it this far away
   constructor(cart, driver, world, H) {
     this.cart = cart; this.driver = driver; this.W = world; this.H = H;
     this.mode = 'pause'; this.t = 0; this.pause = 3; this.dir = 1; this.queue = []; this.target = null;
     this.served = {}; this.passed = {}; this.track = {}; this.nobodyT = 0; this.waveN = 0; this.hornN = 0; this.waveT = 9;
     this.lastSeen = { wave: 0, horn: 0 }; this.buf = []; this.etas = [];
     this.i = nearestOnPath(world.cartPath, cart.x, cart.z).i;
+    this.resetN = 0; this.fade = 1;
+    cart.onReset = () => { this.resetN++; this.H.reset && this.H.reset(); };
   }
   get cp() { return this.W.cartPath; }
   // ---------- asking for it ----------
@@ -94,7 +98,7 @@ export class BeerCart {
     }
     // drive (or brake while someone in front is about to hit)
     if (hold && c.auto) { const a = c.auto; c.auto = null; c.update(dt, { throttle: c.speed > 0.3 ? -1 : 0, steer: 0 }); c.auto = a; }
-    else if (c.auto) c.update(dt, {});
+    else if (c.auto) c.update(dt, { avoid: this.H.avoid ? this.H.avoid() : [] });
     else c.update(dt, { throttle: c.speed > 0.3 ? -1 : 0, steer: 0 });
     this.holding = hold && !!c.auto;
     // the driver's wave, for a couple of seconds after stopping
@@ -134,11 +138,11 @@ export class BeerCart {
       const k = (to.d - 2.5) / to.d, sx = to.x + (p.x - to.x) * k, sz = to.z + (p.z - to.z) * k;
       if (clearRun(this.W, to.x, to.z, sx, sz)) { pts.push({ x: sx, z: sz }); off = true; }
     }
-    return { pts, off, back: { x: to.x, z: to.z }, i: to.i };
+    return { pts, off, back: { x: to.x, z: to.z }, i: to.i, far: Math.hypot(p.x - to.x, p.z - to.z) };
   }
   serve(p, kind) {
     const r = this.route(p);
-    this.target = { pid: p.pid, kind, off: r.off, back: r.back, i: r.i };
+    this.target = { pid: p.pid, kind, off: r.off, back: r.back, i: r.i, far: r.far };
     this.mode = 'go'; this.t = 0;
     this.cart.driveTo(r.pts, () => this.arrive());
   }
@@ -151,6 +155,9 @@ export class BeerCart {
     this.wait = this.target.kind === 'call' ? BEER.WAIT_CALL : BEER.WAIT_NEAR;
     this.queue = this.queue.filter(q => q.pid !== this.target.pid);
     this.waveN++; this.hornN++; this.waveT = 0; this.H.horn && this.H.horn();
+    // called, but the way off the path to them is blocked: it waits on the path and says how far
+    const tg = this.target;
+    if (tg.kind === 'call' && !tg.off && tg.far > 4 && this.H.notice) this.H.notice(tg.pid, tg.far);
   }
   leave(P, now) {
     for (const p of P) if (p.d < 10) this.served[p.pid] = now;
@@ -186,7 +193,7 @@ export class BeerCart {
   // ---------- online ----------
   netState() {
     const c = this.cart, r = v => Math.round(v * 100) / 100;
-    return [r(c.x), r(c.z), Math.round(c.yaw * 1000) / 1000, r(c.speed), Math.round(c.steer * 1000) / 1000, MODES.indexOf(this.holding ? 'hold' : this.mode), this.waveN, this.hornN, this.etas.flat()];
+    return [r(c.x), r(c.z), Math.round(c.yaw * 1000) / 1000, r(c.speed), Math.round(c.steer * 1000) / 1000, MODES.indexOf(this.holding ? 'hold' : this.mode), this.waveN, this.hornN, this.etas.flat(), this.resetN, Math.round((c.fade == null ? 1 : c.fade) * 100) / 100];
   }
   // a guest: the host's latest, drawn ~100 ms behind
   applyNet(a) {
@@ -195,6 +202,8 @@ export class BeerCart {
     this.mode = MODES[a[5]] || 'potter';
     if (a[6] !== this.waveN) { if (this.lastSeen.init) this.waveT = 0; this.waveN = a[6]; }
     if (a[7] !== this.hornN) { if (this.lastSeen.init) this.H.horn && this.H.horn(); this.hornN = a[7]; }
+    if (a[9] != null && a[9] !== this.resetN) { if (this.lastSeen.init) { this.H.reset && this.H.reset(); this.buf = this.buf.slice(-1); } this.resetN = a[9]; }
+    this.fade = a[10] == null ? 1 : a[10];
     this.lastSeen.init = true;
     const e = a[8] || []; this.etas = []; for (let i = 0; i + 1 < e.length; i += 2) this.etas.push([e[i], e[i + 1]]);
   }
@@ -209,6 +218,7 @@ export class BeerCart {
       if (t < b[0].t) s = b[0];
       c.x = s.x; c.z = s.z; c.yaw = s.yaw; c.speed = s.speed; c.steer = s.steer; c.auto = null;
     }
+    c.fade = this.fade;
     c.sync(dt);
     this.animate();
   }

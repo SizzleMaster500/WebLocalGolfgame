@@ -484,9 +484,13 @@ function refreshHints() {
     if (swing.swinging) UI.setHints(m === 'click' ? [['Release', ' Cancel']] : [['Hold', ' button: hit it'], ['Release', ' Cancel the shot']]);
     else if (m === 'waiting') UI.setHints([['Click', 'Take hold of the club'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
     else if (m === 'click') UI.setHints([['Drag', ' Swing'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['F', 'Step back']]);
-    else UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['Q E', ' Spin'], ...(game.short ? [['Tab', 'Next hole'], ...(game.lie === 'green' ? [['G', sg.readOn ? 'Hide slopes' : 'Show slopes']] : [])] : []), ['F Esc', ' Step back']]);
+    else {
+      const green = game.lie === 'green' && (game.short || (game.mode === 'course' && settings.greenRead !== 'off'));
+      UI.setHints([['Mouse', ' Practice swing'], ['Hold', ' button and swing: hit it'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['Q E', ' Spin'], ...(game.short ? [['Tab', 'Next hole'], ...(game.lie === 'green' ? [['G', sg.readOn ? 'Hide slopes' : 'Show slopes']] : [])] : []), ['F Esc', ' Step back']],
+        [['Mouse', ' Swing'], ['Hold click', ' Hit'], ['Esc', 'Back'], ...(green ? [['G', 'Green read']] : []), ...(game.short ? [['Tab', 'Next hole']] : [])]);
+    }
   }
-  else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], follow, ['F', 'Next ball']]);
+  else if (st === 'flight') UI.setHints([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], follow, ['F', 'Next ball']], [['Space', game.fast ? 'Normal speed' : 'Skip'], ['F', 'Next ball']]);
   else if (st === 'rest') UI.setHints([['F', 'Next ball'], ['G', 'Short-game area'], follow]);
   else UI.setHints([]);
 }
@@ -520,6 +524,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     // the browser uses Esc to give the mouse back: that press only steps back, it doesn't open the menu
     if ((swing.locked && game.state !== 'address') || performance.now() - swing.lostAt < 400) return;
+    if (game.state !== 'menu' && UI.helpOpen()) { UI.closeOv(); return; }
     if (game.mode === 'course' && course.escape()) return;
     if (UI.ovOpen() && game.state !== 'menu') UI.closeOv();
     else if (game.state === 'address') exitAddress();
@@ -527,14 +532,15 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (k === 'f8') { e.preventDefault(); perfEl.classList.toggle('on'); return; }
+  if (k === 'h' && game.state !== 'menu' && UI.helpOpen()) { UI.closeOv(); return; } // H again closes the controls list
   if (UI.ovOpen()) return;
   if (game.state === 'menu') return;
+  if (k === 'h' && !e.repeat) { if (game.state === 'address' && !swing.swinging) exitAddress(); UI.showHelp(() => UI.closeOv()); return; }
   if (game.mode === 'course' && course.keydown(e, k)) return;
   if (game.mode === 'range' && sg.keydown(e, k)) return;
   if (k === 'm') toggleMute();
   if (k === 'u') toggleUnits();
   if (k === 'o') { openOptions(); return; }
-  if (k === 'h') { exitAddress(); UI.showHelp(() => UI.closeOv()); return; }
   if (k === 'f') {
     if (game.state === 'aim') enterAddress(true);
     else if (game.state === 'address') { if (!swing.swinging) exitAddress(); }
@@ -580,6 +586,7 @@ $('clubNext').onclick = () => setClub(game.clubIdx + 1);
 $('btnMute').onclick = toggleMute;
 $('btnOptions').onclick = openOptions;
 $('btnMenu').onclick = showMenu;
+$('btnHelp').onclick = () => { if (UI.helpOpen()) { UI.closeOv(); return; } exitAddress(); UI.showHelp(() => UI.closeOv()); };
 $('btnUnits').onclick = toggleUnits;
 // Spin for the next shot: shown as a dot on a ball (up = backspin, down = topspin)
 function setSpin(v) {
@@ -595,6 +602,7 @@ function openOptions() { exitAddress(); UI.showOptions(() => { UI.closeOv(); });
 // ---------- settings changes ----------
 function applySoundSetting() { SFX.setMuted(!settings.sound); $('btnMute').innerHTML = settings.sound ? '&#x1F50A;' : '&#x1F507;'; }
 onSettingsChange((k) => {
+  if (k === 'controlHints') refreshHints();
   if (k === 'units') { props.setUnits(settings.units); drawDispersion(); UI.refreshCarryCard(); }
   if (k === 'swingInput' && game.state === 'address') { exitAddress(); }
   if (k === 'quality') { applyQuality(W, settings.quality); grass.setQuality(W.quality); if (course.active) course.setQuality(W.quality); }

@@ -29,6 +29,7 @@ export const DEFAULTS = {
   look: null,              // your look from the Locker room (cosmetics.js ids); null = the defaults
   cheekyEmotes: true,
   cartKnock: true,
+  controlHints: 'compact', // the control bar at the bottom: 'full' (everything), 'compact' (up to 5 for the moment), 'off' (H still lists them all)
   drunkFx: 'on',            // drunk screen effects: 'on', 'subtle', 'off' (off keeps the tint but no wobble or sway)         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)
 };
 

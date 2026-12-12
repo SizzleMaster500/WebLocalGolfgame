@@ -309,3 +309,11 @@ table.card.tot{margin-top:10px}
 .lookBtn{font-size:12px;padding:4px 10px}
 
 .card .bolt{font-size:10px;margin-left:1px;vertical-align:super;color:#3b8cff}
+#hints{transition:opacity .6s}
+#hints.dim{opacity:.4}
+#helpTabs{margin-bottom:12px}
+.keysGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 22px}
+.keysGrid h3{margin:8px 0 6px}
+.keysGrid p{margin:0 0 5px;font-size:13px;display:flex;align-items:center;gap:6px}
+.keysGrid p span{opacity:.85}
+@media(max-width:820px){.keysGrid{grid-template-columns:1fr 1fr}}

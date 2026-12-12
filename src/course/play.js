@@ -36,6 +36,7 @@ import * as SFX from '../audio.js';
 import { dotTexture } from '../render/textures.js';
 import { GreenReader } from '../render/greenRead.js';
 import { BeerCart, BEER } from './beerCart.js';
+import * as V from './volt.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
@@ -239,7 +240,8 @@ export function createCourse(E) {
       const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
       const now = Date.now();
       if (m.a === 'beerCall') { if (C.beerCart) C.beerCart.call(m.pid); return; }
-      if (m.a === 'volt') { if (grantVolt(m.pid)) { C.H.seq++; commit(); } return; }
+      if (m.a === 'voltGrab') { const ok = V.grabVolt(C.R.players[m.pid], C.R.setup); if (ok) { C.H.seq++; commit(); } net.sendTo(from, 'voltGrab', { pid: m.pid, ok, volts: C.R.players[m.pid].volts || 0 }); return; }
+      if (m.a === 'voltDone') { if (V.finishVolt(C.R.players[m.pid], C.R.setup)) { C.H.seq++; commit(); } return; }
       if (m.a === 'look') { C.R.players[m.pid].look = sanitizeLook(m.look); C.H.seq++; commit(); return; }
       if (m.a === 'cart') { if (applySeatOp(m)) { C.H.seq++; commit(); applySeats(); } return; }
       if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
@@ -253,7 +255,9 @@ export function createCourse(E) {
     net.on('emote', m => showEmote(m.pid, m.e));
     net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
     net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
+    net.on('voltGrab', m => voltGrabbed(m));
     net.on('beerCart', m => { if (!net.isHost && C.beerCart) C.beerCart.applyNet(m.a); });
+    net.on('beerNotice', m => { if (!net.isHost && C.P[m.pid] && mine(C.P[m.pid])) UI.toast(`The beer cart is waiting on the path, ${fmtDist(+m.d || 0, { round: true })} away`, 2600); });
     // a guest's connection dropped: they're away (not gone) and can come back for 5 minutes
     net.on('peer-left', (m, from) => {
       if (!net.isHost || !C.R || !C.H) return;
@@ -374,47 +378,60 @@ export function createCourse(E) {
   // ---------- beer (a joke for the owner and friends: funny, harmless, never unplayable) ----------
   const BUZZ_PER_BEER = 0.25, SOBER_RATE = 0.25 / 180, SIP_T = 3; // a can takes 3 s of holding K; one beer wears off in about 3 minutes
   const beerOn = () => !(C.R && C.R.setup && C.R.setup.beer === false);
-  const powerOn = () => !(C.R && C.R.setup && C.R.setup.power === false); // VOLT energy drinks (a host option)
-  // ---------- VOLT, the energy drink: 2 a round (1 for nine holes), each one charges your next 3 full shots ----------
-  const VOLT_SHOTS = 3, SIP_V = 2;
-  const voltMax = () => (C.R && RS.holeCount(C.R) >= 18 ? 2 : 1);
+  // ---------- VOLT, the energy drink (rules in course/volt.js): each finished can charges your next 3 full shots ----------
+  const SIP_V = 2;
+  const powerOn = () => !!(C.R && V.voltAllowance(C.R.setup) > 0); // the host's "VOLT energy drinks" setting isn't Off
   const rpOf = p => (p && C.R && C.R.players[p.id]) || {};
   const chargeOf = p => (powerOn() ? rpOf(p).charge || 0 : 0);
   const holdsVolt = p => !!(p && p.can && p.can.kind === 'volt');
-  const voltLeft = p => Math.max(0, voltMax() - (rpOf(p).volts || 0) - (holdsVolt(p) ? 1 : 0));
-  // the host (or this computer, in a local game) counts the cans: at most voltMax a round
-  function grantVolt(pid) {
-    const rp = C.R && C.R.players[pid]; if (!rp || !powerOn() || (rp.volts || 0) >= voltMax()) return false;
-    rp.volts = (rp.volts || 0) + 1; rp.charge = VOLT_SHOTS; return true;
+  const voltLeft = p => (C.R ? V.voltLeftFor(rpOf(p), C.R.setup) : 0);
+  const voltLeftTxt = p => (C.R && V.voltAllowance(C.R.setup) === Infinity ? '\u221E' : String(voltLeft(p)));
+  // at the ball means my own turn, aiming or at address; walking, waiting or in a cart I can always drink
+  const ownAtBall = p => !!p && C.cur === p.id && myTurn() && (game.state === 'aim' || game.state === 'address');
+  const nearCooler = p => {
+    const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
+    const bc = C.beerCart, nearBeerCart = !!bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < BEER.GRAB;
+    return nearCart ? 'cooler' : nearBeerCart ? 'beer cart' : null;
+  };
+  const oneCan = p => UI.toast(`You've already got a can: drink it (hold <b>${holdsVolt(p) ? 'I' : 'K'}</b>) or drop it (<b>L</b>)`, 1800);
+  // a can in the hand; still holding the key that grabbed it after 0.4 s starts drinking (see beerFrame)
+  function giveCan(p, kind, from) {
+    p.can = { left: 1, opened: false, kind, grabT: performance.now() }; SFX.playClick(); E.refreshHints();
+    UI.toast(kind === 'volt' ? `A VOLT from the ${from}. <b>Hold I</b> to drink.` : `A cold one from the ${from}. <b>Hold K</b> to drink.`, 1600);
   }
   // a charged shot was played: one less to go, and a bolt on the scorecard for this hole
   function useCharge(pid, res) {
     if (!res || !res.charged) return true;
-    const rp = C.R && C.R.players[pid]; if (!rp || !(rp.charge > 0)) return false;
-    rp.charge--; (rp.bolts || (rp.bolts = {}))[C.world ? C.world.n : C.R.holeIdx + 1] = 1; return true;
+    return V.useCharge(C.R && C.R.players[pid], C.world ? C.world.n : C.R.holeIdx + 1);
   }
-  function voltKey(p, st) {
-    if (!powerOn()) { UI.toast('Power-ups are off in this game', 1400); return; }
-    if (st === 'aim' || st === 'address') { UI.toast('Not while you are at the ball', 1200); return; }
-    if (p.can && !holdsVolt(p)) { UI.toast('Drink your beer first, or drop it with <b>L</b>', 1500); return; }
+  function voltKey(p) {
+    if (!powerOn()) { UI.toast('No VOLT energy drinks in this game', 1400); return; }
+    if (ownAtBall(p)) { UI.toast('Not while you are at the ball', 1200); return; }
+    if (p.can && !holdsVolt(p)) { oneCan(p); return; }
     if (!p.can) {
-      const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
-      const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < BEER.GRAB;
-      if (!nearCart && !nearBeerCart) { UI.toast("Press <b>I</b> next to your cart's cooler or the beer cart for a VOLT", 1800); return; }
-      if (voltLeft(p) <= 0) { UI.toast(`No VOLT left: ${voltMax()} a round`, 1600); return; }
-      p.can = { left: 1, opened: false, kind: 'volt' }; SFX.playClick(); E.refreshHints();
-      UI.toast(`A VOLT from the ${nearCart ? 'cooler' : 'beer cart'}. <b>Hold I</b> to drink.`, 1600);
+      const from = nearCooler(p);
+      if (!from) { UI.toast("Press <b>I</b> next to your cart's cooler or the beer cart for a VOLT", 1800); return; }
+      if (voltLeft(p) <= 0) { UI.toast(`No VOLT left: ${V.voltLabel(C.R.setup)}`, 1600); return; }
+      // counted when it's taken: the host checks the allowance first, and only then is it in your hand
+      if (isHost()) { if (V.grabVolt(rpOf(p), C.R.setup)) { if (C.H) C.H.seq++; commit(); giveCan(p, 'volt', from); } else UI.toast('No VOLT left', 1400); }
+      else if (!C.voltAsk || performance.now() - C.voltAsk > 3000) { C.voltAsk = performance.now(); C.voltFrom = from; send('req', { a: 'voltGrab', pid: p.id }); }
       return;
     }
     if (p.can.left <= 0) { tossCan(p); return; }
     p.drinking = true;
   }
-  // the can is empty: charged
+  // the host's answer to a guest's grab
+  function voltGrabbed(m) {
+    const p = ctlP(); C.voltAsk = 0; if (!p || p.id !== m.pid) return;
+    if (m.ok) { const rp = rpOf(p); if ((rp.volts || 0) < m.volts) rp.volts = m.volts; if (!p.can) giveCan(p, 'volt', C.voltFrom || 'cooler'); }
+    else UI.toast('No VOLT left', 1400);
+  }
+  // the can is empty: charged (3 shots; another one while charged only fills it back up to 3)
   function finishVolt(q) {
     q.drinking = false; SFX.playCharge();
-    UI.toast(`\u26A1 <b>Charged!</b> Your next ${VOLT_SHOTS} full shots (driver to 9 iron) fly about 7% further, with shakier hands. <b>I</b> to toss the can.`, 3200);
-    if (isHost()) { if (grantVolt(q.id)) { if (C.H) C.H.seq++; commit(); } }
-    else { send('req', { a: 'volt', pid: q.id }); grantVolt(q.id); } // the host checks the count; this is only so it shows straight away
+    UI.toast(`\u26A1 <b>Charged!</b> Your next ${V.VOLT_SHOTS} full shots (driver to 9 iron) fly about 7% further, with shakier hands. <b>I</b> to toss the can.`, 3200);
+    if (isHost()) { if (V.finishVolt(rpOf(q), C.R.setup)) { if (C.H) C.H.seq++; commit(); } }
+    else { send('req', { a: 'voltDone', pid: q.id }); V.finishVolt(rpOf(q), C.R.setup); } // the host checks; this is only so it shows straight away
   }
   // the blue sparks round a charged golfer's hands (everyone sees them: the charge is in the round state)
   const SPARK = { tex: null, mat: null };
@@ -440,19 +457,15 @@ export function createCourse(E) {
   const buzzOf = p => (mine(p) ? p.buzz || 0 : (p.net && p.net.bz) || 0);
   const drunkLevel = p => (p ? Math.max(0, Math.min(1, (buzzOf(p) - 0.5) / 0.5)) : 0); // nothing up to 2 beers, full at 4
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function beerKey(p, st) {
+  function beerKey(p) {
     if (!beerOn()) { UI.toast('No beer on the course in this game', 1400); return; }
-    if (st === 'aim' || st === 'address') { UI.toast('Not while you are at the ball', 1200); return; }
+    if (ownAtBall(p)) { UI.toast('Not while you are at the ball', 1200); return; }
     if (!p.can) {
-      const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
-      const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < 4.5;
-      if (nearCart || nearBeerCart) {
-        p.can = { left: 1, opened: false }; SFX.playClick(); E.refreshHints();
-        UI.toast(`A cold one from the ${nearCart ? 'cooler' : 'beer cart'}. <b>Hold K</b> to drink.`, 1600);
-      } else UI.toast("Press <b>K</b> next to your cart's cooler or the beer cart to grab a beer", 1800);
+      const from = nearCooler(p);
+      if (from) giveCan(p, 'beer', from); else UI.toast("Press <b>K</b> next to your cart's cooler or the beer cart to grab a beer", 1800);
       return;
     }
-    if (holdsVolt(p)) { UI.toast('That\'s a VOLT: <b>hold I</b> to drink, <b>L</b> to drop', 1500); return; }
+    if (holdsVolt(p)) { oneCan(p); return; }
     if (p.can.left <= 0) { tossCan(p); return; }
     p.drinking = true;
   }
@@ -464,13 +477,13 @@ export function createCourse(E) {
   }
   // L: put down the can in hand, full, half-full or empty. The buzz already counts what was drunk (per sip).
   function dropKey(p) {
-    if (!p.can) { UI.toast('No beer in your hand', 1000); return; }
+    if (!p.can) { UI.toast('Nothing in your hand', 1000); return; }
     const left = Math.max(0, p.can.left);
     const volt = holdsVolt(p);
     p.dropN = (p.dropN || 0) + 1; p.dropLeft = +left.toFixed(2) + (volt ? 3 : 0); // sent to the others, who play the same drop (3 and up: a VOLT)
     canFall(p, left, false, volt);
     p.can = null; p.drinking = false; E.refreshHints();
-    UI.toast(left > 0.05 ? 'Dropped it. <b>K</b> by a cooler for a fresh one.' : 'Can dropped', 1300);
+    UI.toast(left > 0.05 ? `Dropped it. <b>${volt ? 'I' : 'K'}</b> by a cooler for a fresh one.` : 'Can dropped', 1300);
   }
   // a can leaving the hand: thrown forward (an empty) or let go (a drop); one that still has beer in it spills on landing
   function canFall(p, left, thrown, volt = false) {
@@ -506,11 +519,13 @@ export function createCourse(E) {
     for (const q of C.P) {
       const g = q.golfer, own = mine(q);
       if (own && q.buzz > 0) q.buzz = Math.max(0, q.buzz - SOBER_RATE * dt); // sobering up
-      const atBall = own ? (C.cur === q.id && (game.state === 'aim' || game.state === 'address')) : !!(q.net && (q.net.st === 'aim' || q.net.st === 'address'));
+      const atBall = own ? ownAtBall(q) : !!(q.net && (q.net.st === 'aim' || q.net.st === 'address'));
       const hasCan = own ? !!q.can : !!(q.net && q.net.can);
       const drinking = !atBall && (own ? !!(q.drinking && q.can && q.can.left > 0) : !!(q.net && q.net.can === 2));
       g.holdCan = hasCan && !atBall && !q.rag; // the can goes away at the ball and comes back afterwards
       g.holdVolt = own ? holdsVolt(q) : !!(q.net && q.net.ck);
+      // still holding the key that grabbed the can: start drinking after 0.4 s (one press-and-hold does it all)
+      if (own && q === ctlP() && q.can && !q.drinking && q.can.left > 0 && q.can.grabT && E.keys[holdsVolt(q) ? 'i' : 'k'] && performance.now() - q.can.grabT > 400) { q.drinking = true; q.can.grabT = 0; }
       sparkFrame(q, chargeOf(q) > 0 && !q.inCart && q.ride == null);
       if (own && drinking && holdsVolt(q)) { // a VOLT: about 2 s for the can, no buzz; it only counts once it's finished
         if (!q.can.opened) { q.can.opened = true; SFX.playCanOpen(); }
@@ -585,7 +600,7 @@ export function createCourse(E) {
     beerHud.classList.toggle('nobeer', !beerOn()); beerHud.classList.toggle('sober', !((p.buzz || 0) > 0.01) && !(p.can && !holdsVolt(p)));
     beerHud.querySelector('b').textContent = fmtBeers(p.beers);
     // VOLT: how many are left, and the charged shots
-    setTxt('.vl', powerOn() ? `\u26A1 ${voltLeft(p)}` : '');
+    setTxt('.vl', powerOn() ? `\u26A1 ${voltLeftTxt(p)}` : '');
     const ch = chargeOf(p); setTxt('.ch', ch > 0 ? `\u26A1 ${ch} charged shot${ch > 1 ? 's' : ''}` : '');
     // the beer cart: on its way to me, or a button to call it
     const eta = C.beerCart ? C.beerCart.etaFor(p.id) : null, waiting = C.beerAsked && performance.now() - C.beerAsked < 2500;
@@ -613,6 +628,13 @@ export function createCourse(E) {
     C.beerCart = new BeerCart(cart, driver, world, {
       players: beerPlayers,
       horn: () => { const me = myPlayer(), d = me ? Math.hypot(me.x - cart.x, me.z - cart.z) : 0; SFX.playHorn(Math.max(0.1, 1 - d / 60)); },
+      avoid: () => autoAvoid(cart),
+      reset: () => { const me = myPlayer(); if (me && Math.hypot(me.x - cart.x, me.z - cart.z) < 80) UI.toast('The beer cart found another way', 1800); },
+      notice: (pid, d) => {
+        const text = `The beer cart is waiting on the path, ${fmtDist(d, { round: true })} away`;
+        if (C.P[pid] && mine(C.P[pid])) UI.toast(text, 2600);
+        else if (C.net && C.R.players[pid]) C.net.sendTo(C.R.players[pid].owner, 'beerNotice', { pid, d });
+      },
     });
   }
   // the golfers the beer cart can serve: everyone online (the host runs it), the current player in a local game
@@ -1204,7 +1226,9 @@ export function createCourse(E) {
   // fun stats for the end of the round
   function funStats(R) {
     const hit = R.players.filter(p => p.ranOver).map(p => `${UI.esc(p.name)} ${p.ranOver}`);
-    return hit.length ? `<br><small>Pedestrians hit: ${hit.join(', ')}</small>` : '';
+    const used = R.players.filter(p => p.volts).map(p => `${UI.esc(p.name)} ${p.volts}`);
+    return (hit.length ? `<br><small>Pedestrians hit: ${hit.join(', ')}</small>` : '')
+      + `<br><small>VOLT: ${V.voltLabel(R.setup)}${used.length ? ` (taken: ${used.join(', ')})` : ''}</small>`; // the setting used, so everyone can see
   }
   function showHoleEnd(last) {
     const R = C.R, n = holeNums()[R.holeIdx], H = C.H;
@@ -1265,6 +1289,17 @@ export function createCourse(E) {
   const lockerAllowed = () => !(C.active && myPlayer() && C.cur === myPlayer().id && myTurn() && ['aim', 'address', 'flight'].includes(game.state));
 
   // ---------- shared carts: seats and bags (carts.js); the host decides who sits where ----------
+  // what a self-driving cart steers round: golfers on foot and the other carts close to it
+  function autoAvoid(k) {
+    const out = [], near = (x, z) => Math.abs(x - k.x) < 12 && Math.abs(z - k.z) < 12;
+    for (const q of C.P) {
+      if ((C.R.players[q.id] && C.R.players[q.id].left) || q.inCart || q.ride != null || !q.golfer) continue;
+      const gp = q.golfer.root.position; if (near(gp.x, gp.z)) out.push({ x: gp.x, z: gp.z, r: GOLFER_R });
+    }
+    for (const o of C.carts) if (o !== k && near(o.x, o.z)) out.push({ x: o.x, z: o.z, r: 1.3 });
+    if (C.beerCart && C.beerCart.cart !== k && near(C.beerCart.cart.x, C.beerCart.cart.z)) out.push({ x: C.beerCart.cart.x, z: C.beerCart.cart.z, r: 1.3 });
+    return out;
+  }
   // the nearest cart within r metres of a player (on foot)
   function nearestCart(p, r) { let best = null, bd = r; C.carts.forEach(k => { const d = Math.hypot(k.x - p.x, k.z - p.z); if (d < bd) { bd = d; best = k; } }); return best; }
   // Ask for a seat change. The host (or a single computer) does it straight away and tells everyone;
@@ -1356,7 +1391,8 @@ export function createCourse(E) {
     const target = nearestIdx(cp, p.x, p.z), from = nearestIdx(cp, k.x, k.z);
     const pts = [];
     if (from <= target) for (let i = from; i <= target; i++) pts.push(cp[i]); else for (let i = from; i >= target; i--) pts.push(cp[i]);
-    k.driveTo(pts, () => { UI.toast('The cart is waiting on the cart path', 1800); seatOp('park', p, { cid, pos: { x: k.x, z: k.z, yaw: k.yaw } }); });
+    k.driveTo(pts, () => { UI.toast('The cart is waiting on the cart path', 1800); seatOp('park', p, { cid, pos: { x: k.x, z: k.z, yaw: k.yaw } }); },
+      { onReset: () => UI.toast('Your cart found another way', 1600) });
     UI.toast('The cart with your bag is on its way to the cart path near you', 1800);
   }
 
@@ -1465,6 +1501,8 @@ export function createCourse(E) {
     if (!C.slope) buildSlope();
     const S = C.slope, me = myPlayer(), W = C.world, ng = nearGreen();
     if (ng !== C.lastNear) { C.lastNear = ng; E.refreshHints(); } // the G hint comes and goes at the green
+    const cp = ctlP(), nc = cp ? `${nearCooler(cp)}${!!nearestCart(cp, NEAR_CART)}` : '';
+    if (nc !== C.lastNearCart) { C.lastNearCart = nc; E.refreshHints(); } // and the cart keys at a cart
     // auto (Options): on by itself whenever you come to the green, unless you've hidden it with G
     if (settings.greenRead === 'auto' && C.slopeAuto !== false && ng) C.slopeOn = true;
     S.visible = slopeVisible();
@@ -1738,7 +1776,7 @@ export function createCourse(E) {
       SFX.setCartSound(me.cart.speed, true);
       if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
-    for (const k of C.carts) if (k.auto) k.update(dt, {});
+    for (const k of C.carts) if (k.auto) k.update(dt, { avoid: autoAvoid(k) });
     beerCartFrame(dt);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
@@ -1907,6 +1945,21 @@ export function createCourse(E) {
   const slopePoints = () => C.slope.points();
   const beerHint = p => (p && p.can ? [[holdsVolt(p) ? 'I' : 'K', 'Drink'], ['L', 'Drop']]
     : [...(beerOn() ? [['K', 'Beer'], ['J', 'Beer cart']] : []), ...(powerOn() && p && voltLeft(p) > 0 ? [['I', 'VOLT']] : [])]);
+  // Compact bar (Phase 10): at most 5 hints, the last one always "H All controls".
+  // pick: the hints for this moment, most important first. Near a cart (or the beer cart) its keys
+  // come in after the first one; a can in the hand takes the place of the two least important.
+  const HELP = ['H', 'All controls'];
+  function compact(pick, p, keep = 1) {
+    let a = pick.filter(Boolean);
+    if (p && p.can) a = [...a.slice(0, 2), [holdsVolt(p) ? 'I' : 'K', 'Drink'], ['L', 'Drop'], ...a.slice(2)];
+    else if (p && !p.inCart && p.ride == null && nearCooler(p)) {
+      const near = [...(nearestCart(p, NEAR_CART) ? [['E', 'Cart']] : []), ...(beerOn() ? [['K', 'Beer']] : []), ...(powerOn() && voltLeft(p) > 0 ? [['I', 'VOLT']] : [])];
+      a = [...a.slice(0, keep), ...near, ...a.slice(keep)];
+    }
+    const seen = new Set();
+    a = a.filter(h => !seen.has(h[0]) && seen.add(h[0]));
+    return [...a.slice(0, 4), HELP];
+  }
   function hints() {
     if (!C.active) return false;
     const st = game.state, p = curP();
@@ -1915,21 +1968,22 @@ export function createCourse(E) {
     const gr = settings.greenRead !== 'off' && nearGreen() ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : [];
     if (other && st !== 'flyover' && st !== 'between' && st !== 'rangefinder') {
       const nm = UI.esc(curP().name), watch = ['Y', C.watch ? 'Stop watching' : `Watch ${nm}`];
-      if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
-      else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']]);
-      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ...beerHint(ctlP()), ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, watch, ['B', 'Emotes'], ['Tab', 'Card']]);
+      const me = ctlP();
+      if (mv === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']], compact([['W/S', 'Drive'], ['A/D', 'Steer'], ['E', 'Get out'], ['T', 'To my ball']], me, 2));
+      else if (mv === 'ride') H([['E', 'Get out'], ['T', 'To my ball'], watch, ['B', 'Emotes'], ['Tab', 'Card']], compact([['E', 'Get out'], watch, ['T', 'To my ball'], ['B', 'Emotes']], me));
+      else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ...beerHint(me), ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, watch, ['B', 'Emotes'], ['Tab', 'Card']], compact([watch, ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes']], me));
       return true;
     }
     if (st === 'flyover') H([['Click', 'Skip the flyover']]);
-    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...beerHint(p), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, ['B', 'Emotes'], ['Tab', 'Card']]);
-    else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']]);
-    else if (st === 'spectate') H([['Tab', 'Scorecard'], ...gr, ['B', 'Emotes'], ['Mouse', ' Look (drag)']]);
-    else if (st === 'ride') H([['E', 'Get out'], ['Hold E', ' Drive (if free)'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']]);
+    else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...beerHint(p), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, ['B', 'Emotes'], ['Tab', 'Card']], compact([['F', 'Play'], ['T', 'To my ball'], ...gr, ['V', 'Rangefinder']], p));
+    else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']], compact([['W/S', 'Drive'], ['A/D', 'Steer'], ['E', 'Get out'], ['T', 'To my ball']], p, 2));
+    else if (st === 'spectate') H([['Tab', 'Scorecard'], ...gr, ['B', 'Emotes'], ['Mouse', ' Look (drag)']], compact([...gr, ['B', 'Emotes'], ['Tab', 'Scorecard']], null));
+    else if (st === 'ride') H([['E', 'Get out'], ['Hold E', ' Drive (if free)'], ['T', 'Go to my ball'], ['B', 'Emotes'], ['Tab', 'Scorecard']], compact([['E', 'Get out'], ['Hold E', ' Drive'], ['T', 'To my ball'], ['B', 'Emotes']], p));
     else if (st === 'rangefinder') H([['Mouse', ' Aim'], ['&#x2190; &#x2192; &#x2191; &#x2193;', ' Look around'], ['V Esc', ' Close']]);
-    else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...gr, ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']]);
-    else if (st === 'rest') H([['Space', 'Next player'], ...(myPlayer() && mullFor(myPlayer()) && mulligansLeft(myPlayer()) > 0 ? [['R', 'Mulligan']] : []), ['Tab', 'Scorecard']]);
+    else if (st === 'aim') H([['F', 'Step up to the ball'], ['&#x2190; &#x2192;', 'Aim'], ['&#x2191; &#x2193;', 'Club'], ['V', 'Rangefinder'], ...gr, ['U', 'Unplayable'], ['W A S D', ' Walk away'], ['Tab', 'Scorecard']], compact([['F', 'Step up'], ['&#x2190;&#x2192;', 'Aim'], ['&#x2191;&#x2193;', 'Club'], ...gr, ['V', 'Rangefinder']], ctlP()));
+    else if (st === 'rest') { const mu = myPlayer() && mullFor(myPlayer()) && mulligansLeft(myPlayer()) > 0 ? [['R', 'Mulligan']] : []; H([['Space', 'Next player'], ...mu, ['Tab', 'Scorecard']], [['Space', 'Next player'], ...mu, ['Tab', 'Scorecard'], HELP]); }
     else if (st === 'between') H([['Tab', 'Scorecard']]);
-    else if (st === 'flight') H([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], ['Tab', 'Scorecard']]);
+    else if (st === 'flight') H([['Space', game.fast ? 'Normal speed' : 'Fast-forward'], ['Tab', 'Scorecard']], [['Space', game.fast ? 'Normal speed' : 'Skip'], ...(other ? [['Y', 'Watch']] : [])]);
     else return false; // address and flight use the engine's hints
     void p;
     return true;
@@ -1963,10 +2017,10 @@ export function createCourse(E) {
     }
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); C.restUntil = 0; if (!C.net && C.localResolveAt) C.localResolveAt = 1; return true; }
     if (!p) return false;
-    if (k === 'k') { if (!e.repeat) beerKey(p, st); return true; }
-    if (k === 'l') { if (!e.repeat) dropKey(ctlP() || p); return true; }
-    if (k === 'j') { if (!e.repeat) callBeerCart(ctlP() || p); return true; }
-    if (k === 'i') { if (!e.repeat) voltKey(ctlP() || p, st); return true; }
+    if (k === 'k') { if (!e.repeat) beerKey(p); return true; }
+    if (k === 'l') { if (!e.repeat) dropKey(p); return true; }
+    if (k === 'j') { if (!e.repeat) callBeerCart(p); return true; }
+    if (k === 'i') { if (!e.repeat) voltKey(p); return true; }
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
     if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }

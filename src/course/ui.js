@@ -7,6 +7,7 @@ import { $, ov, esc, SHIRT_COLORS } from '../ui.js';
 import { HOLES, COURSE_NAME, TEE_NAMES } from './holes.js';
 import { totals, toParText, matchStatus, stablefordPoints } from './rules.js';
 import { carryAt, lieFactor } from '../physics.js';
+import { VOLT_CHOICES, voltSetting } from './volt.js';
 
 export const HOLE_SETS = { full: HOLES.map(h => h.n), front: HOLES.slice(0, 9).map(h => h.n), back: HOLES.slice(9).map(h => h.n) };
 const SETUP_KEY = 'fairway-friends-course-setup-v1';
@@ -15,7 +16,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, power: true, autoNext: 'off' };
+  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
   s = Object.assign(d, s || {});
   for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -58,7 +59,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
-      <label><span>Power-ups (VOLT energy drink)</span>${seg('sPower', S.power !== false, [['true', 'On'], ['false', 'Off']])}</label>
+      <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
       <label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>
       ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
@@ -74,7 +75,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sScore', v => { S.scoring = v; render(); });
     bindSeg('sGimme', v => { S.gimmes = v === 'true'; });
     bindSeg('sBeer', v => { S.beer = v === 'true'; });
-    bindSeg('sPower', v => { S.power = v === 'true'; });
+    bindSeg('sVolt', v => { S.volt = v; delete S.power; });
     bindSeg('sWind', v => { S.wind = v === 'true'; });
     bindSeg('sMax', v => { S.maxDouble = v === 'true'; });
     bindSeg('sAuto', v => { S.autoTravel = v === 'true'; });

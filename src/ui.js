@@ -83,6 +83,7 @@ export function showOptions(back) {
   <label><span>Green reading</span>${seg('oGreen', settings.greenRead, [['off', 'Off'], ['key', 'With G'], ['auto', 'Automatic']])}</label>
   <label><span>Watch other players' shots (online)</span>${seg('oWatch', settings.watchShots, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Cheeky emotes (online: the host decides)</span>${seg('oCheeky', settings.cheekyEmotes, [['true', 'On'], ['false', 'Off']])}</label>
+  <label><span>Control hints (bottom bar)</span>${seg('oHints', settings.controlHints, [['full', 'Full'], ['compact', 'Compact'], ['off', 'Off']])}</label>
   <label><span>Drunk screen effects</span>${seg('oDrunk', settings.drunkFx, [['on', 'On'], ['subtle', 'Subtle'], ['off', 'Off']])}</label>
   <label><span>Cart knockdowns (online: the host decides)</span>${seg('oKnock', settings.cartKnock, [['true', 'On'], ['false', 'Off']])}</label>
   </div>
@@ -96,7 +97,7 @@ export function showOptions(back) {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oHints', 'controlHints');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;
@@ -112,12 +113,33 @@ export function showOptions(back) {
   };
 }
 
-export function showHelp(back) {
+// H: the full list of controls (the first tab), then How to play
+const KEYS = [
+  ['Moving', [['W A S D', 'Walk (Shift: run)'], ['Space', 'Jump'], ['T', 'Go to my ball'], ['Mouse', 'Look around (drag, or click first)']]],
+  ['Playing', [['F', 'Play / step up to the ball / step back'], ['\u2190 \u2192', 'Aim (Shift: fine aim)'], ['\u2191 \u2193', 'Change club (or Shift + wheel)'], ['Mouse', 'Swing: move it back and through'], ['Hold click', 'Hit it (let go to cancel)'], ['Q E', 'Backspin / topspin'], ['U', 'Unplayable (on the course)'], ['R', 'Mulligan (if allowed)'], ['Space', 'Fast-forward the ball / next player'], ['Esc', 'Step back, or the menu']]],
+  ['Carts', [['E', 'Get in or out (hold to slide over)'], ['W S', 'Drive / brake'], ['A D', 'Steer'], ['Shift', 'Boost'], ['C', 'Call your cart'], ['J', 'Call the beer cart']]],
+  ['Drinks', [['K', 'Grab a beer (hold to drink)'], ['I', 'Grab a VOLT (hold to drink)'], ['L', 'Drop the can']]],
+  ['Social', [['B', 'Emote wheel'], ['1 \u2013 8', 'Emotes'], ['Y', 'Watch the player hitting (online)'], ['Tab', 'Scorecard']]],
+  ['Camera & tools', [['V', 'Rangefinder / overview'], ['G', 'Green reading (on or near a green)'], ['N', 'Big map'], ['F8', 'Performance'], ['M', 'Mute'], ['O', 'Options'], ['H', 'This list']]],
+];
+export const helpOpen = () => ovOpen() && !!$('helpTabs');
+export function showHelp(back, tab = 'keys') {
+  if (tab === 'keys') {
+    ov(`<div id="helpTabs" class="seg"><button type="button" class="on">Controls</button><button type="button" id="hHow">How to play</button></div>
+  <div class="keysGrid">${KEYS.map(([g, list]) => `<div><h3>${g}</h3>${list.map(([k, t]) => `<p>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')} <span>${t}</span></p>`).join('')}</div>`).join('')}</div>
+  <p class="small"><kbd>H</kbd> or <kbd>Esc</kbd> closes this list. Online the game keeps going while it is open.</p>
+  <p style="margin-top:12px"><button class="primary" id="hBack">Got it</button></p>`);
+    $('ovBox').classList.add('wide');
+    $('hHow').onclick = () => showHelp(back, 'how');
+    $('hBack').onclick = () => { $('ovBox').classList.remove('wide'); back(); };
+    return;
+  }
+  $('ovBox').classList.remove('wide');
   const L = settings.handed === 'left';
   const V = settings.swingStyle === 'vertical';
   const bk = V ? 'down' : L ? 'left' : 'right', th = V ? 'up' : L ? 'right' : 'left';
   const live = settings.swingInput === 'live';
-  ov(`<h2>How to play</h2>
+  ov(`<div id="helpTabs" class="seg"><button type="button" id="hKeys">Controls</button><button type="button" class="on">How to play</button></div><h2>How to play</h2>
   <h3>Step up to the ball</h3>
   <p>Behind the golfer you look down the target line and aim with <kbd>&larr;</kbd> <kbd>&rarr;</kbd>. To swing, step up to the ball: press <kbd>F</kbd>, click the ball, or roll the mouse wheel forward. The camera moves down to the club head. <kbd>F</kbd>, <kbd>Esc</kbd> or the wheel back steps you out again.</p>
   <h3>Swing</h3>
@@ -137,11 +159,22 @@ export function showHelp(back) {
   <p>On the range <kbd>U</kbd> switches metres and yards (on the course, use the <b>m / yd</b> button). Unlimited balls, all hit from your mat: <kbd>F</kbd> after a shot puts a new ball down. The coloured flags sit at 60, 100, 140, 180 and 220 yards (55 to 200 m), and the boards mark the distances. Your last 10 shots appear on the little map, bottom right.</p>
   <p style="margin-top:16px"><button class="primary" id="hBack">Got it</button></p>`);
   $('hBack').onclick = back;
+  $('hKeys').onclick = () => showHelp(back, 'keys');
 }
 
 // ---------- HUD ----------
-export function setHints(list) {
-  $('hints').innerHTML = list.map(([k, t]) => `<span class="hint">${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}${t}</span>`).join('');
+// The control bar. list: every hint for the moment, most important first; compact: the short version (up to 5),
+// if the caller has one. Options > Control hints: Full shows list, Compact (the default) shows compact (or the first
+// four of list and "H All controls"), Off shows nothing. The bar fades to 40% after 5 s with nothing new.
+let hintKey = '', hintFade = 0;
+export function setHints(list, compact) {
+  const mode = settings.controlHints || 'compact', el = $('hints');
+  const show = mode === 'off' ? [] : mode === 'full' ? list : compact || (list.length > 5 ? [...list.slice(0, 4), ['H', 'All controls']] : list);
+  const html = show.map(([k, t]) => `<span class="hint">${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}${t}</span>`).join('');
+  if (html === hintKey) return;
+  hintKey = html; el.innerHTML = html;
+  el.classList.remove('dim'); clearTimeout(hintFade);
+  hintFade = setTimeout(() => el.classList.add('dim'), 5000);
 }
 
 export function updateWind(wind, cameraYaw) {

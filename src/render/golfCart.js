@@ -8,7 +8,7 @@ import { logoMaterial } from './logo.js';
 const LOGO_DISC = new THREE.CircleGeometry(0.13, 24);
 import { mergeStatic } from './merge.js';
 import { buildBag } from '../golfer.js';
-import { cartHits, cartBox } from '../course/collide.js';
+import { moveCart, driveTo, WHEELBASE } from '../course/cartDrive.js';
 
 const lam = (color, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color }, o));
 function box(w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; }
@@ -44,9 +44,7 @@ function buildBeverageBody(chassis, body, trim, roofM) {
   chassis.add(box(0.3, 0.22, 0.4, lam(0x2a7bff), -0.8, 0.92, -0.65));
 }
 
-const WHEEL_R = 0.24, WHEELBASE = 1.65;
-const MAX_SPEED = 13, BOOST_SPEED = 18, REVERSE_SPEED = 4;
-const BLOCKED = { green: 'Carts stay off the greens', tee: 'Carts stay off the tees', sand: 'No carts in the bunkers', water: "Carts don't float!", ob: 'That is out of bounds' };
+const WHEEL_R = 0.24;
 
 export class GolfCart {
   // opts.bag: false for a shared cart (the players' bags are put on it as they get in)
@@ -136,45 +134,30 @@ export class GolfCart {
   // Where the driver steps out (beside the cart, on the driver's side)
   exitPoint() { const f = this.forward(), r = { x: -f.z, z: f.x }; return { x: this.x - r.x * 1.3, z: this.z - r.z * 1.3 }; }
 
-  // input: { throttle -1..1, steer -1..1, boost } ; returns a message when the cart is blocked
+  // input: { throttle -1..1, steer -1..1, boost } ; returns a message when the cart is blocked.
+  // The driving itself (and the self-driving) is in course/cartDrive.js.
   update(dt, input, opts = {}) {
-    const W = this.world; let msg = null;
-    if (this.auto) input = this.autopilot();
-    const lie = W.surf(this.x, this.z), rough = lie === 'rough' || lie === 'ob';
-    const top = Math.min(this.maxSpeed || 1e9, (input.boost ? BOOST_SPEED : MAX_SPEED) * (rough ? 0.7 : 1)); // maxSpeed: the slow beer cart
-    if (input.throttle > 0) this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < 0 ? 4 : 1.1));
-    else if (input.throttle < 0) this.speed = this.speed > 0.3 ? this.speed - dt * 9 : Math.max(-REVERSE_SPEED, this.speed - dt * 3);
-    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), dt * (rough ? 3.5 : 2));
-    if (this.speed > top) this.speed -= dt * 4;
-    const lock = 0.55 / (1 + Math.max(0, Math.abs(this.speed) - 5) * 0.08); // less lock at speed, so it doesn't spin round
-    this.steer += ((input.steer || 0) * lock - this.steer) * Math.min(1, dt * 5);
-    // move, unless the spot ahead is somewhere carts can't go
-    const yawRate = this.speed * Math.tan(this.steer) / WHEELBASE;
-    const ny = this.yaw + yawRate * dt, f = { x: Math.sin(ny), z: -Math.cos(ny) };
-    const nx = this.x + f.x * this.speed * dt, nz = this.z + f.z * this.speed * dt;
-    const probe = (this.speed >= 0 ? 1 : -1) * (1.4 + Math.abs(this.speed) * 0.08), px = nx + f.x * probe, pz = nz + f.z * probe;
-    const ahead = W.surf(px, pz);
-    const onPath = opts.onPath && opts.onPath(px, pz);
-    const tree = W.trees && W.trees.find(t => Math.abs(t.x - px) < 0.9 && Math.abs(t.z - pz) < 0.9);
-    // golfers and other carts (opts.obstacles, from course/collide.js)
-    const hit = opts.obstacles && Math.abs(this.speed) > 0.05 ? cartHits(cartBox(nx, nz, ny), opts.obstacles) : null;
-    this.lastHit = hit ? { o: hit, speed: Math.abs(this.speed), vx: f.x * this.speed, vz: f.z * this.speed } : null; // for knockdowns (course/play.js)
-    if ((!this.auto && !onPath && BLOCKED[ahead]) || tree || hit) {
-      msg = tree ? 'Bump! A tree.' : hit ? (hit.name ? `Watch out for ${hit.name}!` : 'Bump!') : BLOCKED[ahead];
-      this.speed = -this.speed * 0.25; this.blockedT = 0.3;
-    } else { this.x = nx; this.z = nz; this.yaw = ny; }
+    const msg = moveCart(this, dt, input, this.world, opts);
     this.sync(dt);
     return msg;
   }
 
-  // Self-driving along a list of points (used when the cart is called with C)
-  driveTo(points, onArrive) { this.auto = { points, i: 0, onArrive }; }
-  autopilot() {
-    const a = this.auto, p = a.points[a.i];
-    const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
-    if (d < 3) { a.i++; if (a.i >= a.points.length) { const cb = a.onArrive; this.auto = null; this.speed *= 0.3; if (cb) cb(); return { throttle: 0, steer: 0 }; } }
-    const want = Math.atan2(dx, -dz); let e = want - this.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
-    return { throttle: Math.abs(e) > 1.2 ? 0.3 : 1, steer: Math.max(-1, Math.min(1, e * 2.2)), boost: false };
+  // Self-driving along a list of points (a called cart, the beer cart). extra: { path, onReset }
+  driveTo(points, onArrive, extra = {}) { driveTo(this, points, onArrive, Object.assign({ path: this.world && this.world.cartPath, onReset: this.onReset }, extra)); }
+
+  // fade the whole cart (and whoever is in it) to k (0..1): when a stuck self-driving cart starts again
+  applyFade(k) {
+    if (!this._mats) {
+      const set = new Map();
+      this.group.traverse(o => { if (o.material) for (const m of [].concat(o.material)) if (!set.has(m)) set.set(m, { o: m.opacity, t: m.transparent }); });
+      this._mats = set;
+    }
+    for (const [m, b] of this._mats) {
+      const tr = b.t || k < 1; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
+      m.opacity = b.o * k;
+    }
+    this.group.visible = k > 0.02; this._fadeShown = k;
+    if (k >= 1) this._mats = null; // the cart can change (a new driver): look again next time
   }
 
   // move the model to the cart's position, pitched and rolled with the ground
@@ -185,6 +168,8 @@ export class GolfCart {
     const g = this.group;
     g.position.set(this.x, Math.max(hF, hB, hL, hR) - 0.02, this.z);
     g.rotation.set(0, 0, 0); g.rotateY(-this.yaw + Math.PI); g.rotateX(-Math.atan2(hF - hB, WHEELBASE)); g.rotateZ(Math.atan2(hR - hL, 1.2) * -1);
+    const fk = this.fade == null ? 1 : this.fade;
+    if (fk !== (this._fadeShown == null ? 1 : this._fadeShown)) this.applyFade(fk);
     for (const p of this.steerPivots) p.rotation.y = -this.steer;
     for (const w of this.wheels) w.rotation.x += this.speed * dt / WHEEL_R;
     if (this.steeringWheel) this.steeringWheel.rotation.z = -this.steer * 4;
