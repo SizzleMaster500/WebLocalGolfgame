@@ -254,6 +254,29 @@ export function playSpill(gain = 1) {
   tone('sine', 300, 140, t, 0.003, 0.06 * gain, 0.08);
 }
 
+// The beer cart's horn: a cheerful "beep beep"
+export function playHorn(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  for (const s of [0, 0.22]) { tone('square', 415, 410, t + s, 0.01, 0.05 * gain, 0.13); tone('square', 520, 515, t + s, 0.01, 0.04 * gain, 0.13); }
+}
+
+// VOLT kicks in: two heartbeats and an electric hum
+export function playCharge(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.003;
+  for (const s of [0, 0.32]) { tone('sine', 70, 48, t + s, 0.01, 0.3 * gain, 0.13); tone('sine', 62, 44, t + s + 0.14, 0.01, 0.2 * gain, 0.12); }
+  tone('sawtooth', 110, 220, t + 0.6, 0.05, 0.035 * gain, 0.5);
+  burst('bandpass', 2400, 4, t + 0.6, 0.02, 0.05 * gain, 0.4);
+}
+// A charged strike: a short electric zap
+export function playZap(gain = 1) {
+  if (!ensure() || muted || gain < 0.02) return;
+  const t = ctx.currentTime + 0.01;
+  tone('sawtooth', 1800, 300, t, 0.002, 0.06 * gain, 0.16);
+  burst('highpass', 5000, 1, t, 0.002, 0.12 * gain, 0.12);
+}
+
 // Knocked over by a cart: a vocal "oof", then a thud when the body hits the ground
 export function playOof(gain = 1) {
   if (!ensure() || muted || gain < 0.02) return;

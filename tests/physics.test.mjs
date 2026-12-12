@@ -171,3 +171,32 @@ test('putts never have spin', () => {
   const b = simulateShot(flatWorld('green'), { x: 0, y: 0, z: 0 }, clubById('P'), { power: 0.3, acc: 0, spin: 0 }, 0, 'green', { x: 0, z: 0 }, mulberry32(1));
   assert.ok(Math.abs(a.total - b.total) < 1e-9);
 });
+
+// VOLT: charged full swings with the driver to the 9 iron carry about 7% further; nothing else changes
+test('a charged full driver and 7 iron carry 6-9% further; wedges, chips and putts are not charged', () => {
+  const W = flatWorld('fairway');
+  for (const id of ['D', '7i']) {
+    const c = clubById(id);
+    const base = simulateShot(W, { x: 0, y: 0, z: 0 }, c, straight(1), 0, 'fairway', noWind, zeroRng);
+    const ch = simulateShot(W, { x: 0, y: 0, z: 0 }, c, { ...straight(1), charged: true }, 0, 'fairway', noWind, zeroRng);
+    const k = ch.carry / base.carry;
+    assert.ok(k >= 1.06 && k <= 1.09, `${id}: charged carry x${k.toFixed(3)} (${base.carry.toFixed(1)} -> ${ch.carry.toFixed(1)})`);
+    assert.equal(ch.charged, true);
+  }
+  for (const [id, power] of [['PW', 1], ['SW', 1], ['7i', 0.4], ['P', 0.5]]) {
+    const c = clubById(id), sw = { ...straight(power) };
+    const a = simulateShot(W, { x: 0, y: 0, z: 0 }, c, sw, 0, 'fairway', noWind, mulberry32(7));
+    const b = simulateShot(W, { x: 0, y: 0, z: 0 }, c, { ...sw, charged: true }, 0, 'fairway', noWind, mulberry32(7));
+    assert.deepEqual(b.samples, a.samples, `${id} at ${power}: not charged`);
+    assert.equal(b.charged, undefined);
+  }
+});
+test('without the power-up every shot is exactly as before (same seed, same path)', () => {
+  const W = flatWorld('fairway');
+  for (const c of CLUBS) for (const seed of [1, 2, 3]) {
+    const sw = { power: 0.9, acc: 0.2, tempo: 2, over: false };
+    const a = simulateShot(W, { x: 0, y: 0, z: 0 }, c, sw, 0.1, 'fairway', noWind, mulberry32(seed));
+    const b = simulateShot(W, { x: 0, y: 0, z: 0 }, c, { ...sw, charged: false }, 0.1, 'fairway', noWind, mulberry32(seed));
+    assert.deepEqual(b, a, c.id);
+  }
+});

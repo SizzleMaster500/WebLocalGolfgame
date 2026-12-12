@@ -15,7 +15,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, autoNext: 'off' };
+  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, power: true, autoNext: 'off' };
   s = Object.assign(d, s || {});
   for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -58,6 +58,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
+      <label><span>Power-ups (VOLT energy drink)</span>${seg('sPower', S.power !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
       <label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>
       ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
@@ -73,6 +74,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sScore', v => { S.scoring = v; render(); });
     bindSeg('sGimme', v => { S.gimmes = v === 'true'; });
     bindSeg('sBeer', v => { S.beer = v === 'true'; });
+    bindSeg('sPower', v => { S.power = v === 'true'; });
     bindSeg('sWind', v => { S.wind = v === 'true'; });
     bindSeg('sMax', v => { S.maxDouble = v === 'true'; });
     bindSeg('sAuto', v => { S.autoTravel = v === 'true'; });
@@ -111,10 +113,11 @@ export function holeLen(n, tee) {
 export function scorecardHTML(R, current, liveStrokes = {}) {
   const nums = HOLE_SETS[R.setup.holes], holes = nums.map(n => HOLES[n - 1]);
   const halves = [holes.filter(h => h.n <= 9), holes.filter(h => h.n > 9)].filter(a => a.length);
-  const cell = (s, par, picked) => {
-    if (s == null) return '<td></td>';
+  // bolt: a charged (VOLT) shot was played on this hole, marked so everyone can see
+  const cell = (s, par, picked, bolt) => {
+    if (s == null) return bolt ? '<td><span class="bolt" title="Charged shot (VOLT)">\u26A1</span></td>' : '<td></td>';
     const d = s - par, cls = picked ? 'pu' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'dbl' : '';
-    return `<td><span class="sc ${cls}">${s}</span></td>`;
+    return `<td><span class="sc ${cls}">${s}</span>${bolt ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>`;
   };
   let html = '<div class="cardWrap">';
   for (const half of halves) {
@@ -125,7 +128,7 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
     html += `<tr class="len"><th>${unitLabel()}</th>${half.map(h => `<td>${Math.round(toUnits(holeLen(h.n, R.setup.tee)))}</td>`).join('')}<td></td></tr>`;
     for (const p of R.players) {
       const sum = half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0);
-      html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}</td>` : cell(p.card[h.n], h.par, p.picked[h.n])).join('')}<td><b>${sum || ''}</b></td></tr>`;
+      html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}${p.bolts && p.bolts[h.n] ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>` : cell(p.card[h.n], h.par, p.picked[h.n], p.bolts && p.bolts[h.n])).join('')}<td><b>${sum || ''}</b></td></tr>`;
       if (R.setup.scoring === 'stableford') html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
     }
     html += '</table>';
@@ -295,6 +298,16 @@ export class HoleMap {
       g.fillRect(-3 * k, -4.5 * k, 6 * k, 9 * k); g.strokeRect(-3 * k, -4.5 * k, 6 * k, 9 * k);
       c.colors.forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.arc((c.colors.length > 1 ? (i ? 1.5 : -1.5) : 0) * k, 2.5 * k, 1.4 * k, 0, 7); g.fill(); });
       g.restore();
+    }
+    // the beer cart: a yellow cart with a beer glass, with a pulsing ring while it's on its way to you
+    if (st.beer) {
+      const [x, y] = this.toMap(st.beer.x, st.beer.z);
+      if (x > -8 && y > -8 && x < w + 8 && y < h + 8) {
+        if (st.beer.coming) { const r = (5 + 3 * (0.5 + 0.5 * Math.sin(performance.now() / 180))) * k; g.strokeStyle = 'rgba(255,210,63,0.9)'; g.lineWidth = 1.5 * k; g.beginPath(); g.arc(x, y, r + 4 * k, 0, 7); g.stroke(); }
+        g.save(); g.translate(x, y); g.rotate(st.beer.yaw - this.ang); g.fillStyle = '#f2c230'; g.strokeStyle = '#102017'; g.lineWidth = k;
+        g.fillRect(-3 * k, -4.5 * k, 6 * k, 9 * k); g.strokeRect(-3 * k, -4.5 * k, 6 * k, 9 * k); g.restore();
+        g.font = `${Math.round(9 * k)}px sans-serif`; g.textAlign = 'center'; g.fillText('\u{1F37A}', x, y - 7 * k);
+      }
     }
     // everyone else's ball, in their colour
     for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue; g.fillStyle = o.color; g.strokeStyle = '#102017'; g.lineWidth = k; g.beginPath(); g.arc(x, y, 3 * k, 0, 7); g.fill(); g.stroke(); }

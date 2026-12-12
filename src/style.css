@@ -246,6 +246,16 @@ table.card.tot{margin-top:10px}
 #beerHud .bm i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd23f,#e39a2c);transition:width .4s}
 #beerHud.drunk .bm i{background:linear-gradient(90deg,#e39a2c,#c8602c)}
 #beerHud .bl{font-size:11px;opacity:.75;font-weight:700}
+#beerHud{flex-wrap:wrap;max-width:250px}
+#beerHud.nobeer .bb,#beerHud.nobeer .bm,#beerHud.nobeer .bl,#beerHud.sober .bm,#beerHud.sober .bl{display:none}
+#beerHud .vl{font-weight:800;color:#9fd8ff}
+#beerHud .vl:empty,#beerHud .ch:empty,#beerHud .bc:empty{display:none}
+#beerHud .ch{flex-basis:100%;font-size:12px;font-weight:800;color:#9fd8ff;text-shadow:0 0 6px rgba(90,180,255,.8)}
+#beerHud .bc{flex-basis:100%;text-align:left;border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:8px;padding:3px 7px;font:600 12px/1.3 inherit;font-family:inherit;cursor:pointer}
+#beerHud .bc:hover{background:rgba(255,255,255,.22)}
+#bcMenu{position:fixed;left:0;top:0;z-index:5;display:none;pointer-events:none;background:rgba(14,30,22,.82);color:#fff;border-radius:10px;padding:4px 10px;font-size:13px;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+#bcMenu.on{display:block}
+#bcMenu b{display:inline-block;background:#fff;color:#14281c;border-radius:4px;padding:0 5px;margin-right:3px;font-size:12px}
 .ntag .nbr{font-size:12px;margin-left:2px}
 /* online: a small note for guests (host away, reconnecting), and the network debug panel (F9) */
 #netNote{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:40;background:rgba(14,30,22,.88);color:#ffd23f;font-weight:700;font-size:13px;padding:6px 14px;border-radius:12px;display:none;pointer-events:none}
@@ -297,3 +307,5 @@ table.card.tot{margin-top:10px}
 .lkBtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 #lkPlate{width:120px;font:700 14px monospace;text-transform:uppercase}
 .lookBtn{font-size:12px;padding:4px 10px}
+
+.card .bolt{font-size:10px;margin-left:1px;vertical-align:super;color:#3b8cff}

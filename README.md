@@ -104,8 +104,10 @@ Each hole starts with a short flyover; click to skip it. Everyone tees off in or
 | Call your cart to the cart path near you | `C` |
 | Go straight to your ball (fast travel) | `T` |
 | Rangefinder (locks onto the flag) | `V` |
-| Green reading (rolling balls), on or near a green | `G` |
+| Green reading (rolling dots), on or near a green | `G` |
 | Beer: grab, hold to drink, drop it | `K`, hold `K`, `L` |
+| Call the beer cart | `J` (or the button under the drinks icon) |
+| VOLT energy drink: grab, hold to drink | `I`, hold `I` (`L` drops it) |
 | Unplayable lie (one-stroke penalty, drop within two club lengths) | `U` |
 | Mulligan: take a tee shot again (if allowed in the setup) | `R` after the shot |
 | Spin for the next shot: backspin / topspin | `Q` / `E` at the ball |
@@ -118,7 +120,7 @@ Carts can't go onto greens, tees or bunkers, or into water, and they're slower i
 
 **Cart paths:** a ball that stops on a cart path gets **free relief**. It's dropped at the nearest spot off the path, no nearer the hole.
 
-**Reading the greens:** press `G` on or near a green (walking up, waiting, at your ball) and little balls roll downhill with short tails. White is nearly flat, yellow about 2%, orange 3% and red 4% or more, and they roll faster where it's steeper. About half of them run in a strip along your line to the hole. They hide while your own ball is rolling. In Options, green reading can be Off, on `G`, or Auto (on whenever you're near the green).
+**Reading the greens:** press `G` on or near a green (walking up, waiting, at your ball) and about 150 small dots, spread evenly over the green, roll downhill for a few seconds and start again. They roll faster where it's steeper, and most are white; light yellow to orange means steep (from about 3%). They're the size of a real ball, so far-away ones look small. They hide while your own ball is rolling. In Options, green reading can be Off, on `G`, or Auto (on whenever you're near the green).
 
 **Rules:**
 - **Water:** a one-stroke penalty, and you drop where the ball went in.
@@ -159,7 +161,8 @@ During the round:
 - **Leaving:** **Leave game** is in the `Esc` menu and on the scorecard. A guest who leaves picks up on the remaining holes, and the host can end the game for everyone. Afterwards **Play online** can host or join a new game straight away, without reloading the page. At the end of a round the host can **Play again with the same players**. Online rounds aren't saved for **Resume round**, which is only for rounds on one computer.
 - **Name tags and emotes:** names float over every player. Hold `B` for the emote wheel (pick with the mouse, let go), or press `1` to `8`: 👋 wave, 👍 thumbs up, 👏 clap (with clapping sounds), 🖕 middle finger, 😂 laugh, 🙌 celebrate, 🤦 facepalm, 🍺 cheers. The golfer acts each one out, and everyone sees it. A birdie or better celebrates by itself, water or out of bounds gets a facepalm. The middle finger can be switched off with **Cheeky emotes** in Options (online, the host's setting counts).
 - **Jumping:** `Space` while walking makes a small hop.
-- **Beer (a joke, harmless):** press `K` next to your cart's cooler, or walk up to the beer cart pottering along the cart path, to grab a can of Fairway Lager. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty, or press **`L` to drop** the can at any time, full, half-full or empty (it spills a little foam, rolls and is gone; online the others see it too). The buzz counts only what you actually drank, so the count goes in halves (🍺 2½). Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
+- **Beer (a joke, harmless):** press `K` next to your cart's cooler or the beer cart to grab a can of Fairway Lager. The beer cart potters along the cart path and stops for you when you walk or drive towards it (the driver waves and beeps); press `J` to call it and it drives to the point of the path nearest you (off the path for the last 15 m if it's fairway or rough), shown on the map with "on its way (about 25 s)" in the HUD. It waits until everyone near it has a drink, and never moves in front of someone at address. Online, the host drives it, so it's in the same place on every screen. **Hold `K`** to drink (about 3 seconds a can), press `K` again to toss the empty, or press **`L` to drop** the can at any time, full, half-full or empty (it spills a little foam, rolls and is gone; online the others see it too). The buzz counts only what you actually drank, so the count goes in halves (🍺 2½). Two beers do nothing but the odd hiccup. From three, the screen gets a warm yellow-brown haze, a gentle wobble, the walk wanders, the cart pulls to one side and the swing sways a little; at four there's double vision. It wears off at about one beer every 3 minutes. The HUD shows your count and a Buzz meter, and online everyone sees a 🍺 count by your name. **Drunk screen effects** in Options can be On, Subtle or Off (Off keeps the tint but drops all wobble). The host can switch **Beer on the course** off in the round setup.
+- **VOLT energy drink (a power-up):** press `I` at the cooler or the beer cart and **hold `I`** to drink (about 2 seconds). Each player gets 2 a round (1 for nine holes). Once the can is finished you're **charged** for your next 3 full shots with the driver to the 9 iron: about 7% more carry, but the hands get a little jittery (slightly more random error). Wedges, chips and putts aren't affected and don't use up a charge. Charged golfers have blue sparks round their hands, the HUD counts the shots down, and the scorecard shows ⚡ on every hole where a player used one. A VOLT also halves the drunk wobble while it lasts. The host can switch **Power-ups** off in the round setup.
 - **Cart knockdowns:** drive into another golfer faster than about 12 km/h and they go flying as a ragdoll, then get back up a few seconds later ("Reed ran over Ethan!"). Golfers at their ball are never knocked over, just bumped. The round-end screen counts pedestrians hit. Switch it off with **Cart knockdowns** in Options (online, the host's setting counts).
 - **The host:** the host's computer keeps the score and applies the rules, so everyone sees the same result. It moves the game on by the clock, not by its own animations, so the round carries on even when the host switches to another window (the others see a small "Host is away" note).
 - **6 players:** up to 6 online, each in their own colour (white, yellow, red, blue, orange, purple). On one computer it's still up to 4.
@@ -200,6 +203,7 @@ src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimm
 src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
 src/course/roundState.js the rules of a round as state: whose turn, every ball, the phase (the host owns it)
 src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
+src/course/beerCart.js  the beer cart's brain: pottering, stopping for players, calls, waiting (the host runs it)
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/shortGame.js        the range's short-game area: walking, dropping balls, picking holes
 src/clubView.js         club inspection page, open index.html?clubview
@@ -210,7 +214,7 @@ src/render/greenRead.js green reading: the rolling balls with tails (shared by t
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
-tests/                  physics, rules, swing and collision tests
+tests/                  physics, rules, swing, collision and beer cart tests
 prototype/              the original single-file prototype
 ```
 

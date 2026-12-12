@@ -126,7 +126,8 @@ export class SwingInput {
     const s = this.s, now = performance.now();
     s.y = (s.y || 0) + dd;
     // after a few beers the hand sways by itself (this.drunk 0..1, set by the course)
-    const sy = s.y + (this.drunk || 0) * this.accPx * 0.3 * (Math.sin(now * 0.0017) + 0.6 * Math.sin(now * 0.0029 + 1));
+    const sy = s.y + (this.drunk || 0) * this.accPx * 0.3 * (Math.sin(now * 0.0017) + 0.6 * Math.sin(now * 0.0029 + 1))
+      + (this.jitter || 0) * this.accPx * 0.05 * (Math.sin(now * 0.041) + 0.7 * Math.sin(now * 0.067 + 2)); // VOLT: a quick, small tremble
     if (s.phase === 'through' && s.b > 0) s.phase = 'idle';
     if (s.phase === 'idle' && s.b > START_PX) {
       Object.assign(s, { phase: 'back', t0: now, max: s.b, tTop: now, live: this.held, cancelled: false, drifts: [], d: 0, acc: 0, y: 0, track: [[s.b, 0]] });

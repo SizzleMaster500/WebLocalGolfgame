@@ -64,6 +64,29 @@ export function buildCan() {
   can.scale.setScalar(1.45); can.position.set(0.02, 0.07, 0); // the golfers' hands are big: a bigger can reads better
   return can;
 }
+// VOLT: our own energy drink. A slim can, taller and thinner than the beer, silver and blue with a lightning bolt.
+let voltMats = null;
+export function buildVolt() {
+  if (!voltMats) {
+    let map = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 96; const x = c.getContext('2d');
+      const gr = x.createLinearGradient(0, 0, 0, 96); gr.addColorStop(0, '#e9eef3'); gr.addColorStop(0.5, '#aeb8c4'); gr.addColorStop(1, '#e2e7ee');
+      x.fillStyle = gr; x.fillRect(0, 0, 128, 96);
+      x.fillStyle = '#1d5fd6'; x.fillRect(0, 30, 128, 36);
+      for (const ox of [0, 64, 128]) { // the bolt, round the can
+        x.fillStyle = '#ffe14a'; x.beginPath(); x.moveTo(ox + 4, 8); x.lineTo(ox - 9, 50); x.lineTo(ox + 1, 50); x.lineTo(ox - 6, 88); x.lineTo(ox + 12, 40); x.lineTo(ox + 2, 40); x.lineTo(ox + 10, 8); x.closePath(); x.fill();
+      }
+      x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center'; x.fillText('VOLT', 32, 55); x.fillText('VOLT', 96, 55);
+      map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+    }
+    const metal = mat(0xd4d9df);
+    voltMats = [mat(0xffffff, map ? { map } : { color: 0x1d5fd6 }), metal, metal];
+  }
+  const can = mesh(new THREE.CylinderGeometry(0.0265, 0.0265, 0.168, 14), voltMats);
+  can.scale.setScalar(1.45); can.position.set(0.02, 0.09, 0);
+  return can;
+}
 const ANKLE = new THREE.Vector3(-0.125, 0.11, 0); // where the shin meets the shoe, in shoe space
 // Place a shoe: ball of the foot at (x, y, z) in body space. pitch > 0 lifts the toe (rocking on the heel),
 // pitch < 0 lifts the heel (rocking on the ball); bend flexes the toe back towards flat. Returns the ankle point.
@@ -265,9 +288,10 @@ export class Golfer {
     // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
     this.handBits = new THREE.Group(); this.body.add(this.handBits);
     this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
-    this.can = buildCan(); this.handBits.add(this.thumb, this.finger, this.can);
-    this.thumb.visible = this.finger.visible = this.can.visible = false;
+    this.can = buildCan(); this.volt = buildVolt(); this.handBits.add(this.thumb, this.finger, this.can, this.volt);
+    this.thumb.visible = this.finger.visible = this.can.visible = this.volt.visible = false;
     this.holdCan = false; // set by the beer code (B3): the can stays in the hand
+    this.holdVolt = false; // ...and it's a VOLT, not a beer
     // club
     this.club = new THREE.Group(); this.body.add(this.club);
     this.clubHeadAnchor = new THREE.Object3D();
@@ -533,7 +557,7 @@ export class Golfer {
   applyEmote(id, t, w) {
     if (!this._fresh && this._last) this[this._last[0]](...this._last[1]);
     this._fresh = false;
-    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan; this.handBits.rotation.set(0, 0, 0); this.rfDev.visible = false;
+    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan && !this.holdVolt; this.volt.visible = this.holdCan && !!this.holdVolt; this.handBits.rotation.set(0, 0, 0); this.rfDev.visible = false;
     if (w <= 0) { this.placeHandBits(); return; }
     if (w > 0.3) this.club.visible = false;
     const qz = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
@@ -573,9 +597,9 @@ export class Golfer {
       setLimb(A.upper, S[i], E, 0.062); setLimb(A.fore, E, H, 0.048); A.elbow.position.copy(E); A.hand.position.copy(H);
     }
     this.thumb.visible = id === 1 && w > 0.5; this.finger.visible = id === 3 && w > 0.5;
-    if (id === 7 && w > 0.3) this.can.visible = true;
+    if (id === 7 && w > 0.3 && !this.volt.visible) this.can.visible = true;
     if (id === 8) this.handBits.rotation.z = 1.8 * w; // tip the can up
-    if (id === 9 && w > 0.4) { this.rfDev.visible = true; this.can.visible = false; }
+    if (id === 9 && w > 0.4) { this.rfDev.visible = true; this.can.visible = this.volt.visible = false; }
     this.placeHandBits();
   }
   // The 14 ragdoll points (render/ragdoll.js POINTS order), in world space, from the current pose

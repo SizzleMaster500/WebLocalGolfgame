@@ -26,7 +26,7 @@ import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
 import { fitFontSize } from '../render/signFit.js';
-import { Golfer, buildCan, buildBag } from '../golfer.js';
+import { Golfer, buildCan, buildVolt, buildBag } from '../golfer.js';
 import { mergeStatic } from '../render/merge.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook, sanitizeLook } from '../cosmetics.js';
@@ -35,6 +35,7 @@ import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import { dotTexture } from '../render/textures.js';
 import { GreenReader } from '../render/greenRead.js';
+import { BeerCart, BEER } from './beerCart.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
@@ -227,7 +228,8 @@ export function createCourse(E) {
     net.on('shot', (m, from) => {
       if (net.isHost && C.H && C.world) { // the host checks the shot and applies the rules
         const rp = C.R.players[m.pid];
-        if (rp && rp.owner === from && RS.applyShot(C.H, C.R, C.world, m.pid, m.res, Date.now())) commit();
+        // a charged shot only counts if they have a charge left (the host keeps the count)
+        if (rp && rp.owner === from && useCharge(m.pid, m.res) && RS.applyShot(C.H, C.R, C.world, m.pid, m.res, Date.now())) commit();
       }
       remoteShot(m);
     });
@@ -236,6 +238,8 @@ export function createCourse(E) {
       if (!net.isHost || !C.H || !C.world) return;
       const rp = C.R.players[m.pid]; if (!rp || rp.owner !== from) return;
       const now = Date.now();
+      if (m.a === 'beerCall') { if (C.beerCart) C.beerCart.call(m.pid); return; }
+      if (m.a === 'volt') { if (grantVolt(m.pid)) { C.H.seq++; commit(); } return; }
       if (m.a === 'look') { C.R.players[m.pid].look = sanitizeLook(m.look); C.H.seq++; commit(); return; }
       if (m.a === 'cart') { if (applySeatOp(m)) { C.H.seq++; commit(); applySeats(); } return; }
       if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
@@ -249,6 +253,7 @@ export function createCourse(E) {
     net.on('emote', m => showEmote(m.pid, m.e));
     net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
     net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
+    net.on('beerCart', m => { if (!net.isHost && C.beerCart) C.beerCart.applyNet(m.a); });
     // a guest's connection dropped: they're away (not gone) and can come back for 5 minutes
     net.on('peer-left', (m, from) => {
       if (!net.isHost || !C.R || !C.H) return;
@@ -369,6 +374,69 @@ export function createCourse(E) {
   // ---------- beer (a joke for the owner and friends: funny, harmless, never unplayable) ----------
   const BUZZ_PER_BEER = 0.25, SOBER_RATE = 0.25 / 180, SIP_T = 3; // a can takes 3 s of holding K; one beer wears off in about 3 minutes
   const beerOn = () => !(C.R && C.R.setup && C.R.setup.beer === false);
+  const powerOn = () => !(C.R && C.R.setup && C.R.setup.power === false); // VOLT energy drinks (a host option)
+  // ---------- VOLT, the energy drink: 2 a round (1 for nine holes), each one charges your next 3 full shots ----------
+  const VOLT_SHOTS = 3, SIP_V = 2;
+  const voltMax = () => (C.R && RS.holeCount(C.R) >= 18 ? 2 : 1);
+  const rpOf = p => (p && C.R && C.R.players[p.id]) || {};
+  const chargeOf = p => (powerOn() ? rpOf(p).charge || 0 : 0);
+  const holdsVolt = p => !!(p && p.can && p.can.kind === 'volt');
+  const voltLeft = p => Math.max(0, voltMax() - (rpOf(p).volts || 0) - (holdsVolt(p) ? 1 : 0));
+  // the host (or this computer, in a local game) counts the cans: at most voltMax a round
+  function grantVolt(pid) {
+    const rp = C.R && C.R.players[pid]; if (!rp || !powerOn() || (rp.volts || 0) >= voltMax()) return false;
+    rp.volts = (rp.volts || 0) + 1; rp.charge = VOLT_SHOTS; return true;
+  }
+  // a charged shot was played: one less to go, and a bolt on the scorecard for this hole
+  function useCharge(pid, res) {
+    if (!res || !res.charged) return true;
+    const rp = C.R && C.R.players[pid]; if (!rp || !(rp.charge > 0)) return false;
+    rp.charge--; (rp.bolts || (rp.bolts = {}))[C.world ? C.world.n : C.R.holeIdx + 1] = 1; return true;
+  }
+  function voltKey(p, st) {
+    if (!powerOn()) { UI.toast('Power-ups are off in this game', 1400); return; }
+    if (st === 'aim' || st === 'address') { UI.toast('Not while you are at the ball', 1200); return; }
+    if (p.can && !holdsVolt(p)) { UI.toast('Drink your beer first, or drop it with <b>L</b>', 1500); return; }
+    if (!p.can) {
+      const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
+      const bc = C.beerCart, nearBeerCart = bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < BEER.GRAB;
+      if (!nearCart && !nearBeerCart) { UI.toast("Press <b>I</b> next to your cart's cooler or the beer cart for a VOLT", 1800); return; }
+      if (voltLeft(p) <= 0) { UI.toast(`No VOLT left: ${voltMax()} a round`, 1600); return; }
+      p.can = { left: 1, opened: false, kind: 'volt' }; SFX.playClick(); E.refreshHints();
+      UI.toast(`A VOLT from the ${nearCart ? 'cooler' : 'beer cart'}. <b>Hold I</b> to drink.`, 1600);
+      return;
+    }
+    if (p.can.left <= 0) { tossCan(p); return; }
+    p.drinking = true;
+  }
+  // the can is empty: charged
+  function finishVolt(q) {
+    q.drinking = false; SFX.playCharge();
+    UI.toast(`\u26A1 <b>Charged!</b> Your next ${VOLT_SHOTS} full shots (driver to 9 iron) fly about 7% further, with shakier hands. <b>I</b> to toss the can.`, 3200);
+    if (isHost()) { if (grantVolt(q.id)) { if (C.H) C.H.seq++; commit(); } }
+    else { send('req', { a: 'volt', pid: q.id }); grantVolt(q.id); } // the host checks the count; this is only so it shows straight away
+  }
+  // the blue sparks round a charged golfer's hands (everyone sees them: the charge is in the round state)
+  const SPARK = { tex: null, mat: null };
+  function sparkFrame(q, on) {
+    if (!on || !q.golfer.root.parent) { if (q.spark) q.spark.visible = false; return; }
+    if (!q.spark) {
+      if (!SPARK.mat) {
+        const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(140,210,255,0.9)'); gr.addColorStop(1, 'rgba(60,140,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+        SPARK.tex = new THREE.CanvasTexture(c);
+        SPARK.mat = new THREE.PointsMaterial({ size: 0.07, map: SPARK.tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0x9fd8ff });
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(10 * 3), 3));
+      q.spark = new THREE.Points(geo, SPARK.mat); q.spark.frustumCulled = false; q.spark.t = 0; E.scene.add(q.spark);
+    }
+    q.spark.visible = true;
+    q.spark.t -= 1 / 60; if (q.spark.t > 0) return; q.spark.t = 0.07; // flicker about 14 times a second
+    const a = q.spark.geometry.attributes.position, h0 = q.golfer.arms[0].hand.getWorldPosition(sparkV), h1 = q.golfer.arms[1].hand.getWorldPosition(sparkW);
+    for (let i = 0; i < 10; i++) { const h = i % 2 ? h0 : h1, r = 0.09 + Math.random() * 0.09, u = Math.random() * 6.283, v = Math.random() * 3.14; a.setXYZ(i, h.x + r * Math.sin(v) * Math.cos(u), h.y + r * Math.cos(v), h.z + r * Math.sin(v) * Math.sin(u)); }
+    a.needsUpdate = true;
+  }
+  const sparkV = new THREE.Vector3(), sparkW = new THREE.Vector3();
   const buzzOf = p => (mine(p) ? p.buzz || 0 : (p.net && p.net.bz) || 0);
   const drunkLevel = p => (p ? Math.max(0, Math.min(1, (buzzOf(p) - 0.5) / 0.5)) : 0); // nothing up to 2 beers, full at 4
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -384,27 +452,29 @@ export function createCourse(E) {
       } else UI.toast("Press <b>K</b> next to your cart's cooler or the beer cart to grab a beer", 1800);
       return;
     }
+    if (holdsVolt(p)) { UI.toast('That\'s a VOLT: <b>hold I</b> to drink, <b>L</b> to drop', 1500); return; }
     if (p.can.left <= 0) { tossCan(p); return; }
     p.drinking = true;
   }
   // throw the empty can: it bounces on the grass and is gone after a few seconds
   function tossCan(p) {
-    canFall(p, 0, true);
-    p.dropN = (p.dropN || 0) + 1; p.dropLeft = -1; // the others see the throw too (-1: thrown, not dropped)
+    const volt = holdsVolt(p); canFall(p, 0, true, volt);
+    p.dropN = (p.dropN || 0) + 1; p.dropLeft = volt ? -2 : -1; // the others see the throw too (-1: thrown, -2: a thrown VOLT)
     p.can = null; p.drinking = false; E.refreshHints();
   }
   // L: put down the can in hand, full, half-full or empty. The buzz already counts what was drunk (per sip).
   function dropKey(p) {
     if (!p.can) { UI.toast('No beer in your hand', 1000); return; }
     const left = Math.max(0, p.can.left);
-    p.dropN = (p.dropN || 0) + 1; p.dropLeft = +left.toFixed(2); // sent to the others, who play the same drop
-    canFall(p, left, false);
+    const volt = holdsVolt(p);
+    p.dropN = (p.dropN || 0) + 1; p.dropLeft = +left.toFixed(2) + (volt ? 3 : 0); // sent to the others, who play the same drop (3 and up: a VOLT)
+    canFall(p, left, false, volt);
     p.can = null; p.drinking = false; E.refreshHints();
     UI.toast(left > 0.05 ? 'Dropped it. <b>K</b> by a cooler for a fresh one.' : 'Can dropped', 1300);
   }
   // a can leaving the hand: thrown forward (an empty) or let go (a drop); one that still has beer in it spills on landing
-  function canFall(p, left, thrown) {
-    const g = p.golfer, m = buildCan(), h = g.arms[1].hand.getWorldPosition(new THREE.Vector3());
+  function canFall(p, left, thrown, volt = false) {
+    const g = p.golfer, m = volt ? buildVolt() : buildCan(), h = g.arms[1].hand.getWorldPosition(new THREE.Vector3());
     m.position.copy(h); E.scene.add(m);
     const f = { x: Math.sin(p.heading), z: -Math.cos(p.heading) }, r = () => Math.random() - 0.5;
     const v = thrown ? new THREE.Vector3(f.x * 3 + r(), 2.6, f.z * 3 + r()) : new THREE.Vector3(f.x * 0.5 + r() * 0.3, 0.3, f.z * 0.5 + r() * 0.3);
@@ -440,7 +510,14 @@ export function createCourse(E) {
       const hasCan = own ? !!q.can : !!(q.net && q.net.can);
       const drinking = !atBall && (own ? !!(q.drinking && q.can && q.can.left > 0) : !!(q.net && q.net.can === 2));
       g.holdCan = hasCan && !atBall && !q.rag; // the can goes away at the ball and comes back afterwards
-      if (own && drinking) {
+      g.holdVolt = own ? holdsVolt(q) : !!(q.net && q.net.ck);
+      sparkFrame(q, chargeOf(q) > 0 && !q.inCart && q.ride == null);
+      if (own && drinking && holdsVolt(q)) { // a VOLT: about 2 s for the can, no buzz; it only counts once it's finished
+        if (!q.can.opened) { q.can.opened = true; SFX.playCanOpen(); }
+        q.can.left -= Math.min(q.can.left, dt / SIP_V);
+        q.gulpT = (q.gulpT || 0) - dt; if (q.gulpT <= 0) { q.gulpT = 0.4; SFX.playGulp(); }
+        if (q.can.left <= 0) finishVolt(q);
+      } else if (own && drinking) {
         if (!q.can.opened) { q.can.opened = true; SFX.playCanOpen(); }
         const sip = Math.min(q.can.left, dt / SIP_T); q.can.left -= sip; q.buzz = Math.min(1.25, (q.buzz || 0) + sip * BUZZ_PER_BEER);
         q.beers = (q.beers || 0) + sip; // what was actually drunk, so a dropped half can counts as half
@@ -490,18 +567,29 @@ export function createCourse(E) {
     // my own screen: the drunk effects (render/drunkFx.js), and the swing sway
     const me = ctlP(), lv = drunkLevel(me);
     const wob = settings.drunkFx === 'off' || reducedMotion ? 0 : settings.drunkFx === 'subtle' ? 0.4 : 1;
-    game.drunk = lv > 0 ? { level: lv, wobble: wob, dbl: Math.max(0, Math.min(1, (buzzOf(me) - 0.9) / 0.3)), sway: lv * (wob > 0 ? 1 : 0.5) } : null;
-    E.swing.drunk = lv;
+    const calm = chargeOf(me) > 0 ? 0.5 : 1; // a VOLT wakes you up: half the wobble and sway while charged (the buzz stays)
+    game.drunk = lv > 0 ? { level: lv, wobble: wob * calm, dbl: Math.max(0, Math.min(1, (buzzOf(me) - 0.9) / 0.3)), sway: lv * (wob > 0 ? 1 : 0.5) * calm } : null;
+    E.swing.drunk = lv * calm;
+    const ck = E.club && E.club(); E.swing.jitter = chargeOf(me) > 0 && ck && (ck.kind === 'wood' || ck.kind === 'iron') ? 1 : 0; // jittery hands
     updateBeerHud(me);
   }
   // HUD: a beer icon with the count, and a Buzz meter that empties over time
   const beerHud = document.createElement('div'); beerHud.id = 'beerHud';
-  beerHud.innerHTML = '<span class="bi">\u{1F37A}</span><b></b><span class="bm" title="Buzz"><i></i></span><span class="bl">Buzz</span>';
+  beerHud.innerHTML = '<span class="bb"><span class="bi">\u{1F37A}</span><b></b></span><span class="bm" title="Buzz"><i></i></span><span class="bl">Buzz</span><span class="vl" title="VOLT energy drinks left this round"></span><span class="ch"></span><button class="bc" type="button"></button>';
   document.body.appendChild(beerHud);
+  beerHud.querySelector('.bc').addEventListener('click', e => { e.stopPropagation(); callBeerCart(ctlP()); });
+  const setTxt = (sel, t) => { const el = beerHud.querySelector(sel); if (el.textContent !== t) el.textContent = t; };
   function updateBeerHud(p) {
-    const show = C.active && p && (p.beers > 0 || p.buzz > 0.01 || p.can);
+    const show = C.active && p && (beerOn() || powerOn());
     beerHud.classList.toggle('on', !!show); if (!show) return;
+    beerHud.classList.toggle('nobeer', !beerOn()); beerHud.classList.toggle('sober', !((p.buzz || 0) > 0.01) && !(p.can && !holdsVolt(p)));
     beerHud.querySelector('b').textContent = fmtBeers(p.beers);
+    // VOLT: how many are left, and the charged shots
+    setTxt('.vl', powerOn() ? `\u26A1 ${voltLeft(p)}` : '');
+    const ch = chargeOf(p); setTxt('.ch', ch > 0 ? `\u26A1 ${ch} charged shot${ch > 1 ? 's' : ''}` : '');
+    // the beer cart: on its way to me, or a button to call it
+    const eta = C.beerCart ? C.beerCart.etaFor(p.id) : null, waiting = C.beerAsked && performance.now() - C.beerAsked < 2500;
+    setTxt('.bc', !beerOn() || !C.beerCart ? '' : eta != null || waiting ? `\u{1F37A} Beer cart on its way${eta != null ? ` (about ${Math.max(5, Math.round(eta / 5) * 5)} s)` : ''}` : C.beerCart.stopped() && Math.hypot(C.beerCart.cart.x - p.x, C.beerCart.cart.z - p.z) < 18 ? '\u{1F37A} The beer cart is here' : '\u{1F37A} Call the beer cart (J)');
     beerHud.classList.toggle('can', !!(p.can && p.can.left > 0)); // an open can in hand
     beerHud.querySelector('i').style.width = `${Math.round(Math.min(1, (p.buzz || 0)) * 100)}%`;
     beerHud.classList.toggle('drunk', (p.buzz || 0) >= 0.6);
@@ -522,17 +610,47 @@ export function createCourse(E) {
     const cp = world.cartPath, i = Math.floor(cp.length * 0.4), a = cp[i], b = cp[i + 1];
     cart.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)));
     const driver = new Golfer({ look }); cart.setDriver(driver, E.scene);
-    C.beerCart = { cart, driver, i, dir: 1, pause: 3 };
+    C.beerCart = new BeerCart(cart, driver, world, {
+      players: beerPlayers,
+      horn: () => { const me = myPlayer(), d = me ? Math.hypot(me.x - cart.x, me.z - cart.z) : 0; SFX.playHorn(Math.max(0.1, 1 - d / 60)); },
+    });
+  }
+  // the golfers the beer cart can serve: everyone online (the host runs it), the current player in a local game
+  function beerPlayers() {
+    const list = C.net ? C.P.filter(q => mine(q) || q.net) : [ctlP()].filter(Boolean);
+    return list.map(q => {
+      const own = mine(q), st = own ? (C.cur === q.id ? game.state : moveState()) : q.net.st, rides = q.inCart || q.ride != null;
+      const atBall = (st === 'aim' || st === 'address') && q.hs && !q.hs.done;
+      return { pid: q.id, x: rides && q.cart ? q.cart.x : q.x, z: rides && q.cart ? q.cart.z : q.z, hasDrink: own ? !!q.can : !!(q.net && q.net.can),
+        addressing: atBall ? { bx: q.hs.bx, bz: q.hs.bz, yaw: own ? game.yaw : (q.net && q.net.yaw) || 0 } : null };
+    });
+  }
+  // J: call the beer cart to me
+  function callBeerCart(p) {
+    if (!beerOn() || !C.beerCart) { UI.toast('No beer cart in this game', 1300); return; }
+    if (!p) return;
+    if (Math.hypot(C.beerCart.cart.x - p.x, C.beerCart.cart.z - p.z) < 10) { UI.toast("The beer cart's right here", 1300); return; }
+    if (C.net && !isHost()) { send('req', { a: 'beerCall', pid: p.id }); UI.toast('\u{1F37A} Beer cart called', 1400); C.beerAsked = performance.now(); return; }
+    const r = C.beerCart.call(p.id);
+    UI.toast(r === 'ok' ? '\u{1F37A} Beer cart called' : 'The beer cart is already on its way', 1400);
   }
   function beerCartFrame(dt) {
     const b = C.beerCart; if (!b || !C.world) return;
-    if (!b.cart.auto) {
-      b.pause -= dt; b.cart.update(dt, { throttle: 0, steer: 0 });
-      if (b.pause <= 0) { // off to the other end of the path, then a rest there
-        const cp = C.world.cartPath, pts = b.dir > 0 ? cp.slice(b.i) : cp.slice(0, b.i + 1).reverse();
-        b.cart.driveTo(pts, () => { b.i = b.dir > 0 ? cp.length - 1 : 0; b.dir = -b.dir; b.pause = 8 + Math.random() * 8; });
-      }
-    } else b.cart.update(dt, {});
+    if (C.net && !isHost()) b.guestFrame(dt); else b.frame(dt);
+    beerMenu();
+  }
+  // above the stopped beer cart: what you can get
+  const bcMenu = document.createElement('div'); bcMenu.id = 'bcMenu'; document.body.appendChild(bcMenu);
+  const bcV = new THREE.Vector3();
+  function beerMenu() {
+    const b = C.beerCart, me = ctlP();
+    const show = b && me && b.stopped() && Math.hypot(b.cart.x - me.x, b.cart.z - me.z) < 18;
+    bcMenu.classList.toggle('on', !!show); if (!show) return;
+    bcV.set(b.cart.x, b.cart.group.position.y + 2.9, b.cart.z).project(E.camera);
+    if (bcV.z > 1) { bcMenu.classList.remove('on'); return; }
+    const html = `<b>K</b> Beer${powerOn() ? ' \u00b7 <b>I</b> Energy drink' : ''}`;
+    if (bcMenu.innerHTML !== html) bcMenu.innerHTML = html;
+    bcMenu.style.transform = `translate(${(bcV.x * 0.5 + 0.5) * innerWidth}px, ${(-bcV.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
   }
   // ---------- cart knockdowns (render/ragdoll.js) ----------
   const KNOCK_SPEED = 3.3, MAX_RAGDOLLS = 4; // m/s (about 12 km/h): slower than that is just a bump
@@ -652,6 +770,7 @@ export function createCourse(E) {
     if (C.slope) { C.slope.dispose(); C.slope = null; }
     E.clearTracers();
     clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
+    for (const q of C.P) if (q.spark) { E.scene.remove(q.spark); q.spark.geometry.dispose(); q.spark = null; }
   }
   function quit() {
     SFX.setCartSound(0, false);
@@ -1052,8 +1171,9 @@ export function createCourse(E) {
     if (isHost()) {
       if (C.net) send('shot', { pid: p.id, res });
       // on one computer, the replay on this screen ends the pause; online it's the host's clock
-      if (RS.applyShot(C.H, C.R, C.world, p.id, res, Date.now(), { local: !C.net })) commit();
-    } else send('shot', { pid: p.id, res }, true);
+      const used = res.charged && useCharge(p.id, res);
+      if (RS.applyShot(C.H, C.R, C.world, p.id, res, Date.now(), { local: !C.net }) || used) commit();
+    } else { useCharge(p.id, res); send('shot', { pid: p.id, res }, true); } // (shown here straight away; the host's count is the real one)
   }
   function noteStrike(p, res) {
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
@@ -1492,7 +1612,7 @@ export function createCourse(E) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: +(p.beers || 0).toFixed(2), dc: p.dropN || 0, dl: p.dropLeft || 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: +(p.beers || 0).toFixed(2), dc: p.dropN || 0, dl: p.dropLeft || 0, ck: holdsVolt(p) ? 1 : 0,
       inCart: p.inCart, ride: p.ride, cid: p.cid, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }
@@ -1500,6 +1620,8 @@ export function createCourse(E) {
     const me = myPlayer();
     // the host's Cheeky emotes option counts for everyone in the game
     if (isHost() && C.R && (C.R.cheeky !== (settings.cheekyEmotes !== false) || C.R.knock !== (settings.cartKnock !== false))) { C.R.cheeky = settings.cheekyEmotes !== false; C.R.knock = settings.cartKnock !== false; send('cfg', { cheeky: C.R.cheeky, knock: C.R.knock }); }
+    // the host drives the beer cart for everyone: where it is, ten times a second
+    if (isHost() && C.beerCart) { C.bcT = (C.bcT || 0) - dt; if (C.bcT <= 0) { C.bcT = 0.1; C.net.sendFast('beerCart', { a: C.beerCart.netState() }); } }
     C.presT -= dt;
     if (me && C.presT <= 0) {
       C.presT = game.state === 'address' && C.cur === me.id ? 0.05 : 0.1; // faster while swinging
@@ -1575,11 +1697,11 @@ export function createCourse(E) {
   // Presence goes as a short array, not JSON with field names (about a third of the size)
   const PST = ['walk', 'cart', 'ride', 'aim', 'address', 'flight', 'rest', 'between', 'flyover', 'rangefinder', 'spectate', 'teeing', 'menu'];
   function encodePres(m) {
-    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0, m.cid == null ? -1 : m.cid, m.dc || 0, m.dl || 0];
+    return [m.pid, Math.max(0, PST.indexOf(m.st)), m.x, m.z, m.h, m.ph, m.mv, m.jp, m.can, m.bz, m.br, m.inCart ? 1 : 0, m.ride == null ? -1 : m.ride, ...m.cart, m.yaw, m.a, m.club || 0, Date.now(), m.rf ? 1 : 0, m.cid == null ? -1 : m.cid, m.dc || 0, m.dl || 0, m.ck || 0];
   }
   function decodePres(a) {
     return { pid: a[0], st: PST[a[1]], x: a[2], z: a[3], h: a[4], ph: a[5], mv: a[6], jp: a[7], can: a[8], bz: a[9], br: a[10], inCart: !!a[11], ride: a[12] < 0 ? null : a[12],
-      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22], cid: a[23] == null || a[23] < 0 ? null : a[23], dc: a[24] || 0, dl: a[25] || 0 };
+      cart: a.slice(13, 18), yaw: a[18], a: a[19], club: a[20] || null, ts: a[21], rf: !!a[22], cid: a[23] == null || a[23] < 0 ? null : a[23], dc: a[24] || 0, dl: a[25] || 0, ck: a[26] || 0 };
   }
   function applyPresence(m) {
     const q = C.P[m.pid]; if (!q || mine(q) || !C.world) return;
@@ -1589,7 +1711,7 @@ export function createCourse(E) {
     const mk = m.inCart && m.cid != null ? C.carts[m.cid] : null;
     if (mk && !q.net) { mk.x = m.cart[0]; mk.z = m.cart[1]; mk.yaw = m.cart[2]; }
     // they dropped their beer: play the same drop and spill here (a counter, so a lost message only loses the show)
-    if (q.lastDc !== undefined && m.dc > q.lastDc && q.golfer.root.parent) canFall(q, Math.max(0, m.dl), m.dl < 0);
+    if (q.lastDc !== undefined && m.dc > q.lastDc && q.golfer.root.parent) canFall(q, m.dl < 0 ? 0 : m.dl >= 2 ? m.dl - 3 : m.dl, m.dl < 0, m.dl >= 2 || m.dl <= -2);
     q.lastDc = m.dc;
     q.net = m;
     // keep the last few for smooth movement, about 100 ms behind (see netFrame)
@@ -1776,13 +1898,15 @@ export function createCourse(E) {
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
       others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
       mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null,
-      carts: C.H && C.H.carts ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null };
+      carts: C.H && C.H.carts ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null,
+      beer: C.beerCart ? { x: C.beerCart.cart.x, z: C.beerCart.cart.z, yaw: C.beerCart.cart.yaw, coming: me && C.beerCart.etaFor(me.id) != null } : null };
     C.map.draw(st);
     if (bigMapOpen()) C.bigMap.draw(st);
     $('mapRead').innerHTML = C.map.readout(ball, yaw);
   }
   const slopePoints = () => C.slope.points();
-  const beerHint = p => (!beerOn() ? [] : p && p.can ? [['K', 'Drink'], ['L', 'Drop']] : [['K', 'Beer']]);
+  const beerHint = p => (p && p.can ? [[holdsVolt(p) ? 'I' : 'K', 'Drink'], ['L', 'Drop']]
+    : [...(beerOn() ? [['K', 'Beer'], ['J', 'Beer cart']] : []), ...(powerOn() && p && voltLeft(p) > 0 ? [['I', 'VOLT']] : [])]);
   function hints() {
     if (!C.active) return false;
     const st = game.state, p = curP();
@@ -1841,6 +1965,8 @@ export function createCourse(E) {
     if (!p) return false;
     if (k === 'k') { if (!e.repeat) beerKey(p, st); return true; }
     if (k === 'l') { if (!e.repeat) dropKey(ctlP() || p); return true; }
+    if (k === 'j') { if (!e.repeat) callBeerCart(ctlP() || p); return true; }
+    if (k === 'i') { if (!e.repeat) voltKey(ctlP() || p, st); return true; }
     if (st === 'walk' && k === ' ') { e.preventDefault(); if (!e.repeat) startJump(p); return true; }
     if (st === 'walk' && p.jump && ['e', 'f', 't', 'v', 'c'].includes(k)) return true; // land first
     if (k === 't' && (st === 'walk' || st === 'cart' || st === 'aim')) { if (other) travelNearBall(p); else fastTravel(); return true; }
@@ -1878,7 +2004,7 @@ export function createCourse(E) {
   }
   function keyup(e, k) {
     if (k === 'b') closeWheel(true);
-    if (k === 'k') { const p = ctlP(); if (p) p.drinking = false; }
+    if (k === 'k' || k === 'i') { const p = ctlP(); if (p) p.drinking = false; }
     // riding: a tap of E gets out, holding it (half a second) takes the wheel if the driver's seat is free
     if (k === 'e' && C.eDown) {
       const p = ctlP(), held = performance.now() - C.eDown; C.eDown = 0;
@@ -1954,6 +2080,7 @@ export function createCourse(E) {
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
     changeMyLook, lockerAllowed, startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, endRound, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
+    charged: () => { const p = curP(); return !!(p && mine(p) && chargeOf(p) > 0); }, // VOLT: is the shot about to be hit a charged one
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
     debug: () => C, camPos: () => E.camera.position,

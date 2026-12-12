@@ -294,7 +294,9 @@ function strike(r) {
   const start = { x: game.pos.x, y: game.pos.y + (game.teed ? 0.025 : 0), z: game.pos.z };
   const seed = (Math.random() * 2 ** 31) | 0;
   r.spin = c.putter ? 0 : game.spin;
+  if (game.mode === 'course' && course.charged()) r.charged = true; // VOLT (physics decides whether this shot is one it applies to)
   game.res = simulateShot(world, start, c, r, game.yaw, game.lie, game.wind, mulberry32(seed));
+  if (game.res.charged) SFX.playZap();
   game.res.seed = seed; game.res.swing = r;
   game.res.spin = r.spin;
   if (game.mode === 'course') course.onStrike(game.res);

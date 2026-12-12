@@ -231,7 +231,12 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
 // Sets the ball moving and returns the shot record. acc is the final accuracy error
 // (negative pulls/hooks left, positive pushes/slices right), already including any random error.
 // spinCtl: the player's spin choice, -1 (full topspin) .. 0 (normal) .. +1 (full backspin)
-export function launchBall(b, club, power, acc, yaw, lie, spinCtl = 0) {
+// VOLT (the energy-drink power-up): a charged full swing with the driver to the 9 iron gets 6% more ball speed
+// (about 7% more carry) and slightly shakier hands (up to 0.05 more random accuracy error). Never wedges, chips or putts.
+export const CHARGE = { speed: 1.06, jitter: 0.05, fullPower: 0.75 };
+export const chargeApplies = (club, swing) => !!(swing && swing.charged) && (club.kind === 'wood' || club.kind === 'iron') && swing.power >= CHARGE.fullPower;
+
+export function launchBall(b, club, power, acc, yaw, lie, spinCtl = 0, boost = 1) {
   const sf = SURF[lie] || SURF.fairway;
   const shot = { club: club.id, sx: b.x, sy: b.y, sz: b.z, carry: null, cl: club.cl || 0, curve: 0, spin: 0, spinCtl: 0, power, acc, yaw, lie };
   if (club.putter) {
@@ -241,7 +246,7 @@ export function launchBall(b, club, power, acc, yaw, lie, spinCtl = 0) {
     const pf = lieFactor(lie, club);
     // out of the rough the grass knocks a high-lofted club's launch down a little (it comes out flatter)
     const lau = lie === 'rough' && club.launch > 24 ? 24 + (club.launch - 24) * SPIN.roughLaunch : club.launch;
-    const v0 = club.v0 * power * pf, y2 = yaw + acc * 0.07, la = (lau + (lie === 'sand' ? 3 : 0)) * Math.PI / 180;
+    const v0 = club.v0 * power * pf * boost, y2 = yaw + acc * 0.07, la = (lau + (lie === 'sand' ? 3 : 0)) * Math.PI / 180;
     shot.curve = acc * club.curve;
     if (lie === 'rough') shot.cl *= 0.75;
     // Backspin (Q) climbs a little higher, topspin (E) flies lower; carries stay within a few percent.
@@ -276,6 +281,7 @@ export function finalAccuracy(swing, club, lie, rng = Math.random) {
     else if (t > 6) acc += (rng() * 2 - 1) * Math.min(0.2, (t - 6) * 0.03);
   }
   if (swing.over) acc += (rng() * 2 - 1) * 0.3;
+  if (chargeApplies(club, swing)) acc += (rng() * 2 - 1) * CHARGE.jitter; // jittery hands (only drawn when charged, so other shots are unchanged)
   acc += (rng() * 2 - 1) * (SURF[lie] || SURF.fairway).rand * (club.putter ? 0.3 : 1);
   return clamp(acc, -1.4, 1.4);
 }
@@ -285,7 +291,8 @@ export function finalAccuracy(swing, club, lie, rng = Math.random) {
 export function simulateShot(H, start, club, swing, yaw, lie, wind, rng = Math.random) {
   const acc = finalAccuracy(swing, club, lie, rng);
   const b = { x: start.x, y: start.y, z: start.z, mode: 'rest' };
-  const shot = launchBall(b, club, swing.power, acc, yaw, lie, swing.spin || 0);
+  const charged = chargeApplies(club, swing);
+  const shot = launchBall(b, club, swing.power, acc, yaw, lie, swing.spin || 0, charged ? CHARGE.speed : 1);
   const samples = [[0, b.x, b.y, b.z]], events = [];
   let apex = b.y, n = 0;
   while (b.mode !== 'rest' && n < 240 * 45) {
@@ -296,7 +303,7 @@ export function simulateShot(H, start, club, swing, yaw, lie, wind, rng = Math.r
   }
   const surf = b.water ? 'water' : H.surf(b.x, b.z);
   return {
-    club: club.id, power: swing.power, acc, yaw, lie,
+    club: club.id, power: swing.power, acc, yaw, lie, ...(charged ? { charged: true } : {}),
     samples, events, duration: n * SIM_DT,
     start: { x: start.x, y: start.y, z: start.z },
     end: { x: b.x, y: b.y, z: b.z },
