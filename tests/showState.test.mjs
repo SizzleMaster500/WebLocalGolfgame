@@ -38,3 +38,23 @@ test('the scores and the match status wait too', () => {
   const now = shownRound(R, snap, false);
   assert.equal(now.players[0].card[1], 4); assert.equal(now.match.res.length, 1);
 });
+
+// Phase 13: another player's shot, from the 'shot' message and the state in either order
+test('a shot replays once, whichever message comes first, and its result waits for the ball', async () => {
+  const { firstSight, holding } = await import('../src/course/showState.js');
+  const H = { shotNo: 4, shot: { pid: 1, no: 4 }, hs: [] };
+  for (const order of [['state', 'shot'], ['shot', 'state'], ['shot', 'shot', 'state', 'state']]) {
+    const seen = new Set(); let starts = 0, replay = null;
+    for (const msg of order) {
+      if (firstSight(seen, 2, 4)) { starts++; replay = { pid: 1, no: 4, t0: 0, dur: 5, done: false }; }
+      assert.equal(holding(replay, H, 100), true, `${order}: the result is held while the ball flies`);
+    }
+    assert.equal(starts, 1, `${order}: played ${starts} times`);
+    assert.equal(holding(replay, H, 4000), true);
+    replay.done = true; // the ball stopped
+    assert.equal(holding(replay, H, 4100), false, 'shown when the ball stops');
+  }
+  // the next shot is a new id; the same id on another hole is a different shot
+  const seen = new Set(); assert.ok(firstSight(seen, 2, 4)); assert.ok(firstSight(seen, 2, 5)); assert.ok(firstSight(seen, 3, 4)); assert.ok(!firstSight(seen, 2, 5));
+  assert.ok(!firstSight(seen, 2, null), 'no id: never started');
+});

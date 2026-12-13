@@ -13,6 +13,16 @@ export function holding(replay, H, now, slack = 1000) {
   return now - replay.t0 < replay.dur * 1000 + slack;
 }
 
+// Phase 13: which shots this screen has replayed. Every shot has one id from the host (its shot number,
+// on its hole). The 'shot' message and the state both carry it with the flight, and they can arrive in
+// either order: whichever comes first starts the replay, and the other is ignored. seen: a Set.
+export function firstSight(seen, holeIdx, id) {
+  if (id == null) return false;
+  const key = `${holeIdx}:${id}`;
+  if (seen.has(key)) return false;
+  seen.add(key); return true;
+}
+
 // The hole state each player is shown with: the newest, except the player whose shot is held,
 // who keeps what they had before it. prev: the shown copies (or nulls), H.hs: the newest.
 export function shownHoles(prev, hs, heldPid) {

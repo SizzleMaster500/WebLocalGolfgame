@@ -252,12 +252,16 @@ export function createCourse(E) {
     net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: pubR() }); });
     net.on('presence', m => applyPresence(m.p ? decodePres(m.p) : m));
     net.on('shot', (m, from) => {
-      if (net.isHost && C.H && C.world) { // the host checks the shot and applies the rules
-        const rp = C.R.players[m.pid];
+      if (net.isHost) { // a guest's shot: the host checks it, applies the rules and gives it its id
+        const rp = C.H && C.world && C.R.players[m.pid];
         // a charged shot only counts if they have a charge left (the host keeps the count)
-        if (rp && rp.owner === from && useCharge(m.pid, m.res) && RS.applyShot(C.H, C.R, C.world, m.pid, m.res, Date.now())) commit();
+        if (rp && rp.owner === from && useCharge(m.pid, m.res) && RS.applyShot(C.H, C.R, C.world, m.pid, m.res, Date.now())) {
+          const id = C.H.shotNo; replayShot(id, m.pid, m.res); // (before the state is shown here, so its result waits)
+          commit(); send('shot', { pid: m.pid, res: m.res, id });
+        }
+        return;
       }
-      remoteShot(m);
+      replayShot(m.id, m.pid, m.res);
     });
     // a guest asks; the host checks it's really theirs, then decides
     net.on('req', (m, from) => {
@@ -338,12 +342,20 @@ export function createCourse(E) {
 
   // a shot hit on another computer: play it back here
   // (the replay is only a picture: whose turn it is comes from the state, never from here)
+  // Phase 13: every shot has one id from the host (its shot number on the hole). The 'shot' message and
+  // the state both carry it with the flight, in either order; whichever arrives first starts the replay
+  // (once), and the result waits for it (present). Never guessed.
+  function replayShot(id, pid, res) {
+    const p = C.P[pid]; if (!p || mine(p) || !C.world || !res || !res.samples) return;
+    if (!SHOW.firstSight(C.seenShots || (C.seenShots = new Set()), C.shown.holeIdx, id)) return;
+    remoteShot({ pid, res, id });
+  }
   function remoteShot(m) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
     C.hush = false;
     if (game.state === 'aim' || game.state === 'address') E.exitAddress();
     E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
-    C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + (C.H && C.H.shot && C.H.shot.pid === p.id && C.H.phase === 'shotInFlight' ? 0 : 1), t0: performance.now(), dur: m.res.duration || 6 };
+    C.replay = { pid: p.id, no: m.id, t0: performance.now(), dur: m.res.duration || 6 };
     noteStrike(p, m.res);
     game.lie = p.hs.lie; game.yaw = m.res.yaw;
     p.golfer.setClub(clubById(m.res.club) || E.club());
@@ -1020,6 +1032,13 @@ export function createCourse(E) {
     C.R = Object.assign(m.R, { hole: null });
     if (holeChanged) { C.R.holeIdx = m.H.holeIdx; startHole(false, { H: m.H }); return; }
     C.H = m.H;
+    // a shot in this state: my own (it's given its id now), or someone else's not seen yet (replay it from here)
+    const sh = C.H.shot;
+    if (sh && C.H.phase === 'shotInFlight') {
+      const r = C.replay, p = C.P[sh.pid];
+      if (p && mine(p)) { if (r && r.pid === sh.pid && r.no == null && !r.done) { r.no = sh.no; SHOW.firstSight(C.seenShots || (C.seenShots = new Set()), C.shown.holeIdx, sh.no); } }
+      else if (sh.res) replayShot(sh.no, sh.pid, sh.res);
+    }
     present();
   }
   // Every computer: show the newest state. Safe to call any time, as often as you like: it only
@@ -1295,13 +1314,15 @@ export function createCourse(E) {
   function onStrike(res) {
     const p = curP(); C.hush = false;
     noteStrike(p, res);
-    C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + 1, t0: performance.now(), dur: res.duration || 6 };
+    // its id comes from the host: here at once, or (a guest) with the host's state
+    C.replay = { pid: p.id, no: null, t0: performance.now(), dur: res.duration || 6 };
     if (isHost()) {
-      if (C.net) send('shot', { pid: p.id, res });
       // on one computer, the replay on this screen ends the pause; online it's the host's clock
-      const used = res.charged && useCharge(p.id, res);
-      if (RS.applyShot(C.H, C.R, C.world, p.id, res, Date.now(), { local: !C.net }) || used) commit();
-    } else { useCharge(p.id, res); send('shot', { pid: p.id, res }, true); } // (shown here straight away; the host's count is the real one)
+      const used = res.charged && useCharge(p.id, res), applied = RS.applyShot(C.H, C.R, C.world, p.id, res, Date.now(), { local: !C.net });
+      if (applied) { C.replay.no = C.H.shotNo; SHOW.firstSight(C.seenShots || (C.seenShots = new Set()), C.shown.holeIdx, C.H.shotNo); }
+      if (applied || used) commit();
+      if (applied && C.net) send('shot', { pid: p.id, res, id: C.H.shotNo });
+    } else { useCharge(p.id, res); send('shot', { pid: p.id, res }); } // to the host, who passes it on with its id (the host's count is the real one)
     setTimeout(() => { if (C.active) E.refreshHUD(); }, 0); // the panel: "ball in the air", once the flight has started
   }
   function noteStrike(p, res) {
@@ -2107,6 +2128,11 @@ export function createCourse(E) {
     const cam = E.camera; projM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(projM);
     for (const q of C.P) {
       const n = q.net; if (!n || mine(q) || q.rag) continue;
+      // their shot is replaying here: they stay where they hit from, in the follow-through, until the
+      // ball has stopped and the result is shown (their own position and pose are ignored till then)
+      if (C.replay && C.replay.pid === q.id && (!C.replay.done || C.heldPid === q.id)) { q.addrK = null; continue; }
+      // a fast travel (a jump of over 30 m): fade in at the new spot, never a sudden pop
+      if (q.tpFade != null) { q.tpFade = Math.min(1, q.tpFade + dt / 0.4); q.golfer.setFade(C.R.players[q.id] && C.R.players[q.id].away ? 0.35 : q.tpFade); if (q.tpFade >= 1) q.tpFade = null; }
       const sm = sampleBuf(q.buf, performance.now() - 100);
       q.golfer.setClubDetail(cam.position.distanceTo(q.golfer.root.position) < 16); // far away: the simple club
       if (q.inCart && n.inCart && n.cid === q.cid) { // driving: the cart follows them
@@ -2117,11 +2143,14 @@ export function createCourse(E) {
       } else if (q.inCart || q.ride != null) { q.x = q.cart.x; q.z = q.cart.z; }
       else if (n.st === 'aim' || n.st === 'address') {
         if (n.club) q.golfer.setClub(clubById(n.club));
+        if (q.addrK == null) { q.addrK = 0; q.addrFrom = q.golfer.root.position.clone(); } // stepping up: ease into place over 0.2 s
         q.golfer.place({ x: q.hs.bx, z: q.hs.bz }, n.yaw, E.visualGround(q.hs.bx, q.hs.bz));
+        if (q.addrK < 1) { q.addrK = Math.min(1, q.addrK + dt / 0.2); const k = q.addrK * q.addrK * (3 - 2 * q.addrK); q.golfer.root.position.lerpVectors(q.addrFrom, q.golfer.root.position, k); }
         // their swing angle arrives 10-20 times a second: ease towards it so the swing looks smooth
         q.alphaSm = q.alphaSm == null ? n.a : q.alphaSm + (n.a - q.alphaSm) * Math.min(1, dt * 18);
         q.golfer.pose(q.alphaSm);
       } else if (n.st !== 'flight' && n.st !== 'rest') {
+        q.addrK = null;
         if (sm) { q.x = sm.x; q.z = sm.z; q.heading = sm.h; } else { q.x = n.x; q.z = n.z; q.heading = n.h; }
         const g = q.golfer; if (g.root.parent !== E.scene) E.scene.add(g.root);
         // their jumps arrive as a counter: play the same jump here so it looks smooth (quieter further away)
@@ -2189,6 +2218,9 @@ export function createCourse(E) {
     if (q.lastDc !== undefined && m.dc > q.lastDc && q.golfer.root.parent) canFall(q, m.dl < 0 ? 0 : m.dl >= 2 ? m.dl - 3 : m.dl, m.dl < 0, m.dl >= 2 || m.dl <= -2);
     q.lastDc = m.dc;
     q.net = m;
+    // a jump of over 30 m is a fast travel: start again from there (no sliding across) and fade in
+    const last = q.buf && q.buf[q.buf.length - 1];
+    if (last && !m.inCart && Math.hypot(m.x - last.x, m.z - last.z) > 30) { q.buf = []; q.tpFade = 0; }
     // keep the last few for smooth movement, about 100 ms behind (see netFrame)
     (q.buf || (q.buf = [])).push({ t: performance.now(), x: m.x, z: m.z, h: m.h, c: m.cart });
     if (q.buf.length > 8) q.buf.shift();

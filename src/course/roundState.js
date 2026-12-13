@@ -102,7 +102,7 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   const mullOffer = H.mull && H.mull.pid === pid && mulligansLeft(R, W, pid) > 0;
   const pause = RESULT_PAUSE + (hs.done ? 1300 : 0) + (mullOffer ? 1700 : 0);
   H.phase = 'shotInFlight';
-  H.shotNo++; H.shot = { pid, no: H.shotNo, kind, pause };
+  H.shotNo++; H.shot = { pid, no: H.shotNo, kind, pause, res: flight(res) }; // (with the flight, so a screen can replay it from the state alone)
   if (isTour(R)) { // the gallery's reaction, worked out once by the host so every screen hears the same
     const p0 = hs.prev, startCup = Math.hypot(p0.x - W.cupX, p0.z - W.cupZ);
     H.shot.react = crowdReaction({ holed: !!res.holed, water: kind === 'water', ob: kind === 'ob', strokes: hs.strokes, par: def.par,
@@ -117,6 +117,8 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   return bump(H);
 }
 
+// What a replay needs of a shot (the path and the events), for the state
+const flight = res => (res && res.samples ? Object.assign({}, res) : null);
 // A shot that only just carried water: water within the last 12 m before where it first landed
 function clearsWater(W, res) {
   if (!res.land || !W.waterAt || res.water) return false;
@@ -128,6 +130,7 @@ function clearsWater(W, res) {
 // The pause after a shot is over: next player (or the end of the hole).
 export function resolveShot(H, R, W, now = 0) {
   if (H.phase !== 'shotInFlight') return false;
+  if (H.shot) delete H.shot.res; // the flight's been seen by now: no need to keep sending it
   H.until = 0; nextTurn(H, R, W, now);
   return bump(H);
 }
