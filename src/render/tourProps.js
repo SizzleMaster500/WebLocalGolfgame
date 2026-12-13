@@ -31,6 +31,15 @@ export class PropBuilder {
     for (let i = 0; i < src.count; i++) uvs.push(u0 + (u1 - u0) * src.getX(i), v0 + (v1 - v0) * src.getY(i));
     return this._push(g, 0xffffff, uvs);
   }
+  // any geometry, already shaped (in the local frame set by at())
+  add(g, color) { return this._push(g, color); }
+  // a printed round face of radius r, facing +z (or -z when back), centred at (x, y, z)
+  disc(r, x, y, z, name, back = false, seg = 32) {
+    const g = new THREE.CircleGeometry(r, seg); if (back) g.rotateY(Math.PI); g.translate(x, y, z);
+    const [u0, v0, u1, v1] = uvOf(name), src = g.attributes.uv, uvs = [];
+    for (let i = 0; i < src.count; i++) uvs.push(u0 + (u1 - u0) * src.getX(i), v0 + (v1 - v0) * src.getY(i));
+    return this._push(g, 0xffffff, uvs);
+  }
   build() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -116,3 +125,53 @@ export function walkerSign(material) {
 }
 
 export function propsMaterial(atlas) { return new THREE.MeshLambertMaterial({ vertexColors: true, map: atlas.texture }); }
+
+// ---------- the Alpine Clockworks clock (our made-up sponsor) ----------
+// A slim dark green post with gold bands on a small base, and a big round clock on top with a face on
+// both sides. The hands are not here: they're one instanced mesh for every clock (clockHands below).
+const GOLD = 0xc9a227, CLOCK_GREEN = 0x1f4e3d;
+export const CLOCK_H = 3.0, CLOCK_R = 0.45;
+export function clockPost(B, x, y, z, yaw) {
+  B.at(x, y, z, yaw);
+  B.box(0.55, 0.14, 0.55, 0, 0.07, 0, 0x2a2f33);
+  B.cyl(0.065, 0.075, CLOCK_H, 0, CLOCK_H / 2, 0, CLOCK_GREEN, 10);
+  for (const h of [0.3, CLOCK_H - 0.25]) B.cyl(0.085, 0.085, 0.08, 0, h, 0, GOLD, 10);
+  const cy = CLOCK_H + CLOCK_R - 0.02;
+  const body = new THREE.CylinderGeometry(CLOCK_R + 0.02, CLOCK_R + 0.02, 0.14, 32); body.rotateX(Math.PI / 2); body.translate(0, cy, 0); B.add(body, CLOCK_GREEN);
+  for (const sd of [1, -1]) {
+    const rim = new THREE.TorusGeometry(CLOCK_R, 0.03, 6, 32); rim.translate(0, cy, sd * 0.07); B.add(rim, GOLD);
+    B.disc(CLOCK_R - 0.015, 0, cy, sd * 0.072, 'dial', sd < 0);
+  }
+  B.cone(0.06, 0.12, 0, cy + CLOCK_R + 0.07, 0, GOLD, 8, 0); // a little gold finial on top
+}
+// The hands of every clock on the hole: hour, minute and second, on both faces, as one instanced mesh.
+// clocks: [{ x, y, z, yaw }]. update(date, seconds) sets them; call it once a second.
+export function clockHands(scene, clocks) {
+  const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0); // a bar from the centre outwards (along +y)
+  const n = clocks.length * 6, mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
+  const black = new THREE.Color(0x111111), red = new THREE.Color(0xc62828);
+  for (let i = 0; i < n; i++) mesh.setColorAt(i, i % 3 === 2 ? red : black);
+  mesh.frustumCulled = false; scene.add(mesh);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  const SIZES = [[0.035, 0.24, 0.012], [0.025, 0.36, 0.012], [0.008, 0.38, 0.008]]; // hour, minute, second: width, length, thickness
+  return {
+    mesh,
+    update(date, seconds) {
+      const h = date.getHours() % 12 + date.getMinutes() / 60, mi = date.getMinutes(), se = date.getSeconds();
+      const ang = [h / 12, mi / 60, se / 60].map(f => f * Math.PI * 2);
+      clocks.forEach((c, k) => {
+        const cy = c.y + CLOCK_H + CLOCK_R - 0.02, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+        for (let side = 0; side < 2; side++) for (let j = 0; j < 3; j++) {
+          const sd = side ? -1 : 1, off = 0.082 + j * 0.006, i = k * 6 + side * 3 + j;
+          // clockwise as seen from each face: the back face turns the other way round its own axis
+          e.set(0, c.yaw + (side ? Math.PI : 0), -ang[j], 'YXZ'); q.setFromEuler(e);
+          const [w, l, t] = SIZES[j], show = j < 2 || seconds;
+          sc.set(show ? w : 0, show ? l : 0, show ? t : 0);
+          m.compose(p.set(c.x + fx * sd * off, cy, c.z + fz * sd * off), q, sc); mesh.setMatrixAt(i, m);
+        }
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose() { scene.remove(mesh); geo.dispose(); mesh.material.dispose(); },
+  };
+}

@@ -84,3 +84,32 @@ test('leaderboard and scoreboard sign text', () => {
   b = boardText(two, tourMatch([], 18, two), 16, over);
   assert.equal(b.sign, 'REED WINS 3 & 2'); assert.equal(b.line, 'Ethan vs Reed · 3 & 2');
 });
+
+test('the walking scoreboard stands off the fairway, green, tee and sand, and never in front of the player', async () => {
+  const { walkerSpot, inFront } = await import('../src/course/gallery.js');
+  let found = 0;
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def, { pin: 0 }), cup = { x: W.cupX, z: W.cupZ };
+    const cases = [{ lie: 'tee', ball: W.tees.championship }, { lie: 'green', ball: { x: W.green.x + 2, z: W.green.z + 1 } }];
+    for (const s of [def.fwStart + 30, W.L * 0.5, W.L * 0.75]) {
+      const q = W.pointOn(s);
+      cases.push({ lie: 'fairway', ball: { x: q.x, z: q.z } });
+      cases.push({ lie: 'rough', ball: { x: q.x + q.dz * (def.fw / 2 + 8), z: q.z - q.dx * (def.fw / 2 + 8) } });
+    }
+    // a bunker: any sand near the green
+    for (let a = 0; a < 6.28; a += 0.2) { const x = W.green.x + Math.sin(a) * 18, z = W.green.z + Math.cos(a) * 18; if (W.surf(x, z) === 'sand') { cases.push({ lie: 'sand', ball: { x, z } }); break; } }
+    for (const c of cases) {
+      const sp = walkerSpot(W, { ball: c.ball, lie: c.lie, tee: 'championship' });
+      if (!sp) continue; // nowhere fits (an island): the walker stays where it was
+      found++;
+      const surf = W.surf(sp.x, sp.z);
+      assert.ok(surf === 'rough' || surf === 'path', `hole ${def.n} ${c.lie}: on ${surf}`);
+      assert.ok(!W.waterAt(sp.x, sp.z), `hole ${def.n} ${c.lie}: in water`);
+      assert.ok(W.greenDist(sp.x, sp.z) >= 5, `hole ${def.n} ${c.lie}: by the green`);
+      const I = W.info(sp.x, sp.z);
+      if (I.s > def.fwStart && I.s < W.L) assert.ok(I.d >= def.fw / 2 + 3, `hole ${def.n} ${c.lie}: ${(I.d - def.fw / 2).toFixed(1)} m from the fairway`);
+      assert.ok(!inFront(c.ball, cup, sp.x, sp.z), `hole ${def.n} ${c.lie}: in front of the player`);
+    }
+  }
+  assert.ok(found > 120, `${found} spots found`);
+});

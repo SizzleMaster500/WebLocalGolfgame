@@ -119,7 +119,7 @@ export function crowdSpots(W, teeName = 'championship', max = CROWD_LEVELS.high)
 // Marshals (2-4 a hole) just inside the ropes, two greenkeepers behind the green with rakes, a
 // parked greens mower by the cart path, a hospitality tent, sponsor boards behind the tee and the
 // green, and two leaderboards. Positions only; the scene builds them (render/tourProps.js).
-export function staffPlan(W, gallery, teeName = 'championship') {
+export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
   const rnd = mulberry32(777 + W.n * 17), t = W.tees[teeName] || W.tees.championship;
   const f = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, r = { x: -f.z, z: f.x }, fwHalf = W.def.fw / 2 * 1.15;
   const g = W.green, ap = W.pointOn(Math.max(0, W.L - 40)), front = Math.atan2(ap.x - g.x, ap.z - g.z);
@@ -193,6 +193,24 @@ export function staffPlan(W, gallery, teeName = 'championship') {
     const a = front + da, x = g.x + Math.sin(a) * (g.r + 24), z = g.z + Math.cos(a) * (g.r + 24);
     if (land(x, z, { tree: 2.5, green: 10 }) && !gallery.stands.some(s => Math.hypot(s.x - x, s.z - z) < 14)) { plan.towers.push({ x, z, yaw: face(x, z, g.x, g.z) }); break; }
   }
+  // the Alpine Clockworks clock: behind the first tee of the round (on the booth's side, out of the line
+  // of play) and by the last green, behind it and to one side. opts: { teeClock, greenClock }
+  plan.clocks = [];
+  const clear = (x, z) => !gallery.spots.some(q => Math.hypot(q.x - x, q.z - z) < 1.1) && !gallery.stands.some(q => Math.hypot(q.x - x, q.z - z) < 14)
+    && !plan.sponsors.some(q => Math.hypot(q.x - x, q.z - z) < 3) && !plan.boards.some(q => Math.hypot(q.x - x, q.z - z) < 4) && !(plan.booth && Math.hypot(plan.booth.x - x, plan.booth.z - z) < 5);
+  if (opts.teeClock) {
+    const side = -(W.def.cart || 1);
+    outer: for (const back of [4, 6, 8, 3]) for (const o of [9, 11, 7, 13]) for (const sd of [side, -side]) {
+      const x = t.x + r.x * sd * (t.hw + o) - f.x * (t.hl / 2 + back), z = t.z + r.z * sd * (t.hw + o) - f.z * (t.hl / 2 + back);
+      if ((land(x, z, { tree: 2, path: 1.5 }) || W.surf(x, z) === 'path') && clear(x, z)) { plan.clocks.push({ x, z, yaw: face(x, z, t.x + f.x * 6, t.z + f.z * 6), at: 'tee' }); break outer; }
+    }
+  }
+  if (opts.greenClock) {
+    outer: for (const da of [2.0, -2.0, 2.4, -2.4, 1.6, -1.6, 2.8, -2.8]) for (const d of [9, 11, 13]) {
+      const a = front + da, x = g.x + Math.sin(a) * (g.r + d), z = g.z + Math.cos(a) * (g.r + d);
+      if (land(x, z, { green: 7, tree: 2 }) && clear(x, z)) { plan.clocks.push({ x, z, yaw: face(x, z, ap.x, ap.z), at: 'green' }); break outer; }
+    }
+  }
   plan.walkerStart = { x: t.x + r.x * (W.def.cart || 1) * 7 + f.x * 8, z: t.z + r.z * (W.def.cart || 1) * 7 + f.z * 8 };
   return plan;
 }
@@ -207,4 +225,54 @@ export function boardText(names, m, thru, over) {
     : names.map((n, i) => ({ n, w: m.wins[i] })).sort((a, b) => b.w - a.w).map(x => `${x.n} ${x.w}`).join(' · ');
   const sub = over ? over.text : thru ? `thru ${thru}${names.length > 2 ? ' · ' + m.text : ''}` : '18 holes · Match Play';
   return { title: 'FAIRWAY FRIENDS MATCH PLAY CHAMPIONSHIP', line, sub, sign };
+}
+
+// ---------- the walking scoreboard ----------
+// Where the volunteer with the status sign stands: with the group but off the playing areas. Only
+// rough (at least 3 m outside the fairway) or the cart path; never on the fairway, green, fringe,
+// tee, sand, water or out of bounds; never in front of the player (within 25 degrees either side of
+// the line to the hole). o: { ball: { x, z } of the player about to play, lie, tee (name), near
+// (where the walker is now, to stay on the same side) }. Returns { x, z, fx, fz } (fx/fz: whom to
+// face), or null if nowhere fits.
+export function walkerSpotOk(W, x, z) {
+  const s = W.surf(x, z);
+  if (s !== 'rough' && s !== 'path') return false;
+  if (W.waterAt(x, z) || W.greenDist(x, z) < 5) return false;
+  const I = W.info(x, z);
+  if (I.s > W.def.fwStart - 10 && I.s < W.L && I.d < W.def.fw / 2 + 3) return false; // 3 m outside the edge of the fairway
+  if (W.trees.some(q => Math.hypot(q.x - x, q.z - z) < 1.8)) return false;
+  return true;
+}
+export function inFront(ball, cup, x, z, deg = 25) {
+  const lx = cup.x - ball.x, lz = cup.z - ball.z, px = x - ball.x, pz = z - ball.z;
+  const ll = Math.hypot(lx, lz) || 1, pl = Math.hypot(px, pz) || 1;
+  return (lx * px + lz * pz) / (ll * pl) > Math.cos(deg * Math.PI / 180);
+}
+export function walkerSpot(W, o) {
+  const cup = { x: W.cupX, z: W.cupZ }, b = o.ball, near = o.near;
+  const ok = (x, z) => walkerSpotOk(W, x, z) && !inFront(b, cup, x, z);
+  const pick = cands => {
+    const good = cands.filter(c => ok(c.x, c.z));
+    if (!good.length) return null;
+    if (near) good.sort((a, c) => (a.rank - c.rank) * 25 + Math.hypot(a.x - near.x, a.z - near.z) - Math.hypot(c.x - near.x, c.z - near.z));
+    return Object.assign(good[0], { fx: b.x, fz: b.z });
+  };
+  // on the tee: beside the tee box, back by the ropes
+  if (o.lie === 'tee') {
+    const t = W.tees[o.tee || 'championship'], f = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, r = { x: -f.z, z: f.x }, c = [];
+    for (const out of [5, 7, 9, 12]) for (const back of [0, -3, 3]) for (const sd of [1, -1]) c.push({ x: t.x + r.x * sd * (t.hw + out) + f.x * back, z: t.z + r.z * sd * (t.hw + out) + f.z * back, rank: out });
+    return pick(c);
+  }
+  // on or by the green: outside it, 5-8 m from its edge, near the player's side
+  const g = W.green;
+  if (o.lie === 'green' || o.lie === 'fringe' || W.greenDist(b.x, b.z) < 6) {
+    const c = [], R = Math.max(g.rx || g.r, g.rz || g.r);
+    for (let k = 0; k < 24; k++) for (const extra of [6, 7.5, 9, 11]) { const a = k / 24 * Math.PI * 2, x = g.x + Math.sin(a) * (R + extra), z = g.z + Math.cos(a) * (R + extra); const gd = W.greenDist(x, z); if (gd >= 5 && gd <= 9) c.push({ x, z, rank: Math.hypot(x - b.x, z - b.z) / 8 }); }
+    return pick(c);
+  }
+  // everywhere else: level with or a little behind the player, to the side, 6-12 m out (from the middle of a
+  // wide fairway, the nearest rough 3 m past its edge)
+  const lx = cup.x - b.x, lz = cup.z - b.z, l = Math.hypot(lx, lz) || 1, f = { x: lx / l, z: lz / l }, r = { x: -f.z, z: f.x }, c = [];
+  for (const out of [6, 8, 10, 12, 15, 18, 22, 26, 30, 35]) for (const back of [0, 3, 6, 10]) for (const sd of [1, -1]) c.push({ x: b.x + r.x * sd * out - f.x * back, z: b.z + r.z * sd * out - f.z * back, rank: out / 3 + back / 6 });
+  return pick(c);
 }

@@ -604,6 +604,16 @@ export class Golfer {
     if (id === 9 && w > 0.4) { this.rfDev.visible = true; this.can.visible = this.volt.visible = false; }
     this.placeHandBits();
   }
+  // Put one hand (0 left, 1 right) at a point given in world space, the elbow bent naturally; w blends
+  // from the current pose. Used for the caddy's hand on the bag strap or resting on the bag.
+  reachHand(i, world, w = 1) {
+    this.body.updateMatrixWorld(true);
+    const S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+    const A = this.arms[i], T = this.body.worldToLocal(world.clone()), H = A.hand.position.clone().lerp(T, w), sd = i ? 1 : -1;
+    const E = elbow(S, H, new THREE.Vector3(-0.2, -1, sd * 0.8));
+    setLimb(A.upper, S, E, 0.062); setLimb(A.fore, E, H, 0.048); A.elbow.position.copy(E); A.hand.position.copy(H);
+    this.placeHandBits();
+  }
   // The 14 ragdoll points (render/ragdoll.js POINTS order), in world space, from the current pose
   ragdollPoints() {
     this.root.updateMatrixWorld(true);

@@ -13,6 +13,7 @@ export const RECTS = {
   leader: [0, 704, 1024, 160],
   sign: [0, 872, 512, 128],
   cup: [568, 0, 64, 64],
+  dial: [0, 448, 256, 256], // the Alpine Clockworks clock face
 };
 // made-up sponsors: name, colours, small line
 export const SPONSORS = [
@@ -42,6 +43,19 @@ export function createAtlas() {
     g.fillStyle = '#111'; fit(g, 'QUIET', w - 30, 54, '900'); g.fillText('QUIET', x + w / 2, y + h * 0.36); fit(g, 'PLEASE', w - 30, 40, '900'); g.fillText('PLEASE', x + w / 2, y + h * 0.72); }
   { const [x, y, w, h] = RECTS.fftv; g.fillStyle = '#10151c'; g.fillRect(x, y, w, h); g.fillStyle = '#f2c230'; fit(g, 'FF TV', w - 30, 80, '900'); g.fillText('FF TV', x + w / 2, y + h / 2 + 4); }
   { const [x, y, w, h] = RECTS.cup; const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(0.5, '#b9c2cc'); gr.addColorStop(1, '#eef1f4'); g.fillStyle = gr; g.fillRect(x, y, w, h); }
+  // the clock face: white, plain bars (thick at 12, 3, 6 and 9), and the sponsor's name and a mountain-peak logo
+  { const [x, y, w] = RECTS.dial, cx = x + w / 2, cy = y + w / 2, R = w / 2;
+    g.fillStyle = '#ffffff'; g.fillRect(x, y, w, w);
+    g.strokeStyle = '#111'; g.lineCap = 'butt';
+    for (let k = 0; k < 60; k++) {
+      const a = k / 60 * Math.PI * 2, big = k % 15 === 0, hour = k % 5 === 0, r0 = R * (big ? 0.72 : hour ? 0.78 : 0.88), r1 = R * 0.94;
+      g.lineWidth = big ? 9 : hour ? 6 : 2;
+      g.beginPath(); g.moveTo(cx + Math.sin(a) * r0, cy - Math.cos(a) * r0); g.lineTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1); g.stroke();
+    }
+    g.fillStyle = '#1d3557'; g.strokeStyle = '#1d3557'; g.lineWidth = 3; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(cx - 22, cy - 34); g.lineTo(cx - 6, cy - 54); g.lineTo(cx + 2, cy - 44); g.lineTo(cx + 9, cy - 52); g.lineTo(cx + 22, cy - 34); g.stroke(); // the peak
+    fit(g, 'ALPINE CLOCKWORKS', R * 1.0, 15, '800'); g.fillText('ALPINE CLOCKWORKS', cx, cy - 20);
+    fit(g, 'OFFICIAL TIMEKEEPER', R * 0.8, 9, '600'); g.fillText('OFFICIAL TIMEKEEPER', cx, cy + 40); }
   SPONSORS.forEach(([name, bg, fg, sub], i) => {
     const [x, y, w, h] = RECTS['sp' + i];
     g.fillStyle = bg; g.fillRect(x, y, w, h); g.strokeStyle = fg; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, w - 12, h - 12);

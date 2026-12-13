@@ -4,10 +4,10 @@
 // Draw calls: figures, blob shadows, ropes, a grandstand on some holes, the props, the sign: 5-6.
 // All of it is local: worked out from the hole and the round, the same on every screen.
 import * as THREE from 'three';
-import { crowdSpots, staffPlan } from '../course/gallery.js';
+import { crowdSpots, staffPlan, walkerSpot } from '../course/gallery.js';
 import { createCrowd, CROWD_LEVELS } from './crowd.js';
 import { createAtlas } from './tourAtlas.js';
-import { PropBuilder, sponsorBoard, leaderboard, tent, mower, walkerSign, propsMaterial, booth, cameraTower, BOOTH_FLOOR, TOWER_FLOOR } from './tourProps.js';
+import { PropBuilder, sponsorBoard, leaderboard, tent, mower, walkerSign, propsMaterial, booth, cameraTower, BOOTH_FLOOR, TOWER_FLOOR, clockPost, clockHands } from './tourProps.js';
 
 const HIVIS = 0xd7ff1f, KEEPER = 0x2f6f3e, CLUB = 0x1f4e3d;
 const WALK = 1.5; // m/s
@@ -15,7 +15,7 @@ const WALK = 1.5; // m/s
 export function createTourScene(scene, W, opts = {}) {
   const ground = opts.ground || ((x, z) => W.height(x, z)), tee = opts.tee || 'championship';
   const atlas = createAtlas();
-  const gallery = crowdSpots(W, tee), plan = staffPlan(W, gallery, tee);
+  const gallery = crowdSpots(W, tee), plan = staffPlan(W, gallery, tee, { teeClock: opts.teeClock, greenClock: opts.greenClock });
   const staff = [
     ...plan.marshals.map(m => ({ ...m, shirt: HIVIS, pants: 0x2d3748, hold: 2 })),
     ...plan.keepers.map(k => ({ ...k, shirt: KEEPER, pants: 0xc8b68a, hold: 3 })),
@@ -36,6 +36,9 @@ export function createTourScene(scene, W, opts = {}) {
   if (plan.booth) booth(B, plan.booth.x, ground(plan.booth.x, plan.booth.z), plan.booth.z, plan.booth.yaw);
   for (const t of plan.towers) cameraTower(B, t.x, ground(t.x, t.z), t.z, t.yaw);
   if (plan.mower) mower(B, plan.mower.x, ground(plan.mower.x, plan.mower.z), plan.mower.z, plan.mower.yaw);
+  const clocks = plan.clocks.map(c => ({ ...c, y: ground(c.x, c.z) }));
+  for (const c of clocks) clockPost(B, c.x, c.y, c.z, c.yaw);
+  const hands = clocks.length ? clockHands(scene, clocks) : null; let clockSec = -1, clockNear = null;
   if (opts.extraProps) opts.extraProps(B, ground, plan);
   const pmat = propsMaterial(atlas);
   const props = new THREE.Mesh(B.build(), pmat); props.name = 'tourProps'; props.receiveShadow = true;
@@ -43,35 +46,35 @@ export function createTourScene(scene, W, opts = {}) {
   const sign = walkerSign(pmat); scene.add(sign);
 
   const walker = { x: plan.walkerStart.x, z: plan.walkerStart.z, yaw: 0, phase: 0 };
-  const okSpot = (x, z) => W.surf(x, z) !== 'water' && !W.waterAt(x, z) && W.greenDist(x, z) > 3 && W.surf(x, z) !== 'ob';
-  // where the scoreboard walks to: beside the ball being played, out of the line to the hole
-  function walkerTarget(bx, bz) {
-    const dx = W.cupX - bx, dz = W.cupZ - bz, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l;
-    for (const [side, back] of [[1, 4], [-1, 4], [1, 10], [-1, 10]]) {
-      const x = bx + sx * 9 * side - dx / l * back, z = bz + sz * 9 * side - dz / l * back;
-      if (okSpot(x, z)) return { x, z, fx: W.cupX, fz: W.cupZ };
-    }
-    return null;
-  }
-  let target = null;
+  let target = null, lastTurn = null, blocked = false;
+  // water or a green between here and there: no wading across, just appear at the new spot
+  const pathBlocked = (a, b) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 4); for (let i = 1; i < n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n; if (W.waterAt(x, z) || W.greenDist(x, z) < 0) return true; } return false; };
   return {
     crowd, atlas, plan, gallery, props, sign,
-    get drawCalls() { return crowd.drawCalls + 2; },
+    get drawCalls() { return crowd.drawCalls + 2 + (hands ? 1 : 0); },
+    clocks, walker,
     react: k => crowd.react(k),
     setLevel(level) { crowd.setCount(CROWD_LEVELS[level] ?? 0); },
-    // ball: { x, z } being played, or null; board: boardText(); quiet: someone is at address
-    update(dt, time, { quiet, ball, board }) {
+    // ball: { x, z } of the player about to play (or null), lie: its lie, turn: a key that changes with
+    // every turn; board: boardText(); quiet: someone is at address
+    update(dt, time, { quiet, ball, lie, turn, board, tee, cam }) {
       crowd.update(dt, time, quiet);
+      // the clocks: the real local time; the hands move once a second, the second hand only up close
+      if (hands) {
+        const now = new Date(), sec = now.getSeconds(), near = !!cam && clocks.some(c => Math.hypot(c.x - cam.x, c.z - cam.z) < 40);
+        if (sec !== clockSec || near !== clockNear) { clockSec = sec; clockNear = near; hands.update(now, near); }
+      }
       if (board) { atlas.setBoard(board.title, board.line, board.sub); atlas.setSign(board.sign); }
-      if (ball) target = walkerTarget(ball.x, ball.z) || target;
+      // a new spot only between shots: when a new turn starts. Never chasing a ball in the air.
+      if (ball && turn !== lastTurn) { lastTurn = turn; target = walkerSpot(W, { ball, lie, tee, near: walker }) || target; blocked = target ? pathBlocked(walker, target) : false; }
       let bob = 0;
       if (target) {
         const dx = target.x - walker.x, dz = target.z - walker.z, d = Math.hypot(dx, dz);
-        if (d > 90) { walker.x = target.x; walker.z = target.z; } // fast travel: they come along
+        if (d > 90 || (blocked && d > 0.6 && !quiet)) { walker.x = target.x; walker.z = target.z; blocked = false; } // fast travel (or water in the way): they come along
         else if (d > 0.6 && !quiet) {
           const s = Math.min(d, WALK * dt); walker.x += dx / d * s; walker.z += dz / d * s; walker.yaw = Math.atan2(dx, dz);
           walker.phase += dt * 9; bob = 0.03 * Math.abs(Math.sin(walker.phase));
-        } else { const a = Math.atan2(target.fx - walker.x, target.fz - walker.z) - walker.yaw; walker.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 2); } // face the hole
+        } else { const a = Math.atan2(target.fx - walker.x, target.fz - walker.z) - walker.yaw; walker.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 2); } // face the player
       }
       const y = crowd.place(walkerIdx, walker.x, walker.z, walker.yaw, bob);
       // the sign in the right hand, held up
@@ -82,7 +85,7 @@ export function createTourScene(scene, W, opts = {}) {
     obstacles: (x, z, near, out) => crowd.obstacles(x, z, near, out),
     get count() { return crowd.count; },
     dispose() {
-      crowd.dispose(); scene.remove(props); scene.remove(sign);
+      crowd.dispose(); scene.remove(props); scene.remove(sign); if (hands) hands.dispose();
       props.geometry.dispose(); sign.geometry.dispose(); pmat.dispose(); atlas.dispose();
     },
   };

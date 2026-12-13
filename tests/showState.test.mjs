@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { holding, shownHoles, snapshot, shownRound } from '../src/course/showState.js';
+
+const before = [{ strokes: 1, bx: 0, bz: -200, lie: 'fairway', done: false }, { strokes: 1, bx: 5, bz: -180, lie: 'rough', done: false }];
+const after = [{ strokes: 2, bx: 1, bz: -398, lie: 'green', done: true, holed: true }, { strokes: 1, bx: 5, bz: -180, lie: 'rough', done: false }];
+const H = { shotNo: 3, shot: { pid: 0, no: 3 }, hs: after };
+
+test('a result that arrives during the replay of that shot is held', () => {
+  const replay = { pid: 0, no: 3, t0: 1000, dur: 5, done: false };
+  assert.equal(holding(replay, H, 3000), true);
+  const shown = shownHoles(before, H.hs, 0);
+  assert.equal(shown[0].strokes, 1); assert.equal(shown[0].done, false); assert.equal(shown[0].bz, -200);
+  assert.equal(shown[1], shown[1]); assert.deepEqual(shown[1], after[1]);
+});
+test('when the replay ends the new values show', () => {
+  const replay = { pid: 0, no: 3, t0: 1000, dur: 5, done: true };
+  assert.equal(holding(replay, H, 3000), false);
+  const shown = shownHoles(before, H.hs, -1);
+  assert.equal(shown[0].strokes, 2); assert.equal(shown[0].done, true);
+});
+test('a stuck replay lets go after its flight time plus 1 s', () => {
+  const replay = { pid: 0, no: 3, t0: 1000, dur: 5, done: false };
+  assert.equal(holding(replay, H, 1000 + 5900), true);
+  assert.equal(holding(replay, H, 1000 + 6100), false);
+});
+test('a state without the replayed shot yet holds nothing', () => {
+  assert.equal(holding({ pid: 0, no: 4, t0: 0, dur: 5 }, H, 100), false);
+  assert.equal(holding({ pid: 1, no: 3, t0: 0, dur: 5 }, H, 100), false);
+  assert.equal(holding(null, H, 100), false);
+});
+test('the scores and the match status wait too', () => {
+  const R = { setup: {}, players: [{ name: 'Ethan', card: {}, picked: {} }, { name: 'Reed', card: {}, picked: {} }], match: { res: [] } };
+  const snap = snapshot(R);
+  R.players[0].card[1] = 4; R.players[1].card[1] = 5; R.match.res.push({ n: 1, w: 0 });
+  const held = shownRound(R, snap, true);
+  assert.deepEqual(held.players[0].card, {}); assert.equal(held.match.res.length, 0); assert.equal(held.players[0].name, 'Ethan');
+  const now = shownRound(R, snap, false);
+  assert.equal(now.players[0].card[1], 4); assert.equal(now.match.res.length, 1);
+});

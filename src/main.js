@@ -762,6 +762,7 @@ function frame() {
   const putt = isPutt();
   const vel = game.res && game.state === 'flight' ? (() => { const a = samplePath(game.res, game.t), b = samplePath(game.res, game.t + 0.05); return new THREE.Vector3(b[0] - a[0], 0, b[2] - a[2]); })() : null;
   const camBall = (game.state === 'flight' || game.state === 'rest') && rig.mode === 'flight' ? ball.pos : game.pos;
+  window.__dbg.strike = (power, acc = 0) => strike({ power, raw: power, over: false, acc, tempo: 3, backMs: 900, downMs: 300 }); // tests: a swing without the mouse
   window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer; window.__dbg.cart = props.cart; window.__dbg.swingFull = swing.fullPx;
   if (game.mode === 'course') course.frame(dt, time);
   else sg.frame(dt, time);
