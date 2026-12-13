@@ -87,7 +87,7 @@ export function createTourScene(scene, W, opts = {}) {
     distance: (x, z) => crowd.distance(x, z),
     // making room (course/makeRoom.js): see crowd.js
     setBalls: (balls, cup, ok) => crowd.setBalls(balls, cup, ok), setWalkers: list => crowd.setWalkers(list), duck: (x, z) => crowd.duck(x, z),
-    inGallery: (x, z) => crowd.inGallery(x, z), nearSpectators: (x, z, r) => crowd.nearSpectators(x, z, r), people: (x, z) => crowd.people(x, z),
+    inGallery: (x, z) => crowd.inGallery(x, z), nearSpectators: (x, z, r) => crowd.nearSpectators(x, z, r), people: (x, z) => crowd.people(x, z), nearRope: (x, z, r) => crowd.nearRope(x, z, r),
     // what you get a free drop from: the grandstand, the tent, the TV towers, the booth
     structures: structures(gallery, plan),
     obstacles: (x, z, near, out) => crowd.obstacles(x, z, near, out),

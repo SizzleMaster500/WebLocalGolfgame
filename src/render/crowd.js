@@ -316,6 +316,8 @@ export function createCrowd(scene, W, opts = {}) {
     setWalkers: list => room.setWalkers(list),
     duck: (x, z) => room.duck(x, z),
     inGallery: (x, z) => count > 0 && inGallery(room.shown(), ropes, x, z),
+    // within r m of a rope (caddies never stand on one)
+    nearRope: (x, z, r) => ropes.some(([x0, z0, x1, z1]) => { const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / l2)); return Math.hypot(x - x0 - dx * t, z - z0 - dz * t) < r; }),
     nearSpectators: (x, z, r) => count > 0 && room.shown().some(p => Math.hypot(p.x - x, p.z - z) < r),
     // for the physics: the people standing within about 2 m of (x, z) ({ x, z, y }: y where their feet are), or null
     people: (x, z) => room.people(x, z),
