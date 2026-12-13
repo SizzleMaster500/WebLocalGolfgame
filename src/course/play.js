@@ -1888,11 +1888,13 @@ export function createCourse(E) {
   // presence's yaw for someone online), or null
   function atBall(p) {
     if (C.H && C.H.cur === p.id && (mine(p) && myTurn() ? ['aim', 'address', 'flight', 'rest'].includes(game.state) : !!(p.net && ['aim', 'address', 'flight'].includes(p.net.st)))) {
-      const hs = C.H.hs[p.id], W = C.world, t = W.tees[C.R.setup.tee];
+      // the ball as shown here (the rules state already has where the shot will finish while it's in the air)
+      const hs = p.hs || C.H.hs[p.id], W = C.world, t = W.tees[C.R.setup.tee];
       const bx = hs.teedOff ? hs.bx : t.x, bz = hs.teedOff ? hs.bz : t.z;
       let yaw = mine(p) && myTurn() ? game.yaw : p.net && p.net.yaw;
       if (yaw == null || !isFinite(yaw)) yaw = hs.teedOff ? Math.atan2(W.cupX - bx, -(W.cupZ - bz)) : t.yaw;
-      return { x: p.golfer.root.position.x, z: p.golfer.root.position.z, bx, bz, yaw, tee: !hs.teedOff, green: hs.teedOff && hs.lie === 'green' };
+      const st = mine(p) && myTurn() ? game.state : p.net && p.net.st, played = st === 'flight' || st === 'rest'; // the shot's gone: stay put
+      return { x: p.golfer.root.position.x, z: p.golfer.root.position.z, bx, bz, yaw, tee: !hs.teedOff, green: hs.teedOff && hs.lie === 'green', played };
     }
     return null;
   }
@@ -1915,12 +1917,12 @@ export function createCourse(E) {
       const balls = C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done && W.surf(q.hs.bx, q.hs.bz) === 'green').map(q => ({ x: q.hs.bx, z: q.hs.bz }));
       sp = greenSpot({ W, ball, cup: { x: W.cupX, z: W.cupZ }, yaw: ab.yaw, lefty, balls, others, blocked: caddyBlocked });
     } else sp = addressSpot({ W, ball, yaw: ab.yaw, lefty, tee: ab.tee ? W.tees[C.R.setup.tee] : null, others, blocked: caddyBlocked, player: { x: ab.x, z: ab.z } });
-    c.spotKey = key; c.spot = sp;
+    c.spotKey = key; c.spot = sp; c.spotTurn = `${C.H.holeIdx}:${C.H.turnNo}`;
     return sp;
   }
   function caddyFrame(dt, time) {
     caddyWork();
-    const W = C.world, cp = curP(), hab = cp && atBall(cp), hitter = hab && { x: hab.bx, z: hab.bz, yaw: hab.yaw };
+    const W = C.world, cp = curP(), hab = cp && atBall(cp), hitter = hab && !hab.played ? { x: hab.bx, z: hab.bz, yaw: hab.yaw } : null;
     // the players waiting (the ones this screen moves) stand out of the line too: once a turn, as the
     // hitter gets over the ball, anyone within 3 m of it or in the 120 degrees in front steps out to the side
     if (hitter && C.H) {
@@ -1940,7 +1942,7 @@ export function createCourse(E) {
       const pp = p.golfer.root.position, ab = atBall(p);
       let tx, tz, face = null, stop = 0.4;
       if (ab) { // their player is over the ball: across from them, a little back, still and quiet
-        const sp = caddyStandSpot(p, c, ab); tx = sp.x; tz = sp.z; face = sp.face;
+        const sp = ab.played ? (c.spot && c.spotTurn === `${C.H.holeIdx}:${C.H.turnNo}` ? c.spot : { x: c.x, z: c.z, face: c.heading }) : caddyStandSpot(p, c, ab); tx = sp.x; tz = sp.z; face = sp.face;
       } else { // following at 2-3 m
         const dx = pp.x - c.x, dz = pp.z - c.z, d = Math.hypot(dx, dz) || 1;
         if (d < 3.2 && !c.speed) { tx = c.x; tz = c.z; } else { tx = pp.x - dx / d * 2.4; tz = pp.z - dz / d * 2.4; }
