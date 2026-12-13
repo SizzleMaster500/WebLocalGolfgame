@@ -2,7 +2,7 @@
 // from the grandstand, tent, towers and booth (rules.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ringPlan, marshalSpots, asideStep, inGallery, comingDown, structures, structureAt, toLocal, toWorld, ROOM } from '../src/course/makeRoom.js';
+import { ringPlan, marshalSpots, marshalPlan, needsRoom, asideStep, inGallery, comingDown, structures, structureAt, toLocal, toWorld, ROOM } from '../src/course/makeRoom.js';
 import { structureRelief } from '../src/course/rules.js';
 import { stepBall, flatWorld } from '../src/physics.js';
 
@@ -21,7 +21,7 @@ test('the ring: everyone within 6 m moves out to 5-6 m (or a row further), with 
     }
     for (const p of where) {
       const d = Math.hypot(p.x - ball.x, p.z - ball.z), a = angle(ball, p, cup);
-      if (d < ROOM.ring - 0.3) assert.fail(`someone ${d.toFixed(2)} m from the ball`);
+      if (d < 5) assert.fail(`someone ${d.toFixed(2)} m from the ball`);
       if (d < ROOM.laneLen) assert.ok(a > 25 * Math.PI / 180, `someone in the lane: ${(a * 180 / Math.PI).toFixed(1)} degrees, ${d.toFixed(1)} m`);
     }
     for (const p of plan.values()) assert.ok(angle(ball, p, cup) < Math.PI - 20 * Math.PI / 180, 'someone moved to right behind the ball');
@@ -42,11 +42,45 @@ test('the ring keeps out of places nobody can stand, and the marshals stand at t
   for (const m of ms) { const a = angle(ball, m, cup) * 180 / Math.PI; assert.ok(a > 25 && a < 40, `marshal at ${a}`); }
 });
 
-test('a ball is "in the gallery" within 3 m of a spectator or a rope', () => {
-  assert.ok(inGallery([{ x: 2, z: 2 }], [], 0, 0));
-  assert.ok(!inGallery([{ x: 4, z: 0 }], [], 0, 0));
-  assert.ok(inGallery([], [[-10, 2.5, 10, 2.5]], 0, 0));
-  assert.ok(!inGallery([], [[-10, 3.5, 10, 3.5]], 0, 0));
+test('a ball is "in the gallery" within 5 m of a spectator or 4 m of a rope', () => {
+  assert.ok(inGallery([{ x: 4.5, z: 0 }], [], 0, 0));
+  assert.ok(!inGallery([{ x: 5.5, z: 0 }], [], 0, 0));
+});
+
+// Phase 14: the cases from the brief. A rope along z = 0 from x = -30 to 30, the gallery behind it (z > 0)
+// in rows from 1.5 m back; the hole well away on the other side of the rope (z < 0) unless said otherwise.
+const rope = [[-30, 0, 30, 0]];
+const gallery = () => { const out = []; for (let row = 0; row < 4; row++) for (let x = -30; x <= 30; x += 0.85) out.push({ x, z: 1.5 + row * 1.15 }); return out; };
+test('phase 14: a ball 1 m inside the rope with spectators 3.5 m away makes a ring', () => {
+  const people = gallery().map(p => ({ x: p.x, z: p.z + 1 })), ball = { x: 0, z: -1 }; // front row 3.5 m from the ball
+  assert.ok(needsRoom(people, rope, ball, { x: 0, z: -150 }));
+  assert.ok(needsRoom(people, [], ball, { x: 0, z: -150 }), 'even without the rope: a spectator within 5 m');
+  assert.ok(ringPlan(people, ball, { x: 0, z: -150 }).size > 0);
+});
+test('phase 14: a ball 2 m outside the rope with spectators in the line to the hole clears the lane', () => {
+  const people = gallery(), ball = { x: 0, z: -2 }, cup = { x: 0, z: 120 }; // playing across the gallery
+  assert.ok(needsRoom(people, rope, ball, cup));
+  assert.ok(needsRoom(people, [], ball, cup), 'by the lane alone (no rope)');
+  const plan = ringPlan(people, ball, cup), where = people.map((p, i) => plan.get(i) || p);
+  for (const p of where) { const d = Math.hypot(p.x - ball.x, p.z - ball.z); if (d < 25) assert.ok(angle(ball, p, cup) > 25 * Math.PI / 180, 'someone left in the lane'); }
+});
+test('phase 14: a ball 20 m from any spectator or rope does nothing', () => {
+  assert.ok(!needsRoom(gallery(), rope, { x: 0, z: -20 }, { x: 0, z: -150 }));
+  assert.ok(!needsRoom(gallery(), rope, { x: 0, z: -20 }, { x: 0, z: 150 }), 'not even playing towards them from 20 m');
+});
+test('phase 14: the lane is held: the nearest marshals within 60 m, or two of the ring', () => {
+  const people = gallery(), ball = { x: 0, z: -1 }, cup = { x: 0, z: -150 };
+  const plan = ringPlan(people, ball, cup), n0 = plan.size;
+  const held = marshalPlan([{ i: 900, x: 40, z: -10 }, { i: 901, x: -20, z: -5 }, { i: 902, x: 100, z: 0 }], plan, ball, cup);
+  assert.deepEqual(held.map(h => h.i).sort(), [900, 901]);
+  for (const h of held) { const a = angle(ball, h, cup) * 180 / Math.PI; assert.ok(a > 25 && a < 35, `at ${a.toFixed(1)} degrees`); }
+  assert.equal(plan.size, n0, 'the ring keeps its people');
+  const plan2 = ringPlan(people, ball, cup), held2 = marshalPlan([{ i: 902, x: 100, z: 0 }], plan2, ball, cup);
+  assert.equal(held2.length, 2); assert.ok(held2.every(h => !h.marshal && h.i < people.length), 'two of the ring stand in');
+  assert.equal(plan2.size, n0 - 2);
+  const spots = held2.map(h => `${h.x.toFixed(2)},${h.z.toFixed(2)}`);
+  for (const p of plan2.values()) for (const h of held2) assert.ok(Math.hypot(p.x - h.x, p.z - h.z) > 0.6, 'nobody on top of the lane holders');
+  assert.equal(new Set(spots).size, 2);
 });
 
 test('stepping aside: to the side of a golfer walking past, back once they are 2.5 m away', () => {

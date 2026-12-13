@@ -1,9 +1,11 @@
 // makeRoom.js: how the Tour Match Play gallery makes room (no three.js, so it can be tested).
 // - "Fore!": a shot coming down within 10 m of spectators; the ones near where it comes down duck.
-// - The ring: a ball at rest in or near the gallery (within 3 m of a spectator or a rope). Spectators
+// - The ring: a ball at rest in or near the gallery (within 4 m of a rope or 5 m of a spectator, or with
+//   anyone within 6 m in the lane to the hole or the swing space behind the ball: needsRoom). Spectators
 //   within 6 m walk out to a loose ring 5-6 m from it, leaving an open lane towards the hole (30 degrees
 //   each side, so at least 25 clear) and a gap behind the ball for the swing; anyone standing in the lane
-//   further out (up to 25 m) steps to its edge. Two marshals stand at the edges of the lane.
+//   further out (up to 25 m, no further than the hole) steps to its edge. Two marshals (from within
+//   60 m; if there aren't any, two of the ring) stand at the edges of the lane: marshalPlan.
 // - Stepping aside: a spectator within 1.5 m of a golfer walking past steps 1.2 m to the side.
 // - Free drops from the grandstand, the hospitality tent, the TV towers and the commentary booth
 //   (the structures; rules.js structureRelief does the drop).
@@ -19,7 +21,10 @@ export const ROOM = {
   lane: 30 * Math.PI / 180, // the lane towards the hole, each side (at least 25 degrees stays clear)
   laneLen: 25,             // m: how far out people move out of the lane
   back: 22 * Math.PI / 180, // the gap behind the ball, each side
-  gallery: 3,              // m: a ball this close to a spectator or a rope is "in the gallery"
+  rope: 4,                 // m: a ball this close to a rope is "in the gallery"
+  gallery: 5,              // m: ... or this close to a spectator
+  swing: 3.5,              // m: the swing space behind the ball
+  marshals: 60,            // m: marshals this close come over
   fore: 10,                // m: "Fore!" when a shot comes down this close to spectators
   duck: 13,                // m: the spectators who duck
   aside: 1.5,              // m: a golfer this close makes a spectator step aside
@@ -40,24 +45,37 @@ function segDist(x, z, x0, z0, x1, z1) {
   return Math.hypot(x - x0 - dx * k, z - z0 - dz * k);
 }
 
+// Does a ball at rest need room made round it? In or by the gallery (4 m from a rope, 5 m from a spectator),
+// or someone within 6 m in the lane to the hole or the swing space behind the ball.
+export function needsRoom(people, ropes, ball, cup) {
+  for (const [x0, z0, x1, z1] of ropes || []) if (segDist(ball.x, ball.z, x0, z0, x1, z1) < ROOM.rope) return true;
+  const pin = Math.atan2(cup.x - ball.x, cup.z - ball.z);
+  for (const p of people) {
+    const dx = p.x - ball.x, dz = p.z - ball.z; if (Math.abs(dx) > ROOM.near || Math.abs(dz) > ROOM.near) continue;
+    const d = Math.hypot(dx, dz); if (d < ROOM.gallery) return true;
+    if (d < ROOM.near) { const rel = Math.abs(wrap(Math.atan2(dx, dz) - pin)); if (rel < ROOM.lane || (rel > Math.PI - ROOM.back && d < ROOM.swing + 1)) return true; }
+  }
+  return false;
+}
+
 // The ring round a ball. people: [{ x, z }] (index = the spectator's), ball, cup: { x, z }.
 // ok(x, z): false where nobody can stand (water). Returns a Map: index -> { x, z } (where they go).
 export function ringPlan(people, ball, cup, ok = () => true) {
   const out = new Map(), pin = Math.atan2(cup.x - ball.x, cup.z - ball.z);
   const rnd = mulberry32((Math.round(ball.x * 10) * 73856093) ^ (Math.round(ball.z * 10) * 19349663));
-  const ring = [], lane = [];
+  const ring = [], lane = [], laneLen = Math.min(ROOM.laneLen, Math.hypot(cup.x - ball.x, cup.z - ball.z) + 2);
   people.forEach((p, i) => {
     const dx = p.x - ball.x, dz = p.z - ball.z;
     if (Math.abs(dx) > ROOM.laneLen || Math.abs(dz) > ROOM.laneLen) return;
     const d = Math.hypot(dx, dz), rel = wrap(Math.atan2(dx, dz) - pin);
     if (d < ROOM.near) ring.push({ i, rel, d });
-    else if (d < ROOM.laneLen && Math.abs(rel) < ROOM.lane + 0.03) lane.push({ i, rel, d });
+    else if (d < laneLen && Math.abs(rel) < ROOM.lane + 0.03) lane.push({ i, rel, d });
   });
   // the ring: rows of slots from the lane's edge round to the gap behind, each side; each person takes the
   // nearest free slot to where they'd like to be (their own direction from the ball), front row first.
   // People further out in the lane use the same rows (at their own distance), so nobody ends up on
   // top of anybody else.
-  const lo = ROOM.lane + 0.06, hi = Math.PI - ROOM.back, used = new Set();
+  const lo = ROOM.lane + 0.18, hi = Math.PI - ROOM.back, used = new Set(); // (the lane edge itself is the marshals')
   const place = (q, row0, rows, want) => {
     const side = q.rel > 0.001 ? 1 : q.rel < -0.001 ? -1 : (rnd() < 0.5 ? -1 : 1);
     for (let row = row0; row < row0 + rows; row++) {
@@ -76,10 +94,26 @@ export function ringPlan(people, ball, cup, ok = () => true) {
   for (const q of lane) place(q, Math.max(0, Math.round((q.d - ROOM.ring) / ROOM.row)), 4, lo);
   return out;
 }
-// where the two marshals stand: at the edges of the lane, just inside the ring
+// where the two marshals stand: at the edges of the lane, just inside the ring, side-on to the lane and
+// facing out towards the crowd (yaw: the way they face)
 export function marshalSpots(ball, cup) {
-  const pin = Math.atan2(cup.x - ball.x, cup.z - ball.z), r = ROOM.ring - 0.4;
-  return [1, -1].map(sd => { const a = pin + sd * (ROOM.lane + 0.04); return { x: ball.x + dirX(a) * r, z: ball.z + dirZ(a) * r, yaw: wrap(a + Math.PI) }; });
+  const pin = Math.atan2(cup.x - ball.x, cup.z - ball.z), r = ROOM.ring;
+  return [1, -1].map(sd => { const a = pin + sd * (ROOM.lane + 0.04); return { x: ball.x + dirX(a) * r, z: ball.z + dirZ(a) * r, yaw: wrap(a + sd * 1.2) }; });
+}
+// Who holds the lane: the two marshals nearest the ball within 60 m (marshals: [{ i, x, z }]); for any spot
+// left over, the person from the ring (plan: ringPlan's Map) standing nearest it. Returns [{ i, x, z, yaw,
+// marshal }] and takes those ring people out of plan.
+export function marshalPlan(marshals, plan, ball, cup, ok = () => true) {
+  const spots = marshalSpots(ball, cup).filter(t => ok(t.x, t.z)), out = [];
+  const near = marshals.filter(m => Math.hypot(m.x - ball.x, m.z - ball.z) < ROOM.marshals)
+    .sort((a, b) => Math.hypot(a.x - ball.x, a.z - ball.z) - Math.hypot(b.x - ball.x, b.z - ball.z) || a.i - b.i);
+  spots.forEach((t, k) => {
+    if (near[k]) { out.push(Object.assign({ i: near[k].i, marshal: true }, t)); return; }
+    let best = null, bd = Infinity;
+    for (const [i, p] of plan) { const d = Math.hypot(p.x - t.x, p.z - t.z); if (d < bd) { bd = d; best = i; } }
+    if (best != null) { plan.delete(best); out.push(Object.assign({ i: best, marshal: false }, t)); }
+  });
+  return out;
 }
 
 // A golfer near a spectator: the step to the side, { dx, dz }, or null when they're far enough away.

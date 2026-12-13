@@ -1192,6 +1192,7 @@ export function createCourse(E) {
       `me: ${n ? n.id : 'local'} (${!n ? 'one computer' : n.isHost ? 'host' : 'guest'})`,
       `seq ${H ? H.seq : '-'}  hole ${H ? H.n : '-'}  phase ${H ? H.phase : '-'}  turn ${who}  shown ${C.cur >= 0 && C.P[C.cur] ? C.P[C.cur].name : '-'}`,
       n && !n.isHost ? `ping ${C.ping != null ? C.ping + ' ms' : '...'}  last state ${C.lastStateAt ? ((now - C.lastStateAt) / 1000).toFixed(1) + ' s ago' : '-'}` : n ? `guests ${n.conns.size} (fast ${n.fast.size})` : '',
+      C.crowd ? `gallery: ${Object.entries(C.crowd.crowd.roomDebug()).map(([k, v]) => `${k} ${v}`).join('  ')}` : '',
       ...(n ? n.log.slice().reverse().map(([t, d, ty]) => `${((now - t) / 1000).toFixed(1).padStart(5)} s  ${d === 'in' ? '<-' : '->'} ${ty}`) : []),
     ].join('\n');
   }, 250);
