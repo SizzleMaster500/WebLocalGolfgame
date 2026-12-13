@@ -127,26 +127,45 @@ export const SPIN = { base: 13.275, q: 0.511, loftPow: 0.651, powPow: 1.21, bite
   topCut: 0.3, topGrip: 0.008, topBoost: 0.031, flierGrip: 1, roughLoft: 1.3, roughSlope: 0.5, roughLaunch: 0.967, roughQ: 0.72, min: 0.05 };
 
 // ---------- collisions ----------
-function trunk(b, dx, dz) {
+// A trunk is 0.35 m round. A ball that gets inside is put back outside (with a centimetre to spare) and
+// bounces off; it counts as a tree hit at most once per trunk every 0.3 s. A ball that's pressed against
+// a trunk and hardly moves (under 5 cm in 0.5 s, say rolling into it down a slope) stops there.
+const TRUNK_R = 0.35, BALL_RAD = 0.021, TRUNK_OUT = TRUNK_R + BALL_RAD + 0.01;
+function trunk(b, dx, dz, t) {
   const hd = Math.hypot(dx, dz);
-  if (hd < 0.35 && hd > 1e-6) {
+  if (hd < TRUNK_OUT + 0.02 && b.mode === 'roll') { // touching: is it stuck there?
+    const st = b.stuckAt;
+    if (!st || st.tree !== t) b.stuckAt = { tree: t, x: b.x, z: b.z, t: b.t };
+    else if (b.t - st.t >= 0.5) {
+      if (Math.hypot(b.x - st.x, b.z - st.z) < 0.05) { b.vx = b.vz = 0; b.mode = 'rest'; b.stuck = true; return; }
+      b.stuckAt = { tree: t, x: b.x, z: b.z, t: b.t };
+    }
+  }
+  if (hd < TRUNK_R && hd > 1e-6) {
     const nx = dx / hd, nz = dz / hd, vd = b.vx * nx + b.vz * nz;
-    if (vd < 0) { b.vx -= 1.5 * vd * nx; b.vz -= 1.5 * vd * nz; b.vx *= 0.6; b.vz *= 0.6; b.treeHits = (b.treeHits || 0) + 1; b.ev = 'tree'; }
+    b.x = t.x + nx * TRUNK_OUT; b.z = t.z + nz * TRUNK_OUT; // back outside the trunk
+    if (vd < 0) {
+      b.vx -= 1.5 * vd * nx; b.vz -= 1.5 * vd * nz; b.vx *= 0.6; b.vz *= 0.6;
+      const last = b.trunkHits && b.trunkHits.get(t);
+      if (last === undefined || b.t - last >= 0.3) { (b.trunkHits || (b.trunkHits = new Map())).set(t, b.t); b.treeHits = (b.treeHits || 0) + 1; b.ev = 'tree'; }
+    }
   }
 }
+// The canopy: one hit per tree per shot. A ball only counts as out of a canopy once it's 0.3 m clear of
+// it, so it can't flicker in and out at the edge.
 function treeHit(b, H, rng) {
   for (const t of H.trees) {
-    const dx = b.x - t.x, dz = b.z - t.z;
-    if (dx > t.cr || dx < -t.cr || dz > t.cr || dz < -t.cr) { if (b.inTree === t) b.inTree = null; continue; }
-    const dy = b.y - (t.y + t.cy);
-    if (dx * dx + dy * dy + dz * dz < t.cr * t.cr) {
-      if (b.inTree !== t) {
-        b.inTree = t; b.treeHits = (b.treeHits || 0) + 1; b.ev = 'tree';
+    const dx = b.x - t.x, dz = b.z - t.z, out = t.cr + 0.3;
+    if (dx > out || dx < -out || dz > out || dz < -out) { if (b.inTree === t) b.inTree = null; continue; }
+    const dy = b.y - (t.y + t.cy), d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < t.cr * t.cr) {
+      if (b.inTree !== t && !(b.canopies && b.canopies.has(t))) {
+        b.inTree = t; (b.canopies || (b.canopies = new Set())).add(t); b.treeHits = (b.treeHits || 0) + 1; b.ev = 'tree';
         const k = 0.2 + rng() * 0.25, a = (rng() - 0.5) * 2.5, c = Math.cos(a), s = Math.sin(a);
         const vx = b.vx * c - b.vz * s, vz = b.vx * s + b.vz * c; b.vx = vx * k; b.vz = vz * k; b.vy *= k * 0.5;
       }
-    } else if (b.inTree === t) b.inTree = null;
-    if (b.y < t.y + t.cy) trunk(b, dx, dz);
+    } else if (b.inTree === t && d2 > out * out) b.inTree = null;
+    if (b.y < t.y + t.cy && Math.abs(dx) < 0.6 && Math.abs(dz) < 0.6) trunk(b, dx, dz, t);
   }
 }
 const hasCup = H => (H.cupX !== undefined && H.cupX !== null) || !!(H.cups && H.cups.length);
@@ -211,7 +230,7 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
     const nvx = b.vx + ax * dt, nvz = b.vz + az * dt;
     if (!spinning && (sp < 0.02 || nvx * b.vx + nvz * b.vz < 0) && slopeA < mu * G) { b.vx = b.vz = 0; b.mode = 'rest'; b.y = H.height(b.x, b.z); return; }
     b.vx = nvx; b.vz = nvz; b.x += b.vx * dt; b.z += b.vz * dt; b.y = H.height(b.x, b.z); b.t += dt;
-    if (H.trees) for (const t of H.trees) { const dx = b.x - t.x, dz = b.z - t.z; if (Math.abs(dx) < 0.4 && Math.abs(dz) < 0.4) trunk(b, dx, dz); }
+    if (H.trees) for (const t of H.trees) { const dx = b.x - t.x, dz = b.z - t.z; if (Math.abs(dx) < 0.45 && Math.abs(dz) < 0.45) { trunk(b, dx, dz, t); if (b.mode === 'rest') { b.y = H.height(b.x, b.z); return; } } }
     if (hasCup(H)) {
       const c = nearCup(H, b.x, b.z), d = c.d;
       if (d < CUP_R) {

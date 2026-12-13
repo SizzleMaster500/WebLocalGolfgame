@@ -18,6 +18,8 @@ export const DEFAULTS = {
   swingSens: 'medium',     // live club sensitivity: 'low' (more mouse travel), 'medium', 'high' (the first Part A feel)
   quality: 'auto',         // 'auto' (adjusts itself to keep the game smooth), 'low', 'medium', 'high'
   sound: true,
+  crowdVolume: 100,        // Options → Sound: the crowd (murmur, applause, voices), 0-100 %
+  ambienceVolume: 100,     // Options → Sound: the wind and the birds, 0-100 %
   wind: true,
   name: 'Player 1',
   color: '#e8412c',

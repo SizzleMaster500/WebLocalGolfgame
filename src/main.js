@@ -600,7 +600,7 @@ function toggleUnits() { setSetting('units', settings.units === 'metres' ? 'yard
 function openOptions() { exitAddress(); UI.showOptions(() => { UI.closeOv(); }); }
 
 // ---------- settings changes ----------
-function applySoundSetting() { SFX.setMuted(!settings.sound); $('btnMute').innerHTML = settings.sound ? '&#x1F50A;' : '&#x1F507;'; }
+function applySoundSetting() { SFX.setMuted(!settings.sound); SFX.setVolumes((settings.crowdVolume ?? 100) / 100, (settings.ambienceVolume ?? 100) / 100); $('btnMute').innerHTML = settings.sound ? '&#x1F50A;' : '&#x1F507;'; }
 onSettingsChange((k) => {
   if (k === 'controlHints') refreshHints();
   if (k === 'units') { props.setUnits(settings.units); drawDispersion(); UI.refreshCarryCard(); }
@@ -610,7 +610,7 @@ onSettingsChange((k) => {
   if (k === 'handed') { rangeGolfer.setHanded(settings.handed); if (game.mode === 'range') { game.handed = settings.handed; placeGolfer(); pathKey = ''; } }
   if (k === 'color') { rangeGolfer.setColors(settings.color); if (game.mode === 'range') game.color = settings.color; }
   if (k === 'bag') { const cur = club().id; game.bag = getBag(); const i = game.bag.findIndex(c => c.id === cur); game.clubIdx = i >= 0 ? i : 0; placeGolfer(); }
-  if (k === 'sound') applySoundSetting();
+  if (k === 'sound' || k === 'crowdVolume' || k === 'ambienceVolume') applySoundSetting();
   if (k === 'wind') newWind();
   if (k === 'showFps') $('fps').classList.toggle('hidden', !settings.showFps);
   if (game.state !== 'menu') refreshHUD();

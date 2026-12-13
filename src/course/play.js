@@ -1780,7 +1780,10 @@ export function createCourse(E) {
     C.crowd.update(dt, time, { quiet, ball: sh ? (sh.teedOff ? { x: sh.bx, z: sh.bz } : W0tee()) : null, lie: sh ? (sh.teedOff ? sh.lie : 'tee') : null,
       turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position, speaker: TV.speaker(),
       board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over) });
-    SFX.setCrowdMurmur(C.crowd.count && !UI.ovOpen() ? (quiet ? 0 : (0.25 + C.crowd.count / 1000) * crowdGain()) : 0);
+    // the murmur: silent from address to the strike, fading out with the distance to the nearest spectators
+    // (nothing past 60 m), a little lower while a ball is in the air
+    const near = C.crowd.count ? Math.max(0, 1 - C.crowd.distance(E.camera.position.x, E.camera.position.z) / 60) : 0;
+    SFX.setCrowdMurmur(C.crowd.count && !UI.ovOpen() && !quiet ? (0.25 + C.crowd.count / 1000) * near * (game.state === 'flight' ? 0.6 : 1) : 0);
     // a long putt tracking towards the hole: the crowd's "oohhh" rises as it gets closer
     const r = game.state === 'flight' && game.res, W = C.world;
     if (r && r.lie === 'green' && C.crowd.count && r.samples) {

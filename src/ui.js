@@ -80,6 +80,8 @@ export function showOptions(back) {
   <label><span>Caddy advice (Tour Match Play)</span>${seg('oCaddy', settings.caddyAdvice !== false, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Commentary voice (Tour Match Play)</span>${seg('oVoice', !!settings.commentaryVoice, [['false', 'Off'], ['true', 'On']])}</label>
   <label><span>Sound</span>${seg('oSound', settings.sound, [['true', 'On'], ['false', 'Off']])}</label>
+  <label><span>Crowd ambience</span><span class="range"><input type="range" id="oCrowdVol" min="0" max="100" step="5" value="${settings.crowdVolume ?? 100}"> <b id="oCrowdVolV">${settings.crowdVolume ?? 100}%</b></span></label>
+  <label><span>Wind &amp; birds</span><span class="range"><input type="range" id="oAmbVol" min="0" max="100" step="5" value="${settings.ambienceVolume ?? 100}"> <b id="oAmbVolV">${settings.ambienceVolume ?? 100}%</b></span></label>
   <label><span>Wind (range)</span>${seg('oWind', settings.wind, [['true', 'On'], ['false', 'Calm']])}</label>
   <label><span>Show FPS</span>${seg('oFps', settings.showFps, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Camera follows the ball</span>${seg('oFollow', settings.followBall, [['true', 'On'], ['false', 'Off']])}</label>
@@ -99,6 +101,7 @@ export function showOptions(back) {
   $('oColors').querySelectorAll('.swatch').forEach(b => b.onclick = () => {
     $('oColors').querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); b.classList.add('on'); setSetting('color', b.dataset.c);
   });
+  for (const [id, key] of [['oCrowdVol', 'crowdVolume'], ['oAmbVol', 'ambienceVolume']]) $(id).oninput = e => { $(id + 'V').textContent = e.target.value + '%'; setSetting(key, +e.target.value); };
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
   bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice', v => v === 'true'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oHints', 'controlHints');
   const bagMsg = () => {
