@@ -5,6 +5,7 @@
 // All of it is local: worked out from the hole and the round, the same on every screen.
 import * as THREE from 'three';
 import { crowdSpots, staffPlan, walkerSpot } from '../course/gallery.js';
+import { structures } from '../course/makeRoom.js';
 import { createCrowd, CROWD_LEVELS } from './crowd.js';
 import { createAtlas } from './tourAtlas.js';
 import { createCommentators } from './commentators.js';
@@ -84,6 +85,11 @@ export function createTourScene(scene, W, opts = {}) {
       sign.position.set(walker.x - 0.3 * c + 0.35 * s, y + 0.15, walker.z + 0.3 * s + 0.35 * c); sign.rotation.y = walker.yaw;
     },
     distance: (x, z) => crowd.distance(x, z),
+    // making room (course/makeRoom.js): see crowd.js
+    setBalls: (balls, cup, ok) => crowd.setBalls(balls, cup, ok), setWalkers: list => crowd.setWalkers(list), duck: (x, z) => crowd.duck(x, z),
+    inGallery: (x, z) => crowd.inGallery(x, z), nearSpectators: (x, z, r) => crowd.nearSpectators(x, z, r), people: (x, z) => crowd.people(x, z),
+    // what you get a free drop from: the grandstand, the tent, the TV towers, the booth
+    structures: structures(gallery, plan),
     obstacles: (x, z, near, out) => crowd.obstacles(x, z, near, out),
     get count() { return crowd.count; },
     dispose() {

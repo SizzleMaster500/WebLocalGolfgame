@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../physics.js';
 
 import { crowdSpots, CROWD_LEVELS } from '../course/gallery.js';
+import { ringPlan, marshalSpots, asideStep, inGallery, peopleNear, ROOM } from '../course/makeRoom.js';
 import { uvOf } from './tourAtlas.js';
 export { CROWD_LEVELS };
 const FAR = 160;              // m: figures beyond this aren't drawn
@@ -83,6 +84,7 @@ attribute float ff;
 attribute vec3 aShirt;
 attribute vec3 aPants;
 attribute vec4 aInfo; // seed, what they hold (0 nothing, 1 phone, 2 marshal's paddle, 3 rake, 4 a sign pole), skin, lift
+attribute vec4 aOff;  // making room (makeRoom.js): where they've moved to (x, y, z, in metres) and how far they duck (w, 0..1)
 uniform float uTime, uMood, uMoodT, uQuiet, uFar;
 varying vec3 vFF;
 mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
@@ -121,10 +123,12 @@ const VERT_POSE = /* glsl */`
   } else if (uMood > 4.5) { // aww: hands on the head
     aL = mix(aL, 2.45, k); aR = mix(aR, 2.45, k); bL = mix(bL, -0.52, k); bR = mix(bR, -0.52, k);
   }
-  float head = (1.0 - still) * 0.7 * pow(sin(uTime * 0.21 + seed * 40.0), 3.0);
+  float duck = aOff.w * (1.0 - staff); // "Fore!": crouch with the hands over the head
+  aL = mix(aL, 2.5, duck); aR = mix(aR, 2.5, duck); bL = mix(bL, -0.55, duck); bR = mix(bR, -0.55, duck);
+  float head = (1.0 - still) * 0.7 * pow(sin(uTime * 0.21 + seed * 40.0), 3.0) * (1.0 - duck) + 0.5 * duck;
   mat3 R = mat3(1.0);
   vec3 pivot = vec3(0.0);
-  if (partF > 0.5 && partF < 1.5) { R = rotY(head); pivot = vec3(0.0, 1.5, 0.0); }
+  if (partF > 0.5 && partF < 1.5) { R = duck > 0.0 ? rotX(head) : rotY(head); pivot = vec3(0.0, 1.5, 0.0); }
   else if ((partF > 1.5 && partF < 2.5) || (partF > 4.5 && partF < 5.5)) { R = rotX(-aL) * rotZ(bL); pivot = vec3(0.26, 1.42, 0.0); }
   else if (partF > 2.5) { R = rotX(-aR) * rotZ(-bR); pivot = vec3(-0.26, 1.42, 0.0); }
 `;
@@ -141,17 +145,25 @@ function crowdMaterial(map) {
     sh.vertexShader = VERT_HEAD + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `${VERT_POSE}\n  vec3 objectNormal = R * vec3(normal);\n  #ifdef USE_TANGENT\n  vec3 objectTangent = vec3(tangent.xyz);\n  #endif`)
       .replace('#include <begin_vertex>', `vec3 transformed = pivot + R * (position - pivot);
-  transformed.y += hop + aInfo.w;
+  transformed.y = transformed.y * (1.0 - 0.3 * duck) + hop + aInfo.w;
   if ((partF > 3.5 && partF < 4.5 && abs(hold - 1.0) > 0.5) || (partF > 4.5 && partF < 5.5 && abs(hold - 2.0) > 0.5) || (partF > 5.5 && abs(hold - 3.0) > 0.5)) transformed = vec3(0.0); // only holders have the thing
   ${VERT_COLOUR}
-  { vec4 o = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  { vec4 o = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); o.xyz += aOff.xyz;
     vec4 cp = projectionMatrix * viewMatrix * o;
     bool off = cp.w > 0.0 && (abs(cp.x) > cp.w * 1.15 + 2.0 || abs(cp.y) > cp.w * 1.2 + 2.0);
     if (distance(o.xyz, cameraPosition) > uFar || cp.w < -2.0 || off) transformed = vec3(0.0); }`);
+    sh.vertexShader = moved(sh.vertexShader);
     sh.fragmentShader = 'varying vec3 vFF;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vFF;');
   };
-  m.customProgramCacheKey = () => 'ff-crowd-2' + (map ? 'm' : '');
+  m.customProgramCacheKey = () => 'ff-crowd-3' + (map ? 'm' : '');
   return m;
+}
+
+// the instance's offset (aOff.xyz) added after its matrix, in the world
+const MOVED = 'mvPosition = instanceMatrix * mvPosition;\n\tmvPosition.xyz += aOff.xyz;';
+function moved(vs) {
+  return vs.replace('mvPosition = instanceMatrix * mvPosition;', MOVED)
+    .replace('worldPosition = instanceMatrix * worldPosition;', 'worldPosition = instanceMatrix * worldPosition;\n\t\tworldPosition.xyz += aOff.xyz;');
 }
 
 // a soft round shadow under each person
@@ -205,8 +217,10 @@ export function createCrowd(scene, W, opts = {}) {
   const shirt = new Float32Array(n * 3), pants = new Float32Array(n * 3), info = new Float32Array(n * 4), c = new THREE.Color();
   const mat = crowdMaterial(opts.atlas && opts.atlas.texture);
   const figs = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
-  const blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.42, 10).rotateX(-Math.PI / 2).translate(0, 0.04, 0),
-    new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), Math.max(1, n));
+  const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  blobMat.onBeforeCompile = sh => { sh.vertexShader = 'attribute vec4 aOff;\n' + moved(sh.vertexShader); };
+  blobMat.customProgramCacheKey = () => 'ff-crowd-blob';
+  const blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.42, 10).rotateX(-Math.PI / 2).translate(0, 0.04, 0), blobMat, Math.max(1, n));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
   const standGround = stands.map(st => ground(st.x, st.z));
   spots.forEach((s, i) => {
@@ -223,6 +237,10 @@ export function createCrowd(scene, W, opts = {}) {
   geo.setAttribute('aShirt', new THREE.InstancedBufferAttribute(shirt, 3));
   geo.setAttribute('aPants', new THREE.InstancedBufferAttribute(pants, 3));
   geo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 4));
+  // making room: each person's offset and duck (all 0 until someone has to move; see room below)
+  const off = new Float32Array(Math.max(1, n) * 4), offAttr = new THREE.InstancedBufferAttribute(off, 4);
+  offAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aOff', offAttr); blobs.geometry.setAttribute('aOff', offAttr);
   figs.instanceMatrix.needsUpdate = true;
   // the blobs share the figures' matrices (a stand's people stand on its steps: no blob, they're lifted)
   blobs.instanceMatrix = figs.instanceMatrix;
@@ -261,10 +279,11 @@ export function createCrowd(scene, W, opts = {}) {
 
   const U = mat.userData.uniforms;
   let count = 0, quietK = 0;
+  const room = makeRoom(spots, E, () => E + count, off, offAttr, ground);
   const api = {
     group, spots, stands, drawCalls: 2 + (segs.length ? 1 : 0) + standMeshes.length,
     get count() { return count; },
-    setCount(k) { count = Math.max(0, Math.min(n - E, k | 0)); figs.count = blobs.count = E + count; group.visible = E + count > 0; ropeMesh.visible = count > 0; for (const m of standMeshes) m.visible = count > 0; },
+    setCount(k) { count = Math.max(0, Math.min(n - E, k | 0)); room.reset(); figs.count = blobs.count = E + count; group.visible = E + count > 0; ropeMesh.visible = count > 0; for (const m of standMeshes) m.visible = count > 0; },
     // move a staff member (the walking scoreboard)
     place(i, x, z, yaw, bob = 0) { const y = ground(x, z) + bob; q.setFromAxisAngle(up, yaw); v.set(x, y, z); sc.set(1, 1, 1); m4.compose(v, q, sc); figs.setMatrixAt(i, m4); figs.instanceMatrix.needsUpdate = true; spots[i].x = x; spots[i].z = z; return y; },
     // the shared mood: 'polite', 'big', 'roar', 'ooh', 'aww'
@@ -272,23 +291,138 @@ export function createCrowd(scene, W, opts = {}) {
     mood() { return U.uMoodT.value < MOOD_LEN[U.uMood.value] ? U.uMood.value : 0; },
     // quiet: 0 (chatting) to 1 (still, at address); it fades over about a second
     update(dt, time, quiet) {
+      room.update(dt);
       U.uTime.value = time; U.uMoodT.value = Math.min(99, U.uMoodT.value + dt);
       quietK += ((quiet ? 1 : 0) - quietK) * Math.min(1, dt * 3); U.uQuiet.value = quietK;
     },
     // metres from (x, z) to the nearest part of the crowd that is showing
     distance(x, z) { if (!count) return Infinity; let d = Infinity; for (const m of mids) d = Math.min(d, Math.hypot(m.x - x, m.z - z)); return Math.max(0, d - 20); },
-    // spectators near (x, z), as circles golfers can't walk through
+    // making room (course/makeRoom.js): balls at rest ([{ x, z }]) and the cup, for the rings; golfers on
+    // foot ([{ id, x, z }]), who people step aside for; "Fore!" (duck near x, z, or stop ducking)
+    setBalls: (balls, cup, ok) => room.setBalls(balls, cup, ok),
+    setWalkers: list => room.setWalkers(list),
+    duck: (x, z) => room.duck(x, z),
+    inGallery: (x, z) => count > 0 && inGallery(room.shown(), ropes, x, z),
+    nearSpectators: (x, z, r) => count > 0 && room.shown().some(p => Math.hypot(p.x - x, p.z - z) < r),
+    // for the physics: the people standing within about 2 m of (x, z) ({ x, z, y }: y where their feet are), or null
+    people: (x, z) => room.people(x, z),
+    roomDebug: () => room.debug(),
+    // spectators near (x, z), as circles golfers can't walk through (not used now: they step aside)
     obstacles(x, z, near, out) {
       for (let i = 0; i < E + count; i++) { const s = spots[i]; if (s.zone !== 'stand' && Math.abs(s.x - x) < near && Math.abs(s.z - z) < near) out.push({ x: s.x, z: s.z, r: 0.3, name: 'a spectator' }); }
       return out;
     },
     dispose() {
       scene.remove(group);
-      geo.dispose(); mat.dispose(); blobs.geometry.dispose(); blobs.material.dispose();
+      geo.dispose(); mat.dispose(); blobs.geometry.dispose(); blobMat.dispose();
       ropeMesh.geometry.dispose(); ropeMesh.material.dispose();
       for (const m of standMeshes) { m.geometry.dispose(); m.material.dispose(); }
     },
   };
   api.setCount(CROWD_LEVELS[opts.level] ?? CROWD_LEVELS.medium);
   return api;
+}
+
+// ---------- making room ----------
+// Only the few people who have to move are touched: each has a little record while they're away from
+// their spot, and only their part of the offset buffer is sent to the GPU, only while someone moves.
+const RING_T = 1.8, ASIDE_T = 0.3, HOME_T = 3.0, MARSHAL_SPEED = 2.5; // s, s, s, m/s
+function makeRoom(spots, E, shownN, off, attr, ground) {
+  const mv = new Map();          // i -> { fx, fz, fy, tx, tz, ty, t, T, duck }
+  let ring = new Map(), ringKey = '', aside = new Map(), ducking = new Set();
+  let grid = null;               // cells of 3 m: the people who can move (not the stands, not most staff)
+  const CELL = 3, cellKey = (cx, cz) => cx * 73856 + cz;
+  const movable = i => { const s = spots[i]; return s.zone !== 'stand' && (s.zone !== 'staff' || s.hold === 2) && !s.lift; };
+  const isMarshal = i => spots[i].zone === 'staff' && spots[i].hold === 2;
+  function buildGrid() {
+    grid = new Map();
+    for (let i = 0, N = shownN(); i < N; i++) {
+      const s = spots[i], k = cellKey(Math.floor(s.x / CELL), Math.floor(s.z / CELL));
+      let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(i);
+    }
+  }
+  function around(x, z, r, fn) {
+    if (!grid) buildGrid();
+    const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const c = grid.get(cellKey(cx, cz)); if (c) for (const i of c) fn(i); }
+  }
+  const pos = i => { const m = mv.get(i), s = spots[i]; return m ? { x: s.x + m.cx, z: s.z + m.cz } : { x: s.x, z: s.z }; };
+  const prev = new Map();        // walker id -> { x, z, hx, hz }
+  return {
+    reset() { grid = null; ringKey = ''; ring = new Map(); aside.clear(); ducking.clear(); for (const i of mv.keys()) { const m = mv.get(i); m.home = true; } },
+    // where the shown spectators stand (who can move), for "is this ball in the gallery"
+    shown() { const out = []; for (let i = E, N = shownN(); i < N; i++) if (movable(i)) out.push(spots[i]); return out; },
+    setBalls(balls, cup, ok = () => true) {
+      const key = balls.map(b => `${b.x.toFixed(2)},${b.z.toFixed(2)}`).join(';') + `|${shownN()}`;
+      if (key === ringKey) return; ringKey = key;
+      const next = new Map();
+      for (const b of balls) {
+        const list = [], idx = [];
+        around(b.x, b.z, ROOM.laneLen, i => { if (i >= E && movable(i)) { list.push(spots[i]); idx.push(i); } });
+        if (!inGallery(list, null, b.x, b.z)) continue;
+        for (const [k, t] of ringPlan(list, b, cup, ok)) next.set(idx[k], t);
+        // the two marshals nearest the ball (within 50 m) come over to the edges of the lane
+        const ms = []; for (let i = 0; i < E; i++) if (isMarshal(i) && !next.has(i)) ms.push(i);
+        ms.sort((a, c) => Math.hypot(spots[a].x - b.x, spots[a].z - b.z) - Math.hypot(spots[c].x - b.x, spots[c].z - b.z));
+        marshalSpots(b, cup).forEach((t, k) => { const i = ms[k]; if (i != null && Math.hypot(spots[i].x - b.x, spots[i].z - b.z) < 50 && ok(t.x, t.z)) next.set(i, t); });
+      }
+      ring = next;
+    },
+    setWalkers(list) {
+      const was = aside; aside = new Map();
+      for (const g of list) {
+        const p = prev.get(g.id) || { x: g.x, z: g.z, hx: 0, hz: 0 };
+        const dx = g.x - p.x, dz = g.z - p.z, moving = Math.hypot(dx, dz) > 0.004;
+        p.hx = moving ? p.hx * 0.7 + dx * 0.3 : p.hx * 0.9; p.hz = moving ? p.hz * 0.7 + dz * 0.3 : p.hz * 0.9; p.x = g.x; p.z = g.z; prev.set(g.id, p);
+        const w = { x: g.x, z: g.z, hx: p.hx, hz: p.hz };
+        const look = i => {
+          if (aside.has(i) || !movable(i) || i >= shownN()) return;
+          const s = spots[i], r = ring.get(i), base = r || s, st = asideStep(base, w, was.has(i));
+          if (st) aside.set(i, st);
+        };
+        around(g.x, g.z, 2.6, look);
+        for (const i of ring.keys()) if (Math.abs(ring.get(i).x - g.x) < 2.6 && Math.abs(ring.get(i).z - g.z) < 2.6) look(i);
+      }
+    },
+    duck(x, z) {
+      ducking = new Set();
+      if (x == null) return;
+      around(x, z, ROOM.duck, i => { if (i >= E && movable(i) && Math.hypot(spots[i].x - x, spots[i].z - z) < ROOM.duck) ducking.add(i); });
+    },
+    people(x, z) {
+      let out = null;
+      const add = (i, px, pz) => { if (Math.abs(px - x) < 2 && Math.abs(pz - z) < 2) (out || (out = [])).push({ x: px, z: pz, y: spots[i].y + (spots[i].lift || 0) }); };
+      around(x, z, 2, i => { if (i >= E && !mv.has(i)) add(i, spots[i].x, spots[i].z); });
+      for (const i of mv.keys()) if (i >= E) { const p = pos(i); add(i, p.x, p.z); }
+      return out;
+    },
+    update(dt) {
+      for (const i of ring.keys()) if (!mv.has(i)) mv.set(i, { cx: 0, cz: 0, cy: 0, fx: 0, fz: 0, fy: 0, tx: 0, tz: 0, ty: 0, t: 1, T: 1, duck: 0 });
+      for (const i of aside.keys()) if (!mv.has(i)) mv.set(i, { cx: 0, cz: 0, cy: 0, fx: 0, fz: 0, fy: 0, tx: 0, tz: 0, ty: 0, t: 1, T: 1, duck: 0 });
+      for (const i of ducking) if (!mv.has(i)) mv.set(i, { cx: 0, cz: 0, cy: 0, fx: 0, fz: 0, fy: 0, tx: 0, tz: 0, ty: 0, t: 1, T: 1, duck: 0 });
+      if (!mv.size) return;
+      let lo = Infinity, hi = -1;
+      for (const [i, m] of mv) {
+        const s = spots[i], r = ring.get(i), a = aside.get(i);
+        let wx = r ? r.x - s.x : 0, wz = r ? r.z - s.z : 0;
+        if (a) { wx += a.dx; wz += a.dz; }
+        if (i >= shownN()) wx = wz = 0;
+        if (Math.abs(wx - m.tx) > 0.01 || Math.abs(wz - m.tz) > 0.01) { // a new place to be: walk there from here
+          const d = Math.hypot(wx - m.cx, wz - m.cz);
+          m.fx = m.cx; m.fz = m.cz; m.fy = m.cy; m.tx = wx; m.tz = wz; m.ty = wx || wz ? ground(s.x + wx, s.z + wz) - s.y : 0; m.t = 0;
+          m.T = a && !r ? ASIDE_T : r ? (isMarshal(i) ? Math.max(RING_T, d / MARSHAL_SPEED) : RING_T) : (a === undefined && m.wasAside ? ASIDE_T : HOME_T);
+          m.wasAside = !!a && !r;
+        }
+        m.t = Math.min(m.T, m.t + dt);
+        const k = m.t / m.T, e = k * k * (3 - 2 * k), walking = m.t < m.T && m.T > 0.5;
+        m.cx = m.fx + (m.tx - m.fx) * e; m.cz = m.fz + (m.tz - m.fz) * e; m.cy = m.fy + (m.ty - m.fy) * e;
+        m.duck += ((ducking.has(i) ? 1 : 0) - m.duck) * Math.min(1, dt * 6); if (!ducking.has(i) && m.duck < 0.01) m.duck = 0;
+        const o = i * 4; off[o] = m.cx; off[o + 1] = m.cy + (walking ? 0.035 * Math.abs(Math.sin(m.t * 9)) : 0); off[o + 2] = m.cz; off[o + 3] = m.duck;
+        if (i < lo) lo = i; if (i > hi) hi = i;
+        if (m.t >= m.T && !m.tx && !m.tz && !m.duck && !r && !a && !ducking.has(i)) { off[o] = off[o + 1] = off[o + 2] = off[o + 3] = 0; mv.delete(i); }
+      }
+      if (hi >= 0) { attr.clearUpdateRanges(); attr.addUpdateRange(lo * 4, (hi - lo + 1) * 4); attr.needsUpdate = true; }
+    },
+    debug: () => ({ moving: mv.size, ring: ring.size, aside: aside.size, ducking: ducking.size }),
+  };
 }

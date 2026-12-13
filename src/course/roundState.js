@@ -11,7 +11,7 @@
 //
 // Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
 import { newSeats } from './carts.js';
-import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName, tourMatch, holeWinner, crowdReaction, puttTracking } from './rules.js';
+import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, structureRelief, unplayableDrop, scoreName, tourMatch, holeWinner, crowdReaction, puttTracking } from './rules.js';
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
 export const RESULT_PAUSE = 1500;   // ms after the ball stops, to read the result
@@ -88,6 +88,10 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
     if (hs.lie === 'path') { // free relief from the cart path
       const d = cartPathRelief(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ });
       if (d) { hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie; msg = '<b>Free relief</b> from the cart path: dropped beside it, no nearer the hole.'; }
+    }
+    if (W.structures) { // Tour Match Play: under or against a grandstand, the tent, a TV tower or the booth
+      const d = structureRelief(W, { x: hs.bx, z: hs.bz }, { x: W.cupX, z: W.cupZ }, W.structures);
+      if (d) { hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie; msg = `<b>Free drop: ${d.name}</b>. Dropped a club length outside it, no nearer the hole.`; }
     }
   }
   hs.strokes += pen;

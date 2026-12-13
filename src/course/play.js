@@ -40,6 +40,7 @@ import * as V from './volt.js';
 import * as H2H from './h2h.js';
 import { createTourScene } from '../render/tourScene.js';
 import { boardText } from './gallery.js';
+import { comingDown, ROOM } from './makeRoom.js';
 import { buildCaddy, carryBag, caddyHands } from '../render/caddyLook.js';
 import { caddyAdvice } from './caddy.js';
 import { pickLine, openingLines, shotLine, PRIORITY, SPEAKERS, EVENT } from './commentary.js';
@@ -168,7 +169,7 @@ export function createCourse(E) {
       boxes.push(Object.assign(cartBox(k.x, k.z, k.yaw), { name: dn }));
     });
     const bc = C.beerCart && C.beerCart.cart; if (bc) boxes.push(Object.assign(cartBox(bc.x, bc.z, bc.yaw), { name: 'the beer cart' }));
-    if (C.crowd && !forCart) C.crowd.obstacles(mx, mz, NEAR, circles);
+    // (the gallery isn't in the way any more: spectators step aside for golfers on foot, see crowdFrame)
     for (const q of C.P) if (q.caddy && q.caddy.golfer.root.visible) circles.push({ x: q.caddy.x, z: q.caddy.z, r: GOLFER_R, name: `${q.name}'s caddy`, noKnock: true });
     return { circles, boxes };
   }
@@ -861,6 +862,11 @@ export function createCourse(E) {
     clearCans(); setupBeerCart(world);
     if (tourOn()) C.crowd = createTourScene(E.scene, world, { ground: E.visualGround, tee: C.R.setup.tee, level: crowdLevel(),
       teeClock: C.R.holeIdx === 0, greenClock: C.R.holeIdx === RS.baseHoleCount(C.R) - 1 }); // the clocks: first tee, final green
+    if (C.crowd) { // free drops from the stands, tent, towers and booth (the rules); balls hitting spectators (the physics)
+      world.structures = C.crowd.structures;
+      const crowd = C.crowd; world.people = (x, z) => crowd.people(x, z);
+    }
+    C.fore = null;
     C.hush = false;
     C.map.setHole(world); if (C.bigMap) C.bigMap.setHole(world);
     const H = restore && C.R.hole && C.R.hole.H ? C.R.hole : null;
@@ -1801,6 +1807,7 @@ export function createCourse(E) {
     C.crowd.update(dt, time, { quiet, ball: sh ? (sh.teedOff ? { x: sh.bx, z: sh.bz } : W0tee()) : null, lie: sh ? (sh.teedOff ? sh.lie : 'tee') : null,
       turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position, speaker: TV.speaker(),
       board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over) });
+    roomFrame(H);
     // the murmur: silent from address to the strike, fading out with the distance to the nearest spectators
     // (nothing past 60 m), a little lower while a ball is in the air
     const near = C.crowd.count ? Math.max(0, 1 - C.crowd.distance(E.camera.position.x, E.camera.position.z) / 60) : 0;
@@ -1821,6 +1828,40 @@ export function createCourse(E) {
     if (A.low > 2 && lv !== 'low') { C.crowdAuto = order[order.indexOf(lv) - 1]; A.low = 0; setCrowdLevel(); }
     else if (A.high > 10 && lv !== 'high' && E.W && E.W.autoLevel <= 1) { C.crowdAuto = order[order.indexOf(lv) + 1]; A.high = 0; setCrowdLevel(); }
   }
+  // The gallery makes room (makeRoom.js): a ring round any ball at rest in the gallery, with a lane to the
+  // hole; spectators stepping aside for golfers and caddies on foot; "Fore!" with the people near where
+  // the ball comes down ducking until it lands. All worked out here from what this screen shows.
+  function roomFrame(H) {
+    const W = C.world, cr = C.crowd, balls = [];
+    if (H) for (const q of C.P) { const hs = q.hs; if (hs && hs.teedOff && !hs.done && !(C.R.players[q.id] && C.R.players[q.id].left)) balls.push({ x: hs.bx, z: hs.bz }); }
+    cr.setBalls(balls, { x: W.cupX, z: W.cupZ }, (x, z) => !W.waterAt(x, z) && W.surf(x, z) !== 'green' && W.surf(x, z) !== 'water');
+    const walkers = [];
+    for (const q of C.P) {
+      if ((C.R.players[q.id] && C.R.players[q.id].left) || !q.golfer || !q.golfer.root.visible || q.inCart || q.ride != null) continue;
+      const g = q.golfer.root.position; walkers.push({ id: q.id, x: g.x, z: g.z });
+      if (q.caddy && q.caddy.golfer.root.visible) walkers.push({ id: 'c' + q.id, x: q.caddy.x, z: q.caddy.z });
+    }
+    cr.setWalkers(walkers);
+    // "Fore!": as soon as it's clear the ball is coming down within 10 m of spectators
+    const r = game.state === 'flight' ? game.res : null;
+    if (r && C.foreRes !== r) {
+      C.foreRes = r; if (C.fore) cr.duck(null); C.fore = null;
+      const c = comingDown(r);
+      if (c && c.t > 0.8 && cr.count && cr.nearSpectators(c.x, c.z, ROOM.fore)) C.fore = { r, at: Math.max(0.5, c.t * 0.35), until: c.t + 0.8, x: c.x, z: c.z, said: false };
+    }
+    const f = C.fore;
+    if (f) {
+      if (game.res !== f.r || game.state !== 'flight' || game.t >= f.until) { cr.duck(null); C.fore = null; }
+      else if (!f.said && game.t >= f.at) {
+        f.said = true; cr.duck(f.x, f.z);
+        SFX.playFore(Math.max(0.35, crowdGain()));
+        const pid = C.replay && C.replay.pid != null && !C.replay.done ? C.replay.pid : C.cur, p = C.P[pid];
+        TV.say({ speaker: p ? p.name : 'The gallery', text: 'FORE!' }, 2500);
+      }
+    }
+  }
+  // a ball in the air hit a spectator: an "ooh" from the gallery (the "ouch" is main.js's)
+  function personHit() { if (C.crowd && C.crowd.count) { C.crowd.react('ooh'); SFX.playCrowd('ooh', crowdGain()); } }
   // ---------- caddies (Tour Match Play) ----------
   const caddyOn = () => tourOn() && settings.caddyAdvice !== false;
   const WALK_CADDY = 1.7, RUN_CADDY = 4;
@@ -2618,7 +2659,7 @@ export function createCourse(E) {
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
-    setCrowd() { C.crowdAuto = null; setCrowdLevel(); },
+    setCrowd() { C.crowdAuto = null; setCrowdLevel(); }, personHit,
     changeMyLook, lockerAllowed, canConcedeHole, concedeHoleAsk, startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, endRound, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     charged: () => { const p = curP(); return !!(p && mine(p) && chargeOf(p) > 0); }, // VOLT: is the shot about to be hit a charged one

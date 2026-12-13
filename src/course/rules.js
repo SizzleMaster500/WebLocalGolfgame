@@ -2,6 +2,7 @@
 // Scoring (stroke play, Stableford, match play), order of play, gimmes, the stroke limit and the
 // penalty drops (water, out of bounds, unplayable).
 import { samplePath } from '../physics.js';
+import { structureAt, toWorld } from './makeRoom.js';
 
 export const GIMME_M = 1.2;     // 4 ft: a ball that stops this close counts as holed with one more putt
 export const CLUB_LENGTH = 1.0; // an unplayable drop is within two club lengths (about 2 m)
@@ -210,6 +211,28 @@ export function cartPathRelief(world, pos, cup) {
     }
   }
   return null;
+}
+
+// Free drop from a grandstand, the hospitality tent, a TV tower or the commentary booth (Tour Match Play;
+// structures from makeRoom.js). The nearest point outside it, then one club length further out the same
+// way, no nearer the hole, and not in water, out of bounds, on a path or under another structure.
+// Returns { x, z, lie, name } or null (not under one, or nowhere to drop).
+export function structureRelief(world, pos, cup, list) {
+  const s = structureAt(list, pos.x, pos.z); if (!s) return null;
+  const d0 = Math.hypot(pos.x - cup.x, pos.z - cup.z), M = 0.3, CLUB = 1.0, best = { d: Infinity };
+  const edges = [[s.u0 - M, null, -1, 0], [s.u1 + M, null, 1, 0], [null, s.v0 - M, 0, -1], [null, s.v1 + M, 0, 1]];
+  for (const [eu, ev, nu, nv] of edges) {
+    const a = eu == null ? s.u0 - M : s.v0 - M, b = eu == null ? s.u1 + M : s.v1 + M;
+    for (let k = a; k <= b + 1e-6; k += 0.25) {
+      const u = eu ?? k, v = ev ?? k, p = toWorld(s, u, v), d = Math.hypot(p.x - pos.x, p.z - pos.z);
+      if (d >= best.d) continue;
+      const q = toWorld(s, u + nu * CLUB, v + nv * CLUB), lie = world.surf(q.x, q.z);
+      if (Math.hypot(q.x - cup.x, q.z - cup.z) < d0 - 1e-6 || Math.hypot(p.x - cup.x, p.z - cup.z) < d0 - 1e-6) continue;
+      if (lie === 'water' || lie === 'ob' || lie === 'path' || (world.waterAt && world.waterAt(q.x, q.z)) || structureAt(list, q.x, q.z)) continue;
+      Object.assign(best, { d, x: q.x, z: q.z, lie });
+    }
+  }
+  return best.d < Infinity ? { x: best.x, z: best.z, lie: best.lie, name: s.name } : null;
 }
 
 // ---------- the gallery (Tour Match Play) ----------

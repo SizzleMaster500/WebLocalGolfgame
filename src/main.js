@@ -359,6 +359,7 @@ function updateFlight(dt) {
     if (name === 'land') { if (speed > 3) effects.puff(q[0], q[1], q[2], surf, Math.min(1.5, speed / 15)); SFX.playLand(surf, speed); }
     if (name === 'splash') { effects.puff(q[0], q[1], q[2], 'water', 1); SFX.playSplash(); }
     if (name === 'tree') SFX.playTree();
+    if (name === 'person') { SFX.playOuch(); if (game.mode === 'course') course.personHit(); } // Tour: a ball hit a spectator
     if (name === 'holed') game.cupDrop = makeCupDrop(game.res); // the ball drops in (see below); the sound plays when it hits the bottom
     if (!game.landed && (name === 'land' || name === 'splash')) {
       game.landed = true;

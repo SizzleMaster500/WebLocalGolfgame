@@ -168,6 +168,23 @@ function treeHit(b, H, rng) {
     if (b.y < t.y + t.cy && Math.abs(dx) < 0.6 && Math.abs(dz) < 0.6) trunk(b, dx, dz, t);
   }
 }
+// Tour Match Play: a ball in the air hitting a spectator. H.people(x, z) gives the people standing
+// within a couple of metres ({ x, z, y }: y where their feet are), or null. Most of the ball's speed goes
+// and it drops at their feet (once a shot). b.ev = 'person'.
+const PERSON_R = 0.28, PERSON_H = 1.8;
+function personHit(b, H, g) {
+  const near = H.people(b.x, b.z); if (!near) return;
+  for (const p of near) {
+    const dx = b.x - p.x, dz = b.z - p.z, d2 = dx * dx + dz * dz;
+    if (d2 > PERSON_R * PERSON_R || b.y < p.y - 0.05 || b.y > p.y + PERSON_H) continue;
+    const d = Math.sqrt(d2) || 1, ux = d2 ? dx / d : -Math.sign(b.vx) || 1, uz = d2 ? dz / d : 0;
+    b.personHit = true; b.ev = 'person';
+    b.x = p.x + ux * (PERSON_R + 0.05); b.z = p.z + uz * (PERSON_R + 0.05); // out in front of them
+    b.vx = b.vx * 0.08 + ux * 0.4; b.vz = b.vz * 0.08 + uz * 0.4; b.vy = Math.min(0, b.vy) * 0.15;
+    b.spin = 0; b.top = 0;
+    return;
+  }
+}
 const hasCup = H => (H.cupX !== undefined && H.cupX !== null) || !!(H.cups && H.cups.length);
 // the nearest hole to (x, z): a course hole has one (cupX, cupZ); the range's short-game green has several (cups)
 function nearCup(H, x, z) {
@@ -215,7 +232,9 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
     if (b.spin > 0) b.spin *= 1 - dt / 14; // spin wears off slowly in the air
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.t += dt;
     if (H.trees && H.trees.length) treeHit(b, H, rng);
-    const g = H.height(b.x, b.z); if (b.y <= g) { b.y = g; landBall(b, H, shot); }
+    const g = H.height(b.x, b.z);
+    if (H.people && !b.personHit && b.y - g < 2.2) personHit(b, H, g);
+    if (b.y <= g) { b.y = g; landBall(b, H, shot); }
   } else if (b.mode === 'roll') {
     const s = H.surf(b.x, b.z);
     if (s === 'water') { b.mode = 'rest'; b.water = true; b.ev = 'splash'; return; }
@@ -330,7 +349,7 @@ export function simulateShot(H, start, club, swing, yaw, lie, wind, rng = Math.r
     landT: shot.landT ?? n * SIM_DT, land: shot.landX !== undefined ? { x: shot.landX, z: shot.landZ, surf: shot.landSurf } : null,
     apex: apex - start.y,
     total: Math.hypot(b.x - start.x, b.z - start.z),
-    surf, holed: !!b.holed, water: !!b.water, treeHits: b.treeHits || 0,
+    surf, holed: !!b.holed, water: !!b.water, treeHits: b.treeHits || 0, ...(b.personHit ? { personHit: true } : {}),
   };
 }
 

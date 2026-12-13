@@ -337,6 +337,37 @@ export function playOof(gain = 1) {
   for (const [fq, q, v] of [[520, 5, 0.12], [900, 6, 0.05]]) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; const vg = ctx.createGain(); vg.gain.value = v * gain; g.connect(bp); bp.connect(vg); vg.connect(master); }
   o.start(t); o.stop(t + 0.35);
 }
+// One voice: a sawtooth through vowel formants, the pitch and vowel moving over its length. parts: [[t (s),
+// pitch (Hz), vowel]], f: a breathy consonant before it ('f') or after it ('ch'). Used for "Fore!" and "Ouch".
+function shout(parts, len, gain, cons) {
+  const t = ctx.currentTime + 0.01, g = ctx.createGain(), o = ctx.createOscillator(), mix = ctx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(parts[0][1], t);
+  for (const [u, p] of parts.slice(1)) o.frequency.linearRampToValueAtTime(p, t + u);
+  const vib = ctx.createOscillator(), vd = ctx.createGain(); vib.frequency.value = 5.5; vd.gain.value = parts[0][1] * 0.02; vib.connect(vd); vd.connect(o.frequency);
+  const pre = cons.pre ? cons.pre : 0;
+  g.gain.setValueAtTime(0.0001, t + pre); g.gain.linearRampToValueAtTime(gain, t + pre + 0.05); g.gain.setValueAtTime(gain, t + len * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + len);
+  o.connect(mix);
+  for (let j = 0; j < 3; j++) {
+    const bp = ctx.createBiquadFilter(), vg = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = VOWELS[parts[0][2]][j][1] * 1.4;
+    bp.frequency.setValueAtTime(VOWELS[parts[0][2]][j][0], t);
+    for (const [u, , v] of parts.slice(1)) bp.frequency.linearRampToValueAtTime(VOWELS[v][j][0], t + u);
+    vg.gain.value = VOWELS[parts[0][2]][j][2]; mix.connect(bp); bp.connect(vg); vg.connect(g);
+  }
+  g.connect(master);
+  o.start(t + pre); o.stop(t + len + 0.05); vib.start(t + pre); vib.stop(t + len + 0.05);
+  if (cons.f) burst('highpass', 1400, 0.7, t, 0.01, 0.05 * gain / 0.3, pre || 0.1);           // "f"
+  if (cons.ch) burst('bandpass', 3200, 1.5, t + len - 0.02, 0.005, 0.06 * gain / 0.3, 0.09); // "ch"
+}
+// "FORE!": a shout from the player, loud and a bit drawn out
+export function playFore(gain = 1) {
+  if (!ensure() || gain < 0.02 || !canPlay('fore', 1) || !slot(1)) return;
+  shout([[0, 210, 'aw'], [0.12, 245, 'aw'], [0.45, 225, 'aw'], [0.7, 175, 'r']], 0.8, 0.3 * gain, { f: true, pre: 0.08 });
+}
+// "Ouch!": a spectator who got hit, short and sharp
+export function playOuch(gain = 1) {
+  if (!ensure() || gain < 0.02 || !canPlay('ouch', 0.5) || !slot(0.5)) return;
+  shout([[0, 330, 'ah'], [0.1, 300, 'ah'], [0.26, 230, 'oo']], 0.32, 0.22 * gain, { ch: true });
+}
 export function playBodyThud(gain = 1) {
   if (gain < 0.02 || !canPlay('thud', 0.3)) return;
   const t = ctx.currentTime + 0.003;
@@ -413,7 +444,8 @@ function playApplause(t, peak, dur) {
 // breathy layer of noise through the same vowel filters.
 //   ooh: rises and falls, about 1.2 s ("oo")    aah: opens up and rises, about 1 s ("uh" to "ah")
 //   aww: falls away, about 1.4 s ("aw")         build: the "oohhh" while a putt is tracking (held, see crowdBuild)
-const VOWELS = { oo: [[310, 2.2, 1], [870, 2.8, 0.35], [2250, 4, 0.08]], uh: [[520, 2.2, 1], [1190, 2.8, 0.4], [2390, 4, 0.1]], ah: [[760, 2.2, 1], [1220, 2.8, 0.5], [2600, 4, 0.12]], aw: [[580, 2.2, 1], [880, 2.8, 0.45], [2550, 4, 0.1]] };
+const VOWELS = { oo: [[310, 2.2, 1], [870, 2.8, 0.35], [2250, 4, 0.08]], uh: [[520, 2.2, 1], [1190, 2.8, 0.4], [2390, 4, 0.1]], ah: [[760, 2.2, 1], [1220, 2.8, 0.5], [2600, 4, 0.12]], aw: [[580, 2.2, 1], [880, 2.8, 0.45], [2550, 4, 0.1]],
+  r: [[480, 2.2, 1], [1150, 2.8, 0.4], [1600, 4, 0.15]] }; // (r: the end of "fore", for shout)
 const VOICE_KIND = {
   ooh: { len: 1.2, n: 26, lvl: 1, vowel: 'oo', pitch: [[0, 1], [0.45, 1.28], [1, 0.95]], amp: [[0, 0], [0.4, 1], [1, 0]] },
   aah: { len: 1.0, n: 24, lvl: 1.45, vowel: 'uh', to: 'ah', pitch: [[0, 0.95], [1, 1.22]], amp: [[0, 0], [0.55, 1], [1, 0]] },
