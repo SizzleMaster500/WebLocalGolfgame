@@ -306,3 +306,74 @@ export function playHiccup(gain = 1) {
   tone('triangle', 520, 900, t, 0.005, 0.09 * gain, 0.07);
   burst('bandpass', 1500, 2, t, 0.003, 0.04 * gain, 0.05);
 }
+
+// ---------- the gallery (Tour Match Play) ----------
+// A murmur that loops while the crowd chats (it fades out at address), and reactions after a shot:
+// applause (a buffer of many people clapping, made once), a roar, an "ooh" and an "aww" (a few
+// buzzy voices gliding through vowel filters). gain 0..1 is how near the crowd is.
+let murmur = null, applauseBuf = null;
+function applauseBuffer() {
+  if (applauseBuf) return applauseBuf;
+  const sr = ctx.sampleRate, len = Math.floor(sr * 4.5), b = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch);
+    for (let p = 0; p < 70; p++) { // 70 people clapping, each at their own pace and brightness
+      const rate = 3.6 + Math.random() * 2.6, bright = 0.3 + Math.random() * 0.7, amp = 0.05 + Math.random() * 0.06;
+      let t = Math.random() * 0.35, lp = 0;
+      while (t < 4.4) {
+        const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.012 + Math.random() * 0.01));
+        for (let i = 0; i < n && i0 + i < len; i++) { const x = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.3)); lp += (x - lp) * bright; d[i0 + i] += lp * amp; }
+        t += 1 / rate * (0.85 + Math.random() * 0.3);
+      }
+    }
+  }
+  applauseBuf = b; return b;
+}
+function playApplause(t, peak, dur) {
+  const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = applauseBuffer();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.25);
+  g.gain.setValueAtTime(peak, t + dur * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(g); g.connect(master); s.start(t, Math.random() * 0.2); s.stop(t + dur + 0.05);
+}
+// a few voices together, gliding from f0 to f1 (times the voice's own pitch) through vowel formants
+function voices(t, n, f0, f1, len, formants, peak) {
+  const out = ctx.createGain(); out.gain.value = 1; out.connect(master);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + len * 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  for (const [fq, q, v] of formants) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; const vg = ctx.createGain(); vg.gain.value = v; g.connect(bp); bp.connect(vg); vg.connect(out); }
+  for (let i = 0; i < n; i++) {
+    const o = ctx.createOscillator(), p = 110 + Math.random() * 190, at = t + Math.random() * 0.12; o.type = 'sawtooth';
+    o.frequency.setValueAtTime(p * f0, at); o.frequency.exponentialRampToValueAtTime(p * f1, at + len * 0.85);
+    const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 4 + Math.random() * 3; vg.gain.value = p * 0.02; vib.connect(vg); vg.connect(o.frequency);
+    o.connect(g); o.start(at); o.stop(t + len + 0.05); vib.start(at); vib.stop(t + len + 0.05);
+  }
+}
+// level 0..1 (0 = silent); it moves there over about a second
+export function setCrowdMurmur(level) {
+  if (!ensure() || !ambOn) return;
+  if (!murmur) {
+    if (level <= 0) return;
+    const n = noise(); n.loop = true; const g = ctx.createGain(); g.gain.value = 0;
+    const out = ctx.createGain(); out.gain.value = 1;
+    for (const [fq, q, v] of [[320, 1.2, 0.5], [750, 1.6, 0.35], [1500, 2, 0.15]]) { // babble: a few talking-ish bands that come and go
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q;
+      const vg = ctx.createGain(); vg.gain.value = v; const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.6 + Math.random(); lg.gain.value = v * 0.6; lfo.connect(lg); lg.connect(vg.gain); lfo.start();
+      n.connect(bp); bp.connect(vg); vg.connect(out);
+    }
+    out.connect(g); g.connect(master); n.start(); murmur = { g };
+  }
+  murmur.g.gain.setTargetAtTime(muted ? 0 : Math.max(0, Math.min(1, level)) * 0.05, ctx.currentTime, 0.33);
+}
+// kind: 'polite', 'big', 'roar', 'ooh', 'aww'
+export function playCrowd(kind, gain = 1) {
+  if (!ensure() || muted || gain < 0.03) return;
+  const t = ctx.currentTime + 0.02;
+  if (kind === 'polite') playApplause(t, 0.5 * gain, 2.6);
+  else if (kind === 'big') { playApplause(t, 0.85 * gain, 4.2); for (let i = 0; i < 2; i++) tone('sine', 1700, 2300, t + 0.4 + i * 0.9 + Math.random() * 0.3, 0.05, 0.03 * gain, 0.35); }
+  else if (kind === 'roar') {
+    voices(t, 10, 1, 1.35, 2.6, [[700, 2, 0.5], [1150, 3, 0.35]], 0.22 * gain);
+    burst('bandpass', 1000, 0.6, t, 0.2, 0.25 * gain, 2.4);
+    playApplause(t + 0.3, 1.0 * gain, 4.6);
+    for (let i = 0; i < 3; i++) tone('sine', 1600, 2600, t + 0.5 + i * 0.7 + Math.random() * 0.3, 0.05, 0.04 * gain, 0.4);
+  } else if (kind === 'ooh') voices(t, 9, 1, 1.25, 1.3, [[330, 3, 0.7], [800, 4, 0.2]], 0.2 * gain);
+  else if (kind === 'aww') voices(t, 9, 1.3, 0.85, 1.4, [[680, 3, 0.55], [1050, 4, 0.3]], 0.2 * gain);
+}

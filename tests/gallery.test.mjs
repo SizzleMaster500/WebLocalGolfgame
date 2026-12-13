@@ -1,0 +1,86 @@
+// The Tour Match Play gallery: where spectators stand, and how they react to a shot.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HOLES } from '../src/course/holes.js';
+import { buildHoleWorld } from '../src/course/hole.js';
+import { crowdSpots, CROWD_LEVELS, staffPlan, boardText } from '../src/course/gallery.js';
+import { crowdReaction, tourMatch } from '../src/course/rules.js';
+
+test('spectators are never on water, sand, tees, paths, the fairway or near a green', () => {
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def, { pin: 0 }), { spots } = crowdSpots(W);
+    const t = W.tees.championship, fwHalf = def.fw / 2;
+    assert.ok(spots.length >= CROWD_LEVELS.low, `hole ${def.n}: ${spots.length} spots`);
+    for (const s of spots) {
+      if (s.zone === 'stand') { assert.ok(!W.waterAt(s.x, s.z), `hole ${def.n}: stand in water`); continue; }
+      assert.equal(W.surf(s.x, s.z), 'rough', `hole ${def.n} ${s.zone}`);
+      assert.ok(!W.waterAt(s.x, s.z));
+      assert.ok(W.greenDist(s.x, s.z) >= 8, `hole ${def.n}: ${W.greenDist(s.x, s.z).toFixed(1)} m from the green`);
+      const I = W.info(s.x, s.z);
+      if (s.zone !== 'tee' && I.s > def.fwStart && I.s < W.L) assert.ok(I.d >= fwHalf + 15, `hole ${def.n} ${s.zone}: ${(I.d - fwHalf).toFixed(1)} m from the fairway`);
+      assert.ok(!W.trees.some(q => Math.hypot(q.x - s.x, q.z - s.z) < 1.3), `hole ${def.n}: in a tree`);
+      if (s.zone === 'tee') assert.ok(Math.hypot(s.x - t.x, s.z - t.z) > 10, 'off the tee box');
+    }
+  }
+});
+
+test('zones: tee, landing zone on par 4s and 5s, green; grandstands on 9 and 18', () => {
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def, { pin: 0 }), { spots, stands } = crowdSpots(W), zones = new Set(spots.map(s => s.zone));
+    assert.ok(zones.has('tee') && zones.has('green'), `hole ${def.n}: ${[...zones]}`);
+    if (def.par > 3) assert.ok(zones.has('landing'), `hole ${def.n} has no landing zone crowd`);
+    if (def.n === 9 || def.n === 18) assert.equal(stands.length, 1, `hole ${def.n} grandstand`);
+    if (![9, 17, 18].includes(def.n)) assert.equal(stands.length, 0);
+    // the landing zone is 220-280 m from the championship tee
+    for (const s of spots.filter(q => q.zone === 'landing')) { const d = W.info(s.x, s.z).s - W.tees.championship.s; assert.ok(d > 210 && d < 290, `hole ${def.n}: ${d}`); }
+    // the first spots (low setting) are front rows, from every zone
+    const low = spots.slice(0, CROWD_LEVELS.low);
+    const rest = spots.slice(CROWD_LEVELS.low);
+    assert.ok(low.reduce((a, s) => a + s.row, 0) / low.length <= (rest.length ? rest.reduce((a, s) => a + s.row, 0) / rest.length : 9), `hole ${def.n}: front rows first`);
+  }
+});
+
+test('crowd reactions', () => {
+  const base = { strokes: 3, par: 4, startLie: 'fairway', startCup: 120, endCup: 20, endSurf: 'green', total: 100, teeShot: false };
+  assert.equal(crowdReaction({ ...base, holed: true, strokes: 1, par: 3, startLie: 'tee' }), 'roar', 'hole-in-one');
+  assert.equal(crowdReaction({ ...base, holed: true, startLie: 'rough', startCup: 12 }), 'roar', 'chip-in');
+  assert.equal(crowdReaction({ ...base, holed: true, startLie: 'green', startCup: 9 }), 'big', 'long putt');
+  assert.equal(crowdReaction({ ...base, holed: true, startLie: 'green', startCup: 1 }), 'polite', 'holing out');
+  assert.equal(crowdReaction({ ...base, water: true }), 'aww');
+  assert.equal(crowdReaction({ ...base, ob: true }), 'aww');
+  assert.equal(crowdReaction({ ...base, startLie: 'green', startCup: 1.5, endCup: 0.6, endSurf: 'green' }), 'aww', 'a short putt missed');
+  assert.equal(crowdReaction({ ...base, startLie: 'green', startCup: 4, endCup: 0.3, lip: true }), 'ooh', 'lip-out');
+  assert.equal(crowdReaction({ ...base, endCup: 2.5 }), 'big', 'approach within 3 m');
+  assert.equal(crowdReaction({ ...base, endCup: 12 }), 'polite', 'on the green');
+  assert.equal(crowdReaction({ ...base, endSurf: 'fringe', endCup: 14 }), 'ooh', 'stops on the edge');
+  assert.equal(crowdReaction({ ...base, endSurf: 'rough', greenDist: 2 }), 'ooh', 'just misses the green');
+  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 160, endSurf: 'fairway', total: 262 }), 'big', 'a long drive in the fairway');
+  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 200, endSurf: 'fairway', total: 225 }), 'polite');
+  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 160, endSurf: 'rough', total: 262, greenDist: 150 }), '');
+});
+
+test('staff: 2-4 marshals, greenkeepers, boards, never in water or on the green', () => {
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def, { pin: 0 }), p = staffPlan(W, crowdSpots(W));
+    assert.ok(p.marshals.length >= 2 && p.marshals.length <= 4, `hole ${def.n}: ${p.marshals.length} marshals`);
+    for (const o of [...p.marshals, ...p.keepers, ...p.sponsors, ...p.boards, ...(p.mower ? [p.mower] : []), ...(p.tent ? [p.tent] : [])]) {
+      assert.ok(!W.waterAt(o.x, o.z), `hole ${def.n}: in the water`);
+      assert.ok(W.greenDist(o.x, o.z) > 2, `hole ${def.n}: on the green`);
+    }
+    assert.ok(p.boards.length >= 1, `hole ${def.n}: a leaderboard`);
+  }
+});
+
+test('leaderboard and scoreboard sign text', () => {
+  const two = ['Ethan', 'Reed'], res = ws => ws.map((w, i) => ({ n: i + 1, w }));
+  let b = boardText(two, tourMatch(res([0, 0, -1, 0, 1, -1, -1]), 18, two), 7);
+  assert.equal(b.line, 'Ethan vs Reed · Ethan 2 UP'); assert.equal(b.sub, 'thru 7'); assert.equal(b.sign, 'ETHAN 2 UP');
+  b = boardText(two, tourMatch([], 18, two), 0);
+  assert.equal(b.sign, 'ALL SQUARE'); assert.equal(b.sub, '18 holes · Match Play');
+  const three = ['Ethan', 'Reed', 'Sam'], m = tourMatch(res([2, 2, 0]), 18, three);
+  b = boardText(three, m, 3);
+  assert.equal(b.line, 'Sam 2 · Ethan 1 · Reed 0'); assert.equal(b.sign, 'SAM +1');
+  const over = { text: 'Reed wins 3 & 2', short: '3 & 2' };
+  b = boardText(two, tourMatch([], 18, two), 16, over);
+  assert.equal(b.sign, 'REED WINS 3 & 2'); assert.equal(b.line, 'Ethan vs Reed · 3 & 2');
+});

@@ -38,6 +38,11 @@ import { GreenReader } from '../render/greenRead.js';
 import { BeerCart, BEER } from './beerCart.js';
 import * as V from './volt.js';
 import * as H2H from './h2h.js';
+import { createTourScene } from '../render/tourScene.js';
+import { boardText } from './gallery.js';
+import { buildCaddy } from '../render/caddyLook.js';
+import { caddyAdvice } from './caddy.js';
+import { getBag } from '../bag.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
 const SAVE_KEY = 'fairway-friends-round-v1';
@@ -105,11 +110,14 @@ export function createCourse(E) {
     // free one (carts.js). Each starts in the colours of the first player whose bag is on it.
     C.carts = Array.from({ length: CT.cartCount(C.P.length) }, (_, i) => { const o = C.P[Math.min(C.P.length - 1, i * 2)]; const k = new GolfCart(o.look, { bag: false, plate: o.look.cart.plate || o.name }); k.id = i; E.scene.add(k.group); return k; });
     C.P.forEach((p, i) => { p.cart = C.carts[Math.floor(i / 2) % C.carts.length]; });
+    // Tour Match Play: everyone has a caddy carrying their bag
+    if (tourOn()) C.P.forEach(p => { p.caddy = buildCaddy(p); E.scene.add(p.caddy.golfer.root); });
   }
   function disposePlayers() {
     for (const p of C.P) {
       E.scene.remove(p.golfer.root, p.beacon, p.ball.mesh, p.ball.shadow, p.ball.tee);
       if (p.bag.parent) p.bag.parent.remove(p.bag);
+      if (p.caddy) { E.scene.remove(p.caddy.golfer.root); p.caddy = null; }
       p.tag.remove();
     }
     for (const k of C.carts || []) { k.setDriver(null, E.scene); k.setPassenger(null, E.scene); E.scene.remove(k.group); }
@@ -156,6 +164,8 @@ export function createCourse(E) {
       boxes.push(Object.assign(cartBox(k.x, k.z, k.yaw), { name: dn }));
     });
     const bc = C.beerCart && C.beerCart.cart; if (bc) boxes.push(Object.assign(cartBox(bc.x, bc.z, bc.yaw), { name: 'the beer cart' }));
+    if (C.crowd && !forCart) C.crowd.obstacles(mx, mz, NEAR, circles);
+    for (const q of C.P) if (q.caddy && q.caddy.golfer.root.visible) circles.push({ x: q.caddy.x, z: q.caddy.z, r: GOLFER_R, name: `${q.name}'s caddy`, noKnock: true });
     return { circles, boxes };
   }
   const holeNumAt = idx => RS.holeNumAt(C.R, idx);   // sudden death (Tour Match Play) starts again at the first hole
@@ -326,6 +336,7 @@ export function createCourse(E) {
   // (the replay is only a picture: whose turn it is comes from the state, never from here)
   function remoteShot(m) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
+    C.hush = false;
     if (game.state === 'aim' || game.state === 'address') E.exitAddress();
     E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
     C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + (C.H && C.H.shot && C.H.shot.pid === p.id && C.H.phase === 'shotInFlight' ? 0 : 1), t0: performance.now(), dur: m.res.duration || 6 };
@@ -807,6 +818,7 @@ export function createCourse(E) {
     E.clearTracers();
     clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     for (const q of C.P) if (q.spark) { E.scene.remove(q.spark); q.spark.geometry.dispose(); q.spark = null; }
+    if (C.crowd) { C.crowd.dispose(); C.crowd = null; SFX.setCrowdMurmur(0); }
   }
   function quit() {
     SFX.setCartSound(0, false);
@@ -828,6 +840,8 @@ export function createCourse(E) {
     C.world = world; E.setWorld(world);
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
     clearCans(); setupBeerCart(world);
+    if (tourOn()) C.crowd = createTourScene(E.scene, world, { ground: E.visualGround, tee: C.R.setup.tee, level: crowdLevel() });
+    C.hush = false;
     C.map.setHole(world); if (C.bigMap) C.bigMap.setHole(world);
     const H = restore && C.R.hole && C.R.hole.H ? C.R.hole : null;
     // wind for this hole; the hardest hole plays into a stiff breeze
@@ -863,7 +877,9 @@ export function createCourse(E) {
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
       standGolfer(p);
+      if (p.caddy) { const c = p.caddy; c.x = p.x - Math.sin(tee.yaw) * 2.2 + Math.cos(tee.yaw) * 1.2; c.z = p.z + Math.cos(tee.yaw) * 2.2 + Math.sin(tee.yaw) * 1.2; c.heading = tee.yaw; c.lodT = 0; c.moving = null; placeCaddy(c, 0, 0); }
     });
+    C.caddyLine = null; hideCaddyBubble();
     applySeats();
     C.slopeOn = false; C.cur = -1; C.replay = null;
     renderBalls();
@@ -1095,6 +1111,7 @@ export function createCourse(E) {
     }
     UI.toast(msg, 3200);
     if (p && H.msgNo === H.shotNo && H.shot) {
+      crowdReact(H.shot.react, p);
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
     }
@@ -1125,6 +1142,7 @@ export function createCourse(E) {
   // show a new turn on this screen (present() calls it once per turn)
   function beginTurn(id) {
     const prev = C.prevTurn; C.cur = id; C.prevTurn = id;
+    if (tourOn()) { hideCaddyBubble(); if (C.P[id] && mine(C.P[id]) && myTurn()) setTimeout(() => { if (C.active && C.cur === id) askCaddy(false); }, 900); }
     const p = curP(), W = C.world;
     // the others stand (or sit in their carts) where they are; online, my own golfer carries on as it was
     const me = ctlP();
@@ -1203,7 +1221,7 @@ export function createCourse(E) {
   // I hit the ball. The host applies the rules straight away; a guest sends the shot to the host
   // (and to everyone, who replay it). It counts once the host's state says so.
   function onStrike(res) {
-    const p = curP();
+    const p = curP(); C.hush = false;
     noteStrike(p, res);
     C.replay = { pid: p.id, no: (C.H ? C.H.shotNo : 0) + 1, t0: performance.now(), dur: res.duration || 6 };
     if (isHost()) {
@@ -1270,6 +1288,9 @@ export function createCourse(E) {
   function showMatchHoleEnd(last) {
     const R = C.R, H = C.H, M = R.match || RS.newMatch(), m = RS.matchNow(R), host = isHost(), me = myPlayer();
     const n = holeNumAt(R.holeIdx), res = H.result || {}, esc = UI.esc;
+    // a bad hole (lost it, double bogey or worse, or picked up): the caddy has a word next time (once a round)
+    if (C.shown.badKey !== R.holeIdx) { C.shown.badKey = R.holeIdx; C.caddyBad = C.caddyBad || {};
+      H.hs.forEach((h, i) => { if (res.w >= 0 && res.w !== i && (h.picked || h.strokes >= C.world.par + 2)) C.caddyBad[i] = true; }); }
     const holeTxt = res.w == null ? '' : res.w < 0 ? `Hole ${n} is <b>halved</b>.` : `<b>${esc(R.players[res.w].name)}</b> wins hole ${n}.`;
     const over = M.over, leave = C.net ? [{ label: 'Leave game', onClick: leaveOnline }] : [];
     let title, btns, line;
@@ -1309,6 +1330,7 @@ export function createCourse(E) {
     $('ovBox').insertBefore(el, $('ovBox').children[1]);
     if (!last && C.net) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
     if (last && over) SFX.playCup();
+    if (over && !M.fun && !C.shown.roar) { C.shown.roar = true; crowdReact('roar'); }
   }
   // C: concede the other player's putt (their ball on the green, their turn)
   function concederId() { if (!C.H) return -1; if (C.net) { const me = myPlayer(); return me ? me.id : -1; } return C.H.hs.length === 2 && C.H.cur >= 0 ? 1 - C.H.cur : -1; }
@@ -1530,6 +1552,108 @@ export function createCourse(E) {
     }
   }
   // where a player waits at the start of a hole: in a group beside and behind the tee box
+  // ---------- the gallery (Tour Match Play) ----------
+  // How many spectators: the Crowd option; Auto starts at Medium, and drops (before the graphics do) when the game is slow
+  function crowdLevel() { const c = settings.crowd || 'auto'; return c === 'auto' ? (C.crowdAuto || 'medium') : c; }
+  function setCrowdLevel() { if (C.crowd) C.crowd.setLevel(crowdLevel()); }
+  // someone is standing over the ball (here or online): the crowd goes quiet until the strike
+  function addressNow() {
+    const p = curP(); if (!p || !C.H || (C.H.phase !== 'playing' && C.H.phase !== 'teeing')) return false;
+    return mine(p) && myTurn() ? (game.state === 'address' || game.state === 'aim') : !!(p.net && (p.net.st === 'address' || p.net.st === 'aim'));
+  }
+  const crowdGain = () => (C.crowd ? Math.max(0.08, Math.min(1, 1 - C.crowd.distance(E.camera.position.x, E.camera.position.z) / 220)) : 0);
+  function crowdReact(kind, p) {
+    if (!C.crowd || !kind || !C.crowd.count) return;
+    C.crowd.react(kind); SFX.playCrowd(kind, crowdGain());
+    if (p && (kind === 'big' || kind === 'roar')) setTimeout(() => { if (C.active && C.P[p.id] === p) showEmote(p.id, kind === 'roar' ? 5 : 0); }, 700); // a wave (cap tip) or celebrate
+  }
+  function crowdFrame(dt, time) {
+    if (!C.crowd) return;
+    const addr = addressNow();
+    if (addr) C.hush = true; // quiet from address until the strike
+    const quiet = addr || C.hush;
+    const H = C.H, b = H && H.cur >= 0 && H.hs[H.cur] ? H.hs[H.cur] : null, M = C.R.match || {};
+    C.crowd.update(dt, time, { quiet, ball: b && b.teedOff ? { x: b.bx, z: b.bz } : null,
+      board: boardText(C.R.players.map(q => q.name), RS.matchNow(C.R), (M.res || []).length, M.over) });
+    SFX.setCrowdMurmur(C.crowd.count && !UI.ovOpen() ? (quiet ? 0 : (0.25 + C.crowd.count / 1000) * crowdGain()) : 0);
+    // Auto: the crowd is the first thing to go when the game runs slowly, and comes back when it's smooth
+    if ((settings.crowd || 'auto') !== 'auto' || dt <= 0) return;
+    const A = C.crowdA || (C.crowdA = { low: 0, high: 0 }), fps = 1 / dt, lv = crowdLevel(), order = ['low', 'medium', 'high'];
+    A.low = fps < 50 ? A.low + dt : 0; A.high = fps > 58 ? A.high + dt : 0;
+    if (lv !== 'low' && E.W && E.W.auto) E.W.auto.low = 0; // hold the graphics level while the crowd can still shrink
+    if (A.low > 2 && lv !== 'low') { C.crowdAuto = order[order.indexOf(lv) - 1]; A.low = 0; setCrowdLevel(); }
+    else if (A.high > 10 && lv !== 'high' && E.W && E.W.autoLevel <= 1) { C.crowdAuto = order[order.indexOf(lv) + 1]; A.high = 0; setCrowdLevel(); }
+  }
+  // ---------- caddies (Tour Match Play) ----------
+  const caddyOn = () => tourOn() && settings.caddyAdvice !== false;
+  const WALK_CADDY = 1.7, RUN_CADDY = 4;
+  function placeCaddy(c, dt, time) {
+    const g = c.golfer;
+    g.root.position.set(c.x, E.visualGround(c.x, c.z), c.z); g.root.rotation.set(0, Math.PI / 2 - c.heading, 0);
+    // close up every frame, further away now and then, far away only when it starts or stops walking
+    const d = E.camera.position.distanceTo(g.root.position), moving = c.speed > 0.05;
+    c.lodT -= dt;
+    if (d < 30 || (d < 80 && c.lodT <= 0) || moving !== c.moving) {
+      c.lodT = d < 80 ? 0.1 : 1e9; c.moving = moving;
+      if (moving) g.poseWalk(c.phase, Math.min(1, c.speed / 3)); else g.poseStand(time);
+    }
+  }
+  // where a player is about to hit from, and the line they're hitting along
+  function atBall(p) {
+    if (C.H && C.H.cur === p.id && (mine(p) && myTurn() ? ['aim', 'address', 'flight', 'rest'].includes(game.state) : !!(p.net && ['aim', 'address', 'flight'].includes(p.net.st)))) {
+      const hs = C.H.hs[p.id], W = C.world, bx = hs.bx, bz = hs.bz; let dx = W.cupX - bx, dz = W.cupZ - bz;
+      if (!hs.teedOff) { const t = W.tees[C.R.setup.tee]; dx = Math.sin(t.yaw); dz = -Math.cos(t.yaw); }
+      const l = Math.hypot(dx, dz) || 1; return { x: p.golfer.root.position.x, z: p.golfer.root.position.z, dx: dx / l, dz: dz / l };
+    }
+    return null;
+  }
+  function caddyFrame(dt, time) {
+    for (const p of C.P) {
+      const c = p.caddy; if (!c) continue;
+      const left = C.R.players[p.id] && C.R.players[p.id].left; c.golfer.root.visible = !left; if (left) continue;
+      const pp = p.golfer.root.position, ab = atBall(p);
+      let tx, tz, face = null, stop = 0.4;
+      if (ab) { // stepped back: about 4 m behind and a little to the side, still and quiet
+        tx = ab.x - ab.dx * 4 + ab.dz * 2.2; tz = ab.z - ab.dz * 4 - ab.dx * 2.2; face = Math.atan2(ab.x - tx, -(ab.z - tz));
+      } else { // following at 2-3 m
+        const dx = pp.x - c.x, dz = pp.z - c.z, d = Math.hypot(dx, dz) || 1;
+        if (d < 3.2 && !c.speed) { tx = c.x; tz = c.z; } else { tx = pp.x - dx / d * 2.4; tz = pp.z - dz / d * 2.4; }
+        face = Math.atan2(dx, -dz); stop = 0.3;
+      }
+      const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
+      if (d > 40) { c.x = tx; c.z = tz; c.speed = 0; } // fast travel: the caddy comes along
+      else if (d > stop) {
+        const v = d > 10 ? RUN_CADDY : WALK_CADDY, s = Math.min(d, v * dt);
+        let nx = c.x + dx / d * s, nz = c.z + dz / d * s;
+        if (C.world.surf(nx, nz) === 'water') { nx = c.x; nz = c.z; } // never walks into a lake
+        c.x = nx; c.z = nz; c.speed = v; c.heading = Math.atan2(dx, -dz); c.phase += dt * v * 3.2;
+      } else { c.speed = 0; if (face != null) { const a = face - c.heading; c.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 3); } }
+      placeCaddy(c, dt, time);
+    }
+    updateCaddyBubble();
+  }
+  // the caddy's advice: in a speech bubble over your caddy (and in the commentary box), only on your own screen
+  function askCaddy(asked) {
+    if (!caddyOn()) { if (asked) UI.toast('Caddy advice is off (Options)', 1600); return; }
+    const p = myPlayer(); if (!p || !C.H || C.cur !== p.id || !myTurn()) { if (asked) UI.toast('Your caddy helps when it\'s your shot', 1600); return; }
+    const hs = C.H.hs[p.id], W = C.world;
+    const bad = C.caddyBad && C.caddyBad[p.id] && !C.caddyCheered; if (bad) { C.caddyCheered = true; C.caddyBad[p.id] = false; }
+    const lie = hs.teedOff ? hs.lie : 'tee', ball = hs.teedOff ? { x: hs.bx, z: hs.bz, lie } : { x: W.tees[C.R.setup.tee].x, z: W.tees[C.R.setup.tee].z, lie };
+    const a = caddyAdvice({ W, ball, cup: { x: W.cupX, z: W.cupZ }, wind: game.wind, bag: getBag(), fmt: m => fmtDist(m, { round: true }), par: W.par, holeN: W.n, shotNo: C.H.shotNo, teeShot: !hs.teedOff, badHole: bad });
+    C.caddyLine = { text: a.text, until: performance.now() + 9000, p };
+    if (C.onCaddy) C.onCaddy(p, a.text);
+  }
+  const bubble = (() => { const b = document.createElement('div'); b.className = 'caddyBubble hidden'; $('tags').appendChild(b); return b; })();
+  function hideCaddyBubble() { if (C.caddyLine) C.caddyLine.until = 0; bubble.classList.add('hidden'); }
+  function updateCaddyBubble() {
+    const L = C.caddyLine; if (!L || performance.now() > L.until || !L.p.caddy || UI.ovOpen()) { if (!bubble.classList.contains('hidden')) bubble.classList.add('hidden'); return; }
+    const v = headV; L.p.caddy.golfer.head.getWorldPosition(v); v.y += 0.6; v.project(E.camera);
+    if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) { // off screen: show it at the bottom instead
+      bubble.style.transform = `translate(${innerWidth / 2}px, ${innerHeight - 150}px) translate(-50%, -100%)`;
+    } else bubble.style.transform = `translate(${Math.round((v.x + 1) / 2 * innerWidth)}px, ${Math.round((1 - v.y) / 2 * innerHeight)}px) translate(-50%, -100%)`;
+    if (bubble.dataset.t !== L.text) { bubble.dataset.t = L.text; bubble.innerHTML = `<b>Caddy:</b> ${UI.esc(L.text)}`; }
+    bubble.classList.remove('hidden');
+  }
   function teeWaitSpot(i) {
     const W = C.world, t = W.tees[C.R.setup.tee], f = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, r = { x: -f.z, z: f.x };
     // up to 6 golfers on an arc behind and to the side of the tee box, a couple of metres apart
@@ -1815,6 +1939,7 @@ export function createCourse(E) {
     const now = performance.now(); if (now - lodT < 500) return; lodT = now;
     const c = E.camera.position, carts = new Set();
     for (const q of C.P) q.golfer.setShadows(c.distanceTo(q.golfer.root.getWorldPosition(tmpV)) < 40);
+    for (const q of C.P) if (q.caddy) q.caddy.golfer.setShadows(c.distanceTo(q.caddy.golfer.root.position) < 40);
     for (const k of C.carts) carts.add(k);
     if (C.beerCart) carts.add(C.beerCart.cart);
     for (const k of carts) setCartShadows(k, c.distanceTo(k.group.position) < 40);
@@ -1867,6 +1992,8 @@ export function createCourse(E) {
     }
     for (const k of C.carts) if (k.auto) k.update(dt, { avoid: autoAvoid(k) });
     beerCartFrame(dt);
+    crowdFrame(dt, time);
+    caddyFrame(dt, time);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
     if (me) {
@@ -2053,7 +2180,7 @@ export function createCourse(E) {
     if (!C.active) return false;
     const st = game.state, p = curP();
     // Tour Match Play: no cart or drink keys; C concedes the other player's putt when it can
-    const tourKeys = l => l && (tourOn() ? [...(canConcede() ? [['C', 'Concede putt']] : []), ...l.filter(h => !/^(E|C|K|I|J|Hold E)$/.test(h[0]) || /Get out/.test(h[1]))] : l);
+    const tourKeys = l => l && (tourOn() ? [...(canConcede() ? [['C', 'Concede putt']] : []), ...(caddyOn() && myPlayer() && C.cur === myPlayer().id && myTurn() ? [['?', 'Ask your caddy']] : []), ...l.filter(h => !/^(E|C|K|I|J|Hold E)$/.test(h[0]) || /Get out/.test(h[1]))] : l);
     const H = (l, c) => { let k = c && tourKeys(c); if (k && k.length > 5) k = [...k.filter(h => h !== HELP).slice(0, 4), HELP]; UI.setHints(tourKeys(l), k); };
     const other = C.net && !myTurn(), mv = moveState();
     const gr = settings.greenRead !== 'off' && nearGreen() ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : [];
@@ -2109,6 +2236,7 @@ export function createCourse(E) {
     if (st === 'rest' && (k === ' ' || k === 'enter' || k === 'f')) { e.preventDefault(); C.restUntil = 0; if (!C.net && C.localResolveAt) C.localResolveAt = 1; return true; }
     if (!p) return false;
     if (k === 'c' && tourOn()) { if (!e.repeat) concedeKey(); return true; }
+    if (k === '?' && tourOn()) { if (!e.repeat) askCaddy(true); return true; }
     if (k === 'k') { if (!e.repeat) beerKey(p); return true; }
     if (k === 'l') { if (!e.repeat) dropKey(p); return true; }
     if (k === 'j') { if (!e.repeat) callBeerCart(p); return true; }
@@ -2224,6 +2352,7 @@ export function createCourse(E) {
       return `Hole ${n}, ${R.players.map(p => p.name).join(' & ')}`;
     },
     setQuality(q) { if (C.view) C.view.grass.setQuality(q); },
+    setCrowd() { C.crowdAuto = null; setCrowdLevel(); },
     changeMyLook, lockerAllowed, canConcedeHole, concedeHoleAsk, startOnline, joinOnline, resumeHosting, leaveOnline, fixGame, savedHost: () => { const h = loadHostSave(); return h ? { code: h.code, R: h.R, text: `Resume hosting game ${h.code}` } : null; }, clearHostSave, get online() { return !!C.net; }, get hosting() { return !!(C.net && C.net.isHost); },
     start, resume, quit, endRound, frame, camera, focus, onStrike, onShotEnd, refreshInfo, hints, keydown, keyup, escape, mousedown,
     charged: () => { const p = curP(); return !!(p && mine(p) && chargeOf(p) > 0); }, // VOLT: is the shot about to be hit a charged one

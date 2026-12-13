@@ -320,3 +320,7 @@ table.card.tot{margin-top:10px}
 .card .mr{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;color:#fff;font-weight:700;font-size:11px;text-align:center}
 .card .mr.half{background:#8b9490}.card .mr.fun{color:#8b9490}
 .card tr.match th{font-size:11px;letter-spacing:.04em}
+/* Tour Match Play: the caddy's speech bubble */
+.caddyBubble{position:absolute;left:0;top:0;max-width:340px;background:#fffdf4;color:#13261b;font-size:14px;line-height:1.35;padding:8px 12px;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:normal;margin-top:-10px}
+.caddyBubble::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:#fffdf4}
+.caddyBubble.hidden{display:none}

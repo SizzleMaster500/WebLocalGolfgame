@@ -605,6 +605,7 @@ onSettingsChange((k) => {
   if (k === 'controlHints') refreshHints();
   if (k === 'units') { props.setUnits(settings.units); drawDispersion(); UI.refreshCarryCard(); }
   if (k === 'swingInput' && game.state === 'address') { exitAddress(); }
+  if (k === 'crowd' && course.active) course.setCrowd();
   if (k === 'quality') { applyQuality(W, settings.quality); grass.setQuality(W.quality); if (course.active) course.setQuality(W.quality); }
   if (k === 'handed') { rangeGolfer.setHanded(settings.handed); if (game.mode === 'range') { game.handed = settings.handed; placeGolfer(); pathKey = ''; } }
   if (k === 'color') { rangeGolfer.setColors(settings.color); if (game.mode === 'range') game.color = settings.color; }

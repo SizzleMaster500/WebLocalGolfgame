@@ -30,6 +30,8 @@ export const DEFAULTS = {
   cheekyEmotes: true,
   cartKnock: true,
   controlHints: 'compact', // the control bar at the bottom: 'full' (everything), 'compact' (up to 5 for the moment), 'off' (H still lists them all)
+  crowd: 'auto',
+  caddyAdvice: true,        // Tour Match Play: your caddy's advice (the caddy walks with you either way)            // Tour Match Play spectators: 'off', 'low' (~150), 'medium' (~400), 'high' (~800), 'auto'
   drunkFx: 'on',            // drunk screen effects: 'on', 'subtle', 'off' (off keeps the tint but no wobble or sway)         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)
 };
 
