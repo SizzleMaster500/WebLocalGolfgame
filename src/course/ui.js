@@ -8,7 +8,13 @@ import { HOLES, COURSE_NAME, TEE_NAMES } from './holes.js';
 import { totals, toParText, matchStatus, stablefordPoints } from './rules.js';
 import { carryAt, lieFactor } from '../physics.js';
 import { VOLT_CHOICES, voltSetting } from './volt.js';
+import { isTour, matchNow } from './roundState.js';
 
+// Tour Match Play: one against one from the championship tees, match play, no carts, drinks or mulligans
+export function tourSetup(S) {
+  if (S.mode !== 'tour') return S;
+  return Object.assign(S, { tee: 'championship', scoring: 'match', gimmes: false, beer: false, volt: 'off', mulligans: 'off', maxDouble: true });
+}
 export const HOLE_SETS = { full: HOLES.map(h => h.n), front: HOLES.slice(0, 9).map(h => h.n), back: HOLES.slice(9).map(h => h.n) };
 const SETUP_KEY = 'fairway-friends-course-setup-v1';
 export const LOCAL_MAX_PLAYERS = 4; // taking turns on one computer gets slow beyond this (online allows 6)
@@ -16,7 +22,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
+  const d = { mode: 'casual', holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
   s = Object.assign(d, s || {});
   for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -38,6 +44,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
   const lenOf = (set, tee) => HOLE_SETS[set].reduce((a, n) => a + Math.round(holeLen(n, tee)), 0);
   const parOf = set => HOLE_SETS[set].reduce((a, n) => a + HOLES[n - 1].par, 0);
   function render() {
+    if (S.mode === 'tour' && !opts.online) S.count = 2; // one against one
     const rows = S.players.slice(0, S.count).map((p, i) => `
       <div class="pRow">
         <span class="pNum" style="background:${p.color}">${i + 1}</span>
@@ -46,29 +53,33 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
         <button type="button" class="secondary lookBtn" data-i="${i}" title="Choose this player's clothes, clubs, bag, cart and ball">Look</button>
       </div>`).join('');
+    const tour = S.mode === 'tour', tee = tour ? 'championship' : S.tee;
     ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
-    <p class="small">${COURSE_NAME} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, S.tee), { round: true })} from the ${TEE_NAMES[S.tee].toLowerCase()} tees</p>
+    <p class="small">${COURSE_NAME} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, tee), { round: true })} from the ${TEE_NAMES[tee].toLowerCase()} tees</p>
+    <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play']])}
+    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: one against one from the black championship tees, match play (holes won, lost or halved; sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>For 2 players</b>: start when one friend has joined.' : ''}</p>` : ''}
     <h3>Holes</h3>${seg('sHoles', S.holes, [['full', 'Full 18'], ['front', 'Front 9'], ['back', 'Back 9']])}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
-    ${opts.online ? '' : seg('sCount', S.count, [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
+    ${opts.online || tour ? '' : seg('sCount', S.count, [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
     <div class="pRows">${rows}</div>
     <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
     <div class="setupOpts">
-      <label><span>Tees</span>${seg('sTee', S.tee, [['forward', 'Forward'], ['middle', 'Middle'], ['back', 'Back']])}</label>
+      ${tour ? '' : `<label><span>Tees</span>${seg('sTee', S.tee, [['forward', 'Forward'], ['middle', 'Middle'], ['back', 'Back'], ['championship', 'Championship']])}</label>
       <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
-      <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>
+      <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>`}
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
-      <label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>
+      ${tour ? '' : `<label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>`}
       ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
-      <label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>
+      ${tour ? '' : `<label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>`}
       <label><span>Start turns at my ball</span>${seg('sAuto', S.autoTravel, [['false', 'No, walk'], ['true', 'Yes']])}</label>
       <label><span>Distances</span>${seg('sUnits', settings.units, [['metres', 'Metres'], ['yards', 'Yards']])}</label>
     </div>
-    <p class="small" id="sNote">${!opts.online && S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
+    <p class="small" id="sNote">${!tour && !opts.online && S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
     <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="sStart">${opts.online ? 'Create game' : 'Tee off'} <span>&#x25B6;</span></button><button class="secondary" id="sBack">Back</button></p>`);
+    bindSeg('sMode', v => { S.mode = v; render(); });
     bindSeg('sHoles', v => { S.holes = v; render(); });
     bindSeg('sCount', v => { S.count = +v; render(); });
     bindSeg('sTee', v => { S.tee = v; render(); });
@@ -95,7 +106,8 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       saveSetup(S);
       if (S.players[0].name !== settings.name) setSetting('name', S.players[0].name);
       if (!S.players[0].look) S.players[0].look = settings.look; // your own look
-      onStart(JSON.parse(JSON.stringify(Object.assign({}, S, { players: S.players.slice(0, S.count), scoring: !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring }))));
+      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { players: S.players.slice(0, S.count), scoring: !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring })));
+      onStart(tourSetup(out)); // (the saved setup keeps the casual choices for next time)
     };
     $('sBack').onclick = onBack;
   }
@@ -115,7 +127,9 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
   const nums = HOLE_SETS[R.setup.holes], holes = nums.map(n => HOLES[n - 1]);
   const halves = [holes.filter(h => h.n <= 9), holes.filter(h => h.n > 9)].filter(a => a.length);
   // bolt: a charged (VOLT) shot was played on this hole, marked so everyone can see
+  const tour = isTour(R);
   const cell = (s, par, picked, bolt) => {
+    if (tour && s != null && picked) return '<td><span class="sc pu" title="Didn\'t hole out (conceded or picked up)">-</span></td>';
     if (s == null) return bolt ? '<td><span class="bolt" title="Charged shot (VOLT)">\u26A1</span></td>' : '<td></td>';
     const d = s - par, cls = picked ? 'pu' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'dbl' : '';
     return `<td><span class="sc ${cls}">${s}</span>${bolt ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>`;
@@ -128,20 +142,28 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
     html += `<tr class="si"><th>SI</th>${half.map(h => `<td>${h.si}</td>`).join('')}<td></td></tr>`;
     html += `<tr class="len"><th>${unitLabel()}</th>${half.map(h => `<td>${Math.round(toUnits(holeLen(h.n, R.setup.tee)))}</td>`).join('')}<td></td></tr>`;
     for (const p of R.players) {
-      const sum = half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0);
+      const sum = tour ? '' : half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0);
       html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}${p.bolts && p.bolts[h.n] ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>` : cell(p.card[h.n], h.par, p.picked[h.n], p.bolts && p.bolts[h.n])).join('')}<td><b>${sum || ''}</b></td></tr>`;
+      if (isTour(R) && p === R.players[1]) html += matchRow(R, half);
       if (R.setup.scoring === 'stableford') html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
     }
     html += '</table>';
   }
-  html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + '<th>Thru</th></tr>';
-  for (const p of R.players) {
+  if (tour) {
+    // match play: holes won, not strokes
+    const res = (R.match && R.match.res) || [];
+    html += '</div><table class="card tot"><tr class="hd"><th></th><th>Holes won</th><th>Halved</th><th>Thru</th></tr>';
+    R.players.forEach((p, i) => { html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th><td><b>${res.filter(r => r.w === i).length}</b></td><td>${res.filter(r => r.w < 0).length}</td><td>${res.length}</td></tr>`; });
+  } else html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + '<th>Thru</th></tr>';
+  if (!tour) for (const p of R.players) {
     const t = totals(p.card, holes, p.picked);
     html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th><td><b>${t.total || '-'}</b></td><td>${t.played ? toParText(t.toPar) : '-'}</td>${R.setup.scoring === 'stableford' ? `<td><b>${t.points}</b></td>` : ''}<td>${t.played}</td></tr>`;
   }
   html += '</table>';
-  if (R.setup.scoring === 'match' && R.players.length === 2) html += `<p class="matchLine">Match play: <b>${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</b></p>`;
-  html += '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc dbl">6</span> double bogey or worse &nbsp; <span class="sc pu">8</span> picked up</p>';
+  if (isTour(R)) html += matchLine(R);
+  else if (R.setup.scoring === 'match' && R.players.length === 2) html += `<p class="matchLine">Match play: <b>${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</b></p>`;
+  html += isTour(R) ? '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc pu">-</span> didn\'t hole out (conceded or picked up) &nbsp; Match: who won the hole, <b>\u00BD</b> halved</p>'
+    : '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc dbl">6</span> double bogey or worse &nbsp; <span class="sc pu">8</span> picked up</p>';
   return `<div class="cardScroll ${R.players.length > 4 ? 'many' : ''}">${html}</div>`; // 5-6 players: smaller rows; the holes scroll sideways if needed
 }
 export function showScorecard(R, current, live, title, buttons = []) {
@@ -150,8 +172,29 @@ export function showScorecard(R, current, live, title, buttons = []) {
   buttons.forEach((b, i) => $('scB' + i).onclick = b.onClick);
 }
 
+// Tour Match Play: who won each hole (a dot in their colour and their initial, ½ for halved, - for
+// holes played after the match was decided), then the status line and any sudden-death holes
+function matchRow(R, half) {
+  const res = (R.match && R.match.res) || [], byN = {};
+  for (const r of res) if (!r.sd) byN[r.n] = r;
+  const done = n => R.players[0].card[n] != null;
+  const td = h => {
+    const r = byN[h.n]; if (!r) return `<td>${done(h.n) ? '<span class="mr fun" title="After the match was decided: for fun">-</span>' : ''}</td>`;
+    if (r.w < 0) return '<td><span class="mr half" title="Halved">½</span></td>';
+    const p = R.players[r.w]; return `<td><span class="mr" style="background:${p.color}" title="${esc(p.name)} won the hole">${esc(p.name.slice(0, 1).toUpperCase())}</span></td>`;
+  };
+  return `<tr class="match"><th>Match</th>${half.map(td).join('')}<td></td></tr>`;
+}
+function matchLine(R) {
+  const m = matchNow(R), sd = ((R.match && R.match.res) || []).filter(r => r.sd);
+  const sdTxt = sd.length ? ` &middot; sudden death: ${sd.map(r => `hole ${r.n} ${r.w < 0 ? 'halved' : 'to ' + esc(R.players[r.w].name)}`).join(', ')}` : '';
+  const over = R.match && R.match.over;
+  return `<p class="matchLine">Match play: <b>${esc(over ? over.text : m.text)}</b>${over && R.match.fun ? ' <span class="small">(the holes after that were for fun)</span>' : ''}${sdTxt}</p>`;
+}
+
 // The end of the round: who won, by the chosen scoring
 export function winnerText(R) {
+  if (isTour(R)) { const o = R.match && R.match.over; return o ? `<b>${esc(o.text)}</b>!` : `The match is <b>${esc(matchNow(R).text)}</b>.`; }
   const holes = HOLE_SETS[R.setup.holes].map(n => HOLES[n - 1]);
   const T = R.players.map(p => Object.assign({ p }, totals(p.card, holes, p.picked)));
   if (R.players.length === 1) { const t = T[0]; return `<b>${esc(t.p.name)}</b> went round in <b>${t.total}</b> (${toParText(t.toPar)})${R.setup.scoring === 'stableford' ? `, <b>${t.points}</b> Stableford points` : ''}.`; }
@@ -177,10 +220,11 @@ export function renderPlayers(R, P, cur, order, holeN) {
   $('playersPanel').classList.toggle('many', R.players.length > 4);
   $('playersPanel').innerHTML = order.map(id => {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
-    const now = p.hs.done ? (p.hs.picked ? 'picked up' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
-    const score = R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
+    const now = p.hs.done ? (p.hs.conceded ? 'conceded' : p.hs.picked ? 'picked up' : isTour(R) && !p.hs.holed ? '' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
+    const won = ((R.match && R.match.res) || []).filter(r => r.w === id).length;
+    const score = isTour(R) ? `${won} won` : R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
     return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
-  }).join('') + (R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
+  }).join('') + (isTour(R) ? `<div class="pl match">${esc((R.match && R.match.over && R.match.over.text) || matchNow(R).text)}</div>` : R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
   void holeN;
 }
 

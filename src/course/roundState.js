@@ -11,7 +11,7 @@
 //
 // Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
 import { newSeats } from './carts.js';
-import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName } from './rules.js';
+import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName, tourMatch, holeWinner } from './rules.js';
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
 export const RESULT_PAUSE = 1500;   // ms after the ball stops, to read the result
@@ -71,7 +71,7 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   const name = R.players[pid].name;
   let msg = '', pen = 0, kind = 'ok';
   if (res.holed) {
-    hs.done = true; hs.bx = W.cupX; hs.bz = W.cupZ; hs.lie = 'green';
+    hs.done = true; hs.holed = true; hs.bx = W.cupX; hs.bz = W.cupZ; hs.lie = 'green';
     msg = `<b>${scoreName(hs.strokes, def.par)}</b> ${name} holes out in ${hs.strokes}.`; kind = hs.strokes <= def.par - 1 ? 'birdie' : 'holed';
   } else if (res.water) {
     pen = 1; const d = waterDrop(W, res); hs.bx = d.x; hs.bz = d.z; hs.lie = d.lie;
@@ -91,6 +91,7 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   if (!hs.done && hs.lie === 'green' && isGimme(cupD, R.setup.gimmes)) { hs.strokes += 1; hs.done = true; msg = `Gimme! <b>${name}</b> is in for ${hs.strokes} (${scoreName(hs.strokes, def.par).toLowerCase()}).`; }
   const lim = strokeLimit(def.par, R.setup.maxDouble);
   if (!hs.done && hs.strokes >= lim) { hs.strokes = lim; hs.done = true; hs.picked = true; msg = `${name} picks up at double par (${lim}).`; }
+  if (isTour(R)) { const m = settleMatchHole(H, R); if (m) msg = msg ? msg + ' ' + m : m; }
   if (!hs.done && !msg) msg = `@dist:${cupD.toFixed(1)}`; // the screen writes the distance in the player's units
   // the pause: the flight, then a moment to read the result (longer when a mulligan is on offer).
   // On one computer (local) the shooter's own replay ends the pause instead (see resolveShot).
@@ -141,6 +142,7 @@ export function applyUnplayable(H, R, W, pid, now = 0) {
 
 // The hole is over: scores onto the cards. Anyone who hasn't finished (left, or away) gets the stroke limit.
 export function endHole(H, R, W, now = 0) {
+  if (isTour(R) && H.hs.length === 2) return endMatchHole(H, R, W, now);
   const n = W.n;
   R.lastScores = {};
   H.hs.forEach((h, id) => {
@@ -152,7 +154,84 @@ export function endHole(H, R, W, now = 0) {
   H.phase = R.holeIdx + 1 >= holeCount(R) ? 'roundEnd' : 'holeEnd';
   return H;
 }
-export const holeCount = R => (R.setup.holeNums ? R.setup.holeNums.length : { full: 18, front: 9, back: 9 }[R.setup.holes] || 18);
+export const baseHoleCount = R => (R.setup.holeNums ? R.setup.holeNums.length : { full: 18, front: 9, back: 9 }[R.setup.holes] || 18);
+// with Tour Match Play's sudden-death holes added on
+export const holeCount = R => baseHoleCount(R) + ((R.match && R.match.sd) || 0);
+
+// ---------- Tour Match Play (two players, one against one) ----------
+export const isTour = R => !!(R && R.setup && R.setup.mode === 'tour');
+const HOLE_SEQ = { full: Array.from({ length: 18 }, (_, i) => i + 1), front: Array.from({ length: 9 }, (_, i) => i + 1), back: Array.from({ length: 9 }, (_, i) => i + 10) };
+export const holeSeq = R => R.setup.holeNums || HOLE_SEQ[R.setup.holes] || HOLE_SEQ.full;
+// The hole number played at position idx: after the regulation holes, sudden death starts again at the first
+export const holeNumAt = (R, idx) => { const s = holeSeq(R); return s[idx % s.length]; };
+export const pinAt = (R, idx) => R.pins[idx % R.pins.length];
+export const isSuddenDeath = (R, idx = R.holeIdx) => isTour(R) && idx >= baseHoleCount(R);
+export const newMatch = () => ({ res: [], sd: 0, over: null, fun: false, canPlayOn: false });
+export const matchNow = R => tourMatch((R.match && R.match.res) || [], baseHoleCount(R), R.players.map(p => p.name));
+
+// One player has holed out and the other can no longer halve the hole: the hole is over. Returns a message.
+function settleMatchHole(H, R) {
+  if (H.hs.length !== 2) return '';
+  for (const [x, y] of [[0, 1], [1, 0]]) {
+    const a = H.hs[x], b = H.hs[y];
+    if (a.done && !a.picked && !a.conceded && !b.done && b.strokes >= a.strokes) {
+      b.done = true; b.picked = true;
+      return `${R.players[y].name} can't halve it: the hole goes to <b>${R.players[x].name}</b>.`;
+    }
+  }
+  return '';
+}
+// The other player's ball is on the green and it's their turn: "That's good", their next putt counts as holed.
+export function concedePutt(H, R, W, byPid, now = 0) {
+  if (!isTour(R) || (H.phase !== 'playing' && H.phase !== 'teeing')) return false;
+  const pid = H.cur; if (pid < 0 || pid === byPid || !H.hs[pid] || !H.hs[byPid]) return false;
+  const hs = H.hs[pid]; if (hs.done || hs.lie !== 'green') return false;
+  hs.strokes += 1; hs.done = true; hs.holed = true; hs.bx = W.cupX; hs.bz = W.cupZ;
+  const m = settleMatchHole(H, R);
+  H.msg = `<b>${R.players[byPid].name}</b> concedes the putt: ${R.players[pid].name} is in for ${hs.strokes}.${m ? ' ' + m : ''}`; H.msgNo = H.shotNo + 0.75;
+  nextTurn(H, R, W, now);
+  return bump(H);
+}
+// Give up the hole: the other player wins it
+export function concedeHole(H, R, W, pid, now = 0) {
+  if (!isTour(R) || (H.phase !== 'playing' && H.phase !== 'teeing') || !H.hs[pid] || H.hs.length !== 2) return false;
+  const o = 1 - pid;
+  H.hs[pid].conceded = true; H.hs[pid].done = true; H.hs[pid].picked = true; H.hs[o].done = true;
+  H.msg = `<b>${R.players[pid].name}</b> concedes the hole to ${R.players[o].name}.`; H.msgNo = H.shotNo + 0.8;
+  nextTurn(H, R, W, now);
+  return bump(H);
+}
+function endMatchHole(H, R, W, now) {
+  const n = W.n, idx = R.holeIdx, base = baseHoleCount(R), sd = idx >= base;
+  const M = R.match || (R.match = newMatch());
+  H.hs.forEach((h, id) => {
+    if (!h.done) { h.done = true; h.picked = true; h.strokes = Math.max(h.strokes, strokeLimit(W.par, true)); }
+    // a hole a player didn't finish (picked up, conceded, or won before holing out) shows as "-"
+    if (!sd) { R.players[id].card[n] = h.strokes; if (h.picked || !h.holed) R.players[id].picked[n] = true; }
+  });
+  const w = holeWinner(H.hs[0], H.hs[1]);
+  if (!M.over) M.res.push({ n, w, s: [H.hs[0].strokes, H.hs[1].strokes], sd });
+  // the winner of the hole has the honour on the next tee; a halved hole keeps the order
+  R.lastScores = w < 0 ? { 0: 0, 1: 0 } : { [w]: 0, [1 - w]: 1 };
+  R.order = H.order.slice();
+  H.cur = -1; H.shot = null; H.until = 0; H.mull = null; H.ready = {}; H.holeEndAt = now; H.readyAt = 0;
+  H.result = { w, n };
+  const m = tourMatch(M.res, base, R.players.map(p => p.name));
+  if (m.decided && !M.over) M.over = { w: m.winner, text: m.text, short: m.short, at: idx, left: m.left };
+  if (M.over) {
+    if (M.fun) H.phase = idx + 1 >= base ? 'roundEnd' : 'holeEnd';
+    else { H.phase = 'roundEnd'; M.canPlayOn = M.over.at === idx && idx + 1 < base; }
+  } else if (idx + 1 >= base + M.sd) { M.sd++; H.phase = 'holeEnd'; } // level after the last hole: sudden death
+  else H.phase = 'holeEnd';
+  return H;
+}
+// The match is decided with holes left: the host chose to play them for fun (they don't count)
+export function playOn(H, R, now = 0) {
+  const M = R.match; if (!M || !M.canPlayOn || H.phase !== 'roundEnd') return false;
+  M.fun = true; M.canPlayOn = false;
+  H.phase = 'holeEnd'; H.ready = {}; H.holeEndAt = now; H.readyAt = 0;
+  return bump(H);
+}
 
 // "Next hole" pressed by a player at the end of a hole
 export function markReady(H, pid) { if (H.phase !== 'holeEnd' || H.ready[pid]) return false; H.ready[pid] = true; return bump(H); }

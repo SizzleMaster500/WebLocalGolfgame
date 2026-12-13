@@ -51,6 +51,42 @@ export function matchStatus(cardA, cardB, holes, names = ['A', 'B']) {
   return { a, b, halved, up, text, decided, left };
 }
 
+// ---------- Tour Match Play ----------
+// The match hole by hole. results: [{ n, w }] in the order played, w the winner (0 or 1) or -1 for a
+// halved hole. total: holes in the match (9 or 18); after that it's sudden death (the first hole
+// won decides it). Holes played after the match is decided (for fun) don't count.
+// Returns { up (player 0's lead), played, left, dormie, decided, winner, text, short, counted }.
+export function tourMatch(results, total, names = ['A', 'B']) {
+  let up = 0, played = 0, decided = false, winner = -1, endLeft = 0, endPlayed = 0;
+  for (const r of results) {
+    if (decided) break;
+    played++;
+    if (r.w === 0) up++; else if (r.w === 1) up--;
+    const left = Math.max(0, total - played);
+    if (played < total ? Math.abs(up) > left : up !== 0) { decided = true; winner = up > 0 ? 0 : 1; endLeft = left; endPlayed = played; }
+  }
+  const left = Math.max(0, total - played), lead = Math.abs(up), who = up > 0 ? names[0] : names[1];
+  const dormie = !decided && lead > 0 && lead === left;
+  let text, short;
+  if (decided) {
+    // "wins 3 & 2" with holes to spare; "wins 1 up" on the last hole; "wins at the 19th" in sudden death
+    if (endLeft > 0) { text = `${who} wins ${lead} & ${endLeft}`; short = `${lead} & ${endLeft}`; }
+    else if (endPlayed > total) { const th = ordinal(endPlayed); text = `${who} wins at the ${th}`; short = `at the ${th}`; }
+    else { text = `${who} wins ${lead} up`; short = `${lead} UP`; }
+  } else if (up === 0) { text = played >= total && played > 0 ? 'All square: sudden death' : 'All square'; short = 'AS'; }
+  else { text = `${who} ${lead} UP${dormie ? ' (dormie)' : ''}`; short = `${lead} UP`; }
+  return { up, played, left, dormie, decided, winner, text, short, counted: played };
+}
+export const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// Who won a hole of match play. hs: the two players' hole states ({ strokes, picked, conceded }).
+// A player who conceded the hole loses it; one who picked up (couldn't halve, or the stroke limit)
+// loses to one who didn't; otherwise the lower score wins, and the same score halves it.
+export function holeWinner(a, b) {
+  if (a.conceded !== b.conceded) return a.conceded ? 1 : 0;
+  if (!!a.picked !== !!b.picked) return a.picked ? 1 : 0;
+  return a.strokes < b.strokes ? 0 : b.strokes < a.strokes ? 1 : -1;
+}
+
 // ---------- order of play ----------
 // Honours on the tee: the lowest score on the previous hole goes first; ties keep the previous order.
 export function teeOrder(prevOrder, lastScores) {

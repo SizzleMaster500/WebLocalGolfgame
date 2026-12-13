@@ -646,6 +646,11 @@ function showMenu() {
       const e = document.createElement('button'); e.className = 'secondary'; e.innerHTML = 'End round';
       e.onclick = () => course.endRound(); m.insertBefore(e, b.nextSibling);
     }
+    // Tour Match Play: give up the hole you're playing
+    if (course.canConcedeHole && course.canConcedeHole()) {
+      const c = document.createElement('button'); c.className = 'secondary'; c.innerHTML = 'Concede this hole';
+      c.onclick = () => course.concedeHoleAsk(); m.insertBefore(c, b.nextSibling);
+    }
     // the Locker room during a round: not while it's your turn to hit
     if ($('mLocker') && !course.lockerAllowed()) { $('mLocker').disabled = true; $('mLocker').title = 'After your shot'; }
     {

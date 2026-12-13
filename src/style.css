@@ -317,3 +317,6 @@ table.card.tot{margin-top:10px}
 .keysGrid p{margin:0 0 5px;font-size:13px;display:flex;align-items:center;gap:6px}
 .keysGrid p span{opacity:.85}
 @media(max-width:820px){.keysGrid{grid-template-columns:1fr 1fr}}
+.card .mr{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;color:#fff;font-weight:700;font-size:11px;text-align:center}
+.card .mr.half{background:#8b9490}.card .mr.fun{color:#8b9490}
+.card tr.match th{font-size:11px;letter-spacing:.04em}

@@ -91,7 +91,9 @@ export function buildHoleWorld(def, opts = {}) {
   const d0 = { x: (pts[1][0] - pts[0][0]) / cum[1], z: (pts[1][1] - pts[0][1]) / cum[1] };
   const teeYaw = Math.atan2(d0.x, -d0.z);
   const tees = {};
-  for (const [name, s] of [['back', -def.tees.back], ['middle', 0], ['forward', def.tees.forward]]) {
+  // championship tees (black): 15-25 m behind the back tee (10-15 m on par 3s); a hole can set its own
+  const champ = def.tees.champ != null ? def.tees.champ : def.tees.back + (def.par === 3 ? 12 : 20);
+  for (const [name, s] of [['championship', -champ], ['back', -def.tees.back], ['middle', 0], ['forward', def.tees.forward]]) {
     const q = s <= 0 ? { x: d0.x * s, z: d0.z * s, dx: d0.x, dz: d0.z } : pointOn(pts, cum, s);
     const yaw = Math.atan2(q.dx, -q.dz);
     tees[name] = { name, x: q.x, z: q.z, yaw, s, y: 0, hw: 4.5, hl: 6.5 };
@@ -100,6 +102,9 @@ export function buildHoleWorld(def, opts = {}) {
   const teeLocal = (t, x, z) => { const c = Math.cos(t.yaw), s = Math.sin(t.yaw), dx = x - t.x, dz = z - t.z; return [dx * c + dz * s, dx * -s + dz * c]; }; // [across, along(-forward)]
   const teeDist = (t, x, z) => { const [a, b] = teeLocal(t, x, z); const ex = Math.abs(a) - t.hw, ez = Math.abs(b) - t.hl; return ex > 0 || ez > 0 ? Math.hypot(Math.max(ex, 0), Math.max(ez, 0)) : Math.max(ex, ez); };
   const teeList = Object.values(tees);
+  // The championship tee was added later: it joins the surface map only after the trees, bushes and
+  // rocks are laid out (anything on it is then cleared), so the scenery is the same as before it existed.
+  const surfTees = teeList.filter(t => t.name !== 'championship');
 
   // ---- green ----
   const gp = pts[pts.length - 1], G = def.green;
@@ -221,7 +226,7 @@ export function buildHoleWorld(def, opts = {}) {
     if (waterAt(x, z)) return 'water';
     if (gd < 1.2) return 'fringe'; // the collar: a band about 1.2 m wide
     for (const b of bunkers) if (ellipseDist(b, x, z) < 0) return 'sand';
-    for (const t of teeList) if (teeDist(t, x, z) < 0) return 'tee';
+    for (const t of surfTees) if (teeDist(t, x, z) < 0) return 'tee';
     if (pathDist && pathDist(x, z) < PATH_HW) return 'path';
     if (x < bounds.minX + 6 || x > bounds.maxX - 6 || z < bounds.minZ + 6 || z > bounds.maxZ - 6) return 'ob';
     const I = info(x, z);
@@ -325,6 +330,12 @@ export function buildHoleWorld(def, opts = {}) {
     const x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
     const sf = surf(x, z); if (sf !== 'rough' || nearCartPath(x, z)) continue;
     (rnd() < 0.72 ? bushes : rocks).push({ x, z, y: height(x, z), s: 0.5 + rnd() * 0.9, r: rnd() * 6.28, autumn: rnd() < 0.1 });
+  }
+
+  { // now the championship tee: clear the scenery off it and add it to the surface map
+    const ct = tees.championship, off = o => teeDist(ct, o.x, o.z) < 2.5;
+    for (const arr of [trees, bushes, rocks]) for (let i = arr.length - 1; i >= 0; i--) if (off(arr[i])) arr.splice(i, 1);
+    surfTees.push(ct);
   }
 
   // ---- out of bounds stakes ----

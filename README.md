@@ -88,7 +88,8 @@ In **Options** you can also set your name and shirt colour, play left-handed (wh
 Choose **Play a round** on the title screen. Pick:
 - the holes: the full 18, the front 9 or the back 9
 - 1 to 4 players, each with a name, a colour and right- or left-handed
-- the tees: forward, middle or back
+- the game type: a **Casual round**, or **Tour Match Play** (below)
+- the tees: forward, middle, back or championship (black markers, 10-25 m behind the back tee)
 - the scoring: stroke play, Stableford, or match play for 2 players
 - whether gimmes, wind and the double-par pick-up are on, and the units
 
@@ -140,6 +141,15 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 - **Back nine:** 10 The Avenue, 11 Lily Pad, 12 Snake, 13 Headwind Hill, 14 Lakeside, 15 Sahara, 16 The Corner, 17 Peninsula, 18 Clubhouse Return.
 - **Clubhouse:** the clubhouse and its putting green sit by the 1st and 10th tees and behind the 9th and 18th greens.
 - **How the holes load:** each hole is its own area. The next one loads (with its flyover) when you move on, rather than the whole course being one huge map. That keeps it quick in a browser.
+
+## Tour Match Play
+
+The **Fairway Friends Match Play Championship**: one against one (2 players, on one computer or online), always from the championship tees.
+- **Match play:** each hole is won, lost or halved. The status reads "Ethan 2 UP", "All square", or "dormie" when someone is up by as many holes as are left. The match ends as soon as one player is up by more holes than are left ("Reed wins 3 & 2"); the host can then play the last holes **for fun** (they don't count) or finish. If it's level after the last hole, it goes to **sudden death**: holes 1, 2, ... again until someone wins one.
+- **Conceding:** there are no gimmes. When your opponent's ball is on the green and it's their turn, press **`C`** to give them the putt (holed, one more stroke). You can also give up a whole hole from the `Esc` menu ("Concede this hole"). When one player has holed out and the other can no longer halve the hole, the hole ends there.
+- **Off on tour:** carts (everyone walks; `T` still takes you to your ball), beer, VOLT, the beer cart, mulligans and the cheekier emotes (wave, thumbs up, clap and celebrate stay).
+- The winner of a hole has the honour on the next tee. The scorecard shows who won each hole, holes won, and the match result; holes a player didn't hole out show as "-".
+- Each pair of players' **head-to-head record** is kept in this browser ("Ethan leads their head-to-head 3-1"). Online, each computer keeps its own.
 
 ## The Locker room
 
@@ -210,6 +220,7 @@ src/course/roundState.js the rules of a round as state: whose turn, every ball, 
 src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
 src/course/beerCart.js  the beer cart's brain: pottering, stopping for players, calls, waiting (the host runs it)
 src/course/cartDrive.js how a cart moves, and the self-driving: looking ahead, three-point turns, getting unstuck
+src/course/h2h.js       Tour Match Play: each pair's head-to-head record (in this browser)
 src/course/volt.js      VOLT energy drinks: the per-round setting, grabbing, finishing, charged shots
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/shortGame.js        the range's short-game area: walking, dropping balls, picking holes
@@ -221,7 +232,7 @@ src/render/greenRead.js green reading: the rolling balls with tails (shared by t
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
-tests/                  physics, rules, swing, collision, beer cart, VOLT and self-driving cart tests
+tests/                  physics, rules, swing, collision, beer cart, VOLT, self-driving cart and match play tests
 prototype/              the original single-file prototype
 ```
 

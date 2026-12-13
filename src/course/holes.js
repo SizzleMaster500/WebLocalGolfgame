@@ -4,7 +4,8 @@
 // roughly towards -z (x is to the right). Distances are in metres.
 //   path      centre line from the middle tee to the middle of the green
 //   fw        fairway width; fwStart: how far from the middle tee the fairway begins
-//   tees      how far the back tee sits behind, and the forward tee ahead of, the middle tee
+//   tees      how far the back tee sits behind, and the forward tee ahead of, the middle tee;
+//             champ: the championship tee (default: 20 m behind the back tee, 12 m on par 3s)
 //   elev      height profile along the hole: [[distance, height], ...] (smoothly joined)
 //   green     r: radius, sx/sz: stretch, rot: turn (radians), slope: [dh/dx, dh/dz],
 //             tier: an optional step { dir: [x, z], h } across the green
@@ -97,5 +98,5 @@ export const HOLES = [
     bunkers: [{ x: 18, z: -404, r: 5 }, { x: -6, z: -220, rx: 7, rz: 4, rot: 0.3 }], cart: 1, club: 'green' },
 ];
 
-export const TEE_NAMES = { forward: 'Forward', middle: 'Middle', back: 'Back' };
-export const TEE_COLORS = { forward: 0xe8412c, middle: 0xffffff, back: 0x2a7bff };
+export const TEE_NAMES = { forward: 'Forward', middle: 'Middle', back: 'Back', championship: 'Championship' };
+export const TEE_COLORS = { forward: 0xe8412c, middle: 0xffffff, back: 0x2a7bff, championship: 0x16181c };
