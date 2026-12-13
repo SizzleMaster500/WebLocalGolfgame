@@ -100,6 +100,11 @@ export function booth(B, x, y, z, yaw) {
   B.box(3.4, 0.9, 0.08, 0, h + 0.45, 1.35, 0x1f4e3d);                                   // the low front wall
   B.box(3.6, 0.12, 3.0, 0, h + 2.36, 0, 0xf4f4f0);                                      // roof
   B.box(2.6, 0.06, 0.6, 0, h + 0.95, 0.9, 0xe8e2d4);                                    // desk
+  for (const u of [-0.6, 0.6]) { // the commentators' chairs and notes (commentators.js sits them here)
+    B.box(0.44, 0.05, 0.42, u, h + 0.45, 0.08, 0x2b2f36).box(0.44, 0.5, 0.05, u, h + 0.75, -0.15, 0x2b2f36).cyl(0.03, 0.03, 0.36, u, h + 0.24, 0.08, 0x55595f, 6);
+    B.box(0.21, 0.008, 0.28, u + 0.17, h + 0.984, 0.72, 0xfafafa).box(0.21, 0.004, 0.28, u + 0.19, h + 0.99, 0.7, 0xf0eee6);
+  }
+  B.box(0.5, 0.32, 0.05, 0, h + 1.24, 0.95, 0x15181d).box(0.44, 0.26, 0.01, 0, h + 1.24, 0.92, 0x3d6b8f).box(0.05, 0.22, 0.05, 0, h + 1.07, 0.98, 0x15181d); // the monitor, its screen towards them
   B.print(1.6, 0.8, 0, h + 2.85, 0.2, 'fftv').box(1.66, 0.86, 0.05, 0, h + 2.85, 0.15, 0x10151c); // the sign on the roof
   for (let k = 0; k < 6; k++) B.box(0.5, 0.05, 0.12, 1.25, 0.4 + k * 0.6, 1.4, 0x8d949b);  // ladder rungs
 }

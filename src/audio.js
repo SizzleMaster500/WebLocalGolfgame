@@ -308,44 +308,84 @@ export function playHiccup(gain = 1) {
 }
 
 // ---------- the gallery (Tour Match Play) ----------
-// A murmur that loops while the crowd chats (it fades out at address), and reactions after a shot:
-// applause (a buffer of many people clapping, made once), a roar, an "ooh" and an "aww" (a few
-// buzzy voices gliding through vowel filters). gain 0..1 is how near the crowd is.
-let murmur = null, applauseBuf = null;
-function applauseBuffer() {
-  if (applauseBuf) return applauseBuf;
-  const sr = ctx.sampleRate, len = Math.floor(sr * 4.5), b = ctx.createBuffer(2, len, sr);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = b.getChannelData(ch);
-    for (let p = 0; p < 70; p++) { // 70 people clapping, each at their own pace and brightness
-      const rate = 3.6 + Math.random() * 2.6, bright = 0.3 + Math.random() * 0.7, amp = 0.05 + Math.random() * 0.06;
-      let t = Math.random() * 0.35, lp = 0;
-      while (t < 4.4) {
-        const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.012 + Math.random() * 0.01));
-        for (let i = 0; i < n && i0 + i < len; i++) { const x = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.3)); lp += (x - lp) * bright; d[i0 + i] += lp * amp; }
-        t += 1 / rate * (0.85 + Math.random() * 0.3);
+// A murmur that loops while the crowd chats (it fades out at address), and reactions after a shot.
+// Everything is generated (no recordings): applause from about 200 people clapping, each clap a short
+// burst through the ring of their own palms, with a light open-air reverb; and "ooh", "aah" and "aww"
+// from 20-30 voices with a breathy layer, through vowel filters. gain 0..1 is how near the crowd is.
+let murmur = null, crowdBus = null, build = null;
+const applauseBufs = [];
+// the crowd's output: dry, plus about 18% through a soft generated outdoor reverb (about a second)
+function bus() {
+  if (crowdBus) return crowdBus;
+  const sr = ctx.sampleRate, len = Math.floor(sr * 1.1), ir = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.35; d[i] = lp * Math.exp(-i / sr * 6.5) * (i < sr * 0.012 ? i / (sr * 0.012) : 1); } }
+  const dry = ctx.createGain(), conv = ctx.createConvolver(), wet = ctx.createGain();
+  conv.buffer = ir; wet.gain.value = 0.18 * 3.2; // (the IR is quiet: this makes the wet part about 18% as loud as the dry)
+  dry.connect(master); dry.connect(conv); conv.connect(wet); wet.connect(master);
+  crowdBus = dry; return dry;
+}
+// One round of applause, about 5 s: people start within the first third of a second (the swell),
+// clap at their own pace (3-6 a second) and loudness, and stop one by one (the tail-off).
+// Each clap is a 5-10 ms burst of noise ringing through that person's palm resonance (900-2,500 Hz, Q 2-4).
+function makeApplause(people = 200, dur = 5) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * dur), b = ctx.createBuffer(2, len, sr), L = b.getChannelData(0), R = b.getChannelData(1);
+  const ring = Math.floor(sr * 0.012);
+  for (let p = 0; p < people; p++) {
+    const f = 900 + Math.random() * 1600, Q = 2 + Math.random() * 2, w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * Q), a0 = 1 + al, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0, b0 = al / a0;
+    const rate = 3 + Math.random() * 3, amp = 0.4 + Math.random() * 0.6, pan = Math.random(), gl = Math.cos(pan * Math.PI / 2) * amp, gr = Math.sin(pan * Math.PI / 2) * amp;
+    const stop = dur * 0.4 + dur * 0.55 * Math.pow(Math.random(), 0.6);
+    for (let t = Math.random() * 0.35; t < stop; t += (1 / rate) * (0.85 + Math.random() * 0.3)) {
+      const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.005 + Math.random() * 0.005)), k = (0.7 + Math.random() * 0.6) * (1 - 0.6 * Math.max(0, (t - stop + 0.7) / 0.7));
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < n + ring && i0 + i < len; i++) {
+        const x = i < n ? (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.35)) : 0, y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y; L[i0 + i] += y * gl * k; R[i0 + i] += y * gr * k;
       }
     }
   }
-  applauseBuf = b; return b;
+  // the same loudness every time: scale the full part to a set level
+  let e = 0; const a = Math.floor(sr * 0.5), z = Math.floor(sr * 2); for (let i = a; i < z; i++) e += L[i] * L[i] + R[i] * R[i];
+  const g = 0.16 / Math.sqrt(e / ((z - a) * 2) || 1); for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g; }
+  return b;
+}
+// three different rounds, made the first time each is needed; one picked at random each time
+function applauseBuffer(i = Math.floor(Math.random() * 3)) {
+  return applauseBufs[i] || (applauseBufs[i] = makeApplause());
 }
 function playApplause(t, peak, dur) {
   const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = applauseBuffer();
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.25);
-  g.gain.setValueAtTime(peak, t + dur * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(g); g.connect(master); s.start(t, Math.random() * 0.2); s.stop(t + dur + 0.05);
+  // the buffer swells and tails off by itself; this shortens it for a polite round (hold, then fade out)
+  g.gain.setValueAtTime(peak, t); g.gain.setValueAtTime(peak, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(g); g.connect(bus()); s.start(t); s.stop(t + dur + 0.05);
 }
-// a few voices together, gliding from f0 to f1 (times the voice's own pitch) through vowel formants
-function voices(t, n, f0, f1, len, formants, peak) {
-  const out = ctx.createGain(); out.gain.value = 1; out.connect(master);
-  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + len * 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  for (const [fq, q, v] of formants) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; const vg = ctx.createGain(); vg.gain.value = v; g.connect(bp); bp.connect(vg); vg.connect(out); }
-  for (let i = 0; i < n; i++) {
-    const o = ctx.createOscillator(), p = 110 + Math.random() * 190, at = t + Math.random() * 0.12; o.type = 'sawtooth';
-    o.frequency.setValueAtTime(p * f0, at); o.frequency.exponentialRampToValueAtTime(p * f1, at + len * 0.85);
-    const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 4 + Math.random() * 3; vg.gain.value = p * 0.02; vib.connect(vg); vg.connect(o.frequency);
-    o.connect(g); o.start(at); o.stop(t + len + 0.05); vib.start(at); vib.stop(t + len + 0.05);
+// The voices of the crowd: 20-30 people (men and women) on a vowel, the pitch following a shape, with a
+// breathy layer of noise through the same vowel filters.
+//   ooh: rises and falls, about 1.2 s ("oo")    aah: opens up and rises, about 1 s ("uh" to "ah")
+//   aww: falls away, about 1.4 s ("aw")         build: the "oohhh" while a putt is tracking (held, see crowdBuild)
+const VOWELS = { oo: [[310, 2.2, 1], [870, 2.8, 0.35], [2250, 4, 0.08]], uh: [[520, 2.2, 1], [1190, 2.8, 0.4], [2390, 4, 0.1]], ah: [[760, 2.2, 1], [1220, 2.8, 0.5], [2600, 4, 0.12]], aw: [[580, 2.2, 1], [880, 2.8, 0.45], [2550, 4, 0.1]] };
+const VOICE_KIND = {
+  ooh: { len: 1.2, n: 26, lvl: 1, vowel: 'oo', pitch: [[0, 1], [0.45, 1.28], [1, 0.95]], amp: [[0, 0], [0.4, 1], [1, 0]] },
+  aah: { len: 1.0, n: 24, lvl: 1.45, vowel: 'uh', to: 'ah', pitch: [[0, 0.95], [1, 1.22]], amp: [[0, 0], [0.55, 1], [1, 0]] },
+  aww: { len: 1.4, n: 26, lvl: 1.4, vowel: 'aw', pitch: [[0, 1.3], [0.25, 1.25], [1, 0.82]], amp: [[0, 0], [0.18, 1], [1, 0]] },
+};
+const VOICE_GAIN = 0.55; // matched by ear and by level to the applause (see the README's Tour notes)
+function crowdVoices(t, kind, peak, out = bus()) {
+  const K = VOICE_KIND[kind], len = K.len, g = ctx.createGain(), mix = ctx.createGain(); g.connect(out); // mix -> the vowel filters -> g
+  g.gain.setValueAtTime(0.0001, t); for (const [u, v] of K.amp) g.gain.linearRampToValueAtTime(Math.max(0.0001, v * peak * K.lvl * VOICE_GAIN), t + u * len);
+  for (let j = 0; j < 3; j++) { // the vowel: three formant bands (the first one moves for "aah", opening up)
+    const [fq, q, v] = VOWELS[K.vowel][j], bp = ctx.createBiquadFilter(), vg = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = q;
+    bp.frequency.setValueAtTime(fq, t); if (K.to) bp.frequency.linearRampToValueAtTime(VOWELS[K.to][j][0], t + len * 0.6);
+    vg.gain.value = v; mix.connect(bp); bp.connect(vg); vg.connect(g);
   }
+  for (let i = 0; i < K.n; i++) {
+    const man = Math.random() < 0.6, p = man ? 95 + Math.random() * 60 : 175 + Math.random() * 90, at = t + Math.random() * 0.15, o = ctx.createOscillator(), vg = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(p * K.pitch[0][1], at); for (const [u, v] of K.pitch.slice(1)) o.frequency.linearRampToValueAtTime(p * v * (0.97 + Math.random() * 0.06), at + u * len);
+    const vib = ctx.createOscillator(), vd = ctx.createGain(); vib.frequency.value = 4.5 + Math.random() * 2.5; vd.gain.value = p * 0.025; vib.connect(vd); vd.connect(o.frequency);
+    vg.gain.value = (0.5 + Math.random() * 0.5) / Math.sqrt(K.n); o.connect(vg); vg.connect(mix);
+    o.start(at); o.stop(t + len + 0.2); vib.start(at); vib.stop(t + len + 0.2);
+  }
+  const n = noise(), ng = ctx.createGain(); ng.gain.value = 0.35; n.connect(ng); ng.connect(mix); n.start(t, Math.random()); n.stop(t + len + 0.2); // breath
+  return g;
 }
 // level 0..1 (0 = silent); it moves there over about a second
 export function setCrowdMurmur(level) {
@@ -360,20 +400,52 @@ export function setCrowdMurmur(level) {
       n.connect(bp); bp.connect(vg); vg.connect(out);
     }
     out.connect(g); g.connect(master); n.start(); murmur = { g };
+    [1, 2, 3].forEach(i => setTimeout(applauseBuffer.bind(null, i - 1), 1500 * i)); // make the applause now, a round at a time, not at the first cheer
   }
   murmur.g.gain.setTargetAtTime(muted ? 0 : Math.max(0, Math.min(1, level)) * 0.05, ctx.currentTime, 0.33);
 }
-// kind: 'polite', 'big', 'roar', 'ooh', 'aww'
+// kind: 'polite', 'big', 'roar', 'ooh', 'aah', 'aww', or two joined by '+' (an "aah", then applause)
 export function playCrowd(kind, gain = 1) {
-  if (!ensure() || muted || gain < 0.03) return;
+  if (!ensure() || muted || gain < 0.03 || !kind) return;
+  const parts = String(kind).split('+');
+  if (parts.length > 1) { parts.forEach((k, i) => setTimeout(() => playCrowd(k, gain), i * 650)); return; }
   const t = ctx.currentTime + 0.02;
-  if (kind === 'polite') playApplause(t, 0.5 * gain, 2.6);
-  else if (kind === 'big') { playApplause(t, 0.85 * gain, 4.2); for (let i = 0; i < 2; i++) tone('sine', 1700, 2300, t + 0.4 + i * 0.9 + Math.random() * 0.3, 0.05, 0.03 * gain, 0.35); }
+  endBuild(kind === 'roar' || kind === 'big' ? 0.15 : 0.35);
+  if (kind === 'polite') playApplause(t, 0.5 * gain, 2.8);
+  else if (kind === 'big') { playApplause(t, 0.8 * gain, 4.6); for (let i = 0; i < 2; i++) tone('sine', 1700, 2300, t + 0.4 + i * 0.9 + Math.random() * 0.3, 0.05, 0.03 * gain, 0.35, bus()); }
   else if (kind === 'roar') {
-    voices(t, 10, 1, 1.35, 2.6, [[700, 2, 0.5], [1150, 3, 0.35]], 0.22 * gain);
-    burst('bandpass', 1000, 0.6, t, 0.2, 0.25 * gain, 2.4);
-    playApplause(t + 0.3, 1.0 * gain, 4.6);
-    for (let i = 0; i < 3; i++) tone('sine', 1600, 2600, t + 0.5 + i * 0.7 + Math.random() * 0.3, 0.05, 0.04 * gain, 0.4);
-  } else if (kind === 'ooh') voices(t, 9, 1, 1.25, 1.3, [[330, 3, 0.7], [800, 4, 0.2]], 0.2 * gain);
-  else if (kind === 'aww') voices(t, 9, 1.3, 0.85, 1.4, [[680, 3, 0.55], [1050, 4, 0.3]], 0.2 * gain);
+    crowdVoices(t, 'aah', 1.1 * gain); crowdVoices(t + 0.15, 'ooh', 0.7 * gain);
+    burst('bandpass', 1000, 0.6, t, 0.2, 0.2 * gain, 2.4, bus());
+    playApplause(t + 0.3, 1.0 * gain, 5);
+    for (let i = 0; i < 3; i++) tone('sine', 1600, 2600, t + 0.5 + i * 0.7 + Math.random() * 0.3, 0.05, 0.04 * gain, 0.4, bus());
+  } else if (VOICE_KIND[kind]) crowdVoices(t, kind, gain);
 }
+// The "oohhh" while a long putt tracks towards the hole: call it every frame with level 0..1 (louder and
+// higher as the ball gets closer), and 0 to let it go. It drops away when the reaction plays.
+export function crowdBuild(level, gain = 1) {
+  if (!ensure() || muted) return;
+  const now = ctx.currentTime;
+  if (level <= 0 || gain < 0.03) { if (build) endBuild(0.4); return; }
+  if (!build) {
+    const out = ctx.createGain(); out.gain.value = 0.0001; out.connect(bus());
+    const mix = ctx.createGain();
+    for (const [fq, q, v] of VOWELS.oo) { const bp = ctx.createBiquadFilter(), vg = ctx.createGain(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = q; vg.gain.value = v; mix.connect(bp); bp.connect(vg); vg.connect(out); }
+    const oscs = [];
+    for (let i = 0; i < 24; i++) {
+      const man = Math.random() < 0.6, p = man ? 95 + Math.random() * 60 : 175 + Math.random() * 90, o = ctx.createOscillator(), vg = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = p; vg.gain.value = (0.5 + Math.random() * 0.5) / Math.sqrt(24); o.connect(vg); vg.connect(mix); o.start(now + Math.random() * 0.2); oscs.push([o, p]);
+    }
+    const n = noise(); n.loop = true; const ng = ctx.createGain(); ng.gain.value = 0.35; n.connect(ng); ng.connect(mix); n.start(now);
+    build = { out, oscs, n };
+  }
+  const k = Math.max(0, Math.min(1, level));
+  build.out.gain.setTargetAtTime(Math.max(0.0001, (0.25 + 0.75 * k) * gain * 2.1 * VOICE_GAIN), now, 0.12);
+  for (const [o, p] of build.oscs) o.frequency.setTargetAtTime(p * (1 + 0.3 * k), now, 0.15);
+}
+function endBuild(fade) {
+  if (!build) return; const b = build, now = ctx.currentTime; build = null;
+  b.out.gain.cancelScheduledValues(now); b.out.gain.setTargetAtTime(0.0001, now, fade / 3);
+  for (const [o] of b.oscs) o.stop(now + fade + 0.3); b.n.stop(now + fade + 0.3);
+}
+// tests: listen to the output (a level meter for the crowd sounds)
+export function debugMeter() { if (!ensure()) return null; const a = ctx.createAnalyser(); a.fftSize = 2048; master.connect(a); return a; }

@@ -11,7 +11,7 @@
 //
 // Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
 import { newSeats } from './carts.js';
-import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName, tourMatch, holeWinner, crowdReaction } from './rules.js';
+import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, unplayableDrop, scoreName, tourMatch, holeWinner, crowdReaction, puttTracking } from './rules.js';
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
 export const RESULT_PAUSE = 1500;   // ms after the ball stops, to read the result
@@ -107,12 +107,22 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
     const p0 = hs.prev, startCup = Math.hypot(p0.x - W.cupX, p0.z - W.cupZ);
     H.shot.react = crowdReaction({ holed: !!res.holed, water: kind === 'water', ob: kind === 'ob', strokes: hs.strokes, par: def.par,
       startLie: p0.lie, startCup, endCup: Math.hypot(res.end.x - W.cupX, res.end.z - W.cupZ), endSurf: res.surf, total: res.total || 0,
-      teeShot: p0.lie === 'tee', lip: (res.events || []).some(e => e[1] === 'lip'), greenDist: W.greenDist ? W.greenDist(res.end.x, res.end.z) : null });
+      teeShot: p0.lie === 'tee', lip: (res.events || []).some(e => e[1] === 'lip'), greenDist: W.greenDist ? W.greenDist(res.end.x, res.end.z) : null,
+      landCup: res.land ? Math.hypot(res.land.x - W.cupX, res.land.z - W.cupZ) : null, landSurf: res.land ? res.land.surf : null,
+      clearsWater: clearsWater(W, res), tracked: p0.lie === 'green' && !!res.samples && puttTracking(res.samples, W.cupX, W.cupZ) >= 0 });
     H.shot.big = { carry: Math.round(res.total || 0), endCup: +Math.hypot(hs.bx - W.cupX, hs.bz - W.cupZ).toFixed(1), startCup: +startCup.toFixed(1), lie: p0.lie, surf: res.surf };
   }
   H.until = local ? Infinity : now + Math.round((res.duration || 0) * 1000) + pause;
   H.msg = msg; H.msgNo = H.shotNo;
   return bump(H);
+}
+
+// A shot that only just carried water: water within the last 12 m before where it first landed
+function clearsWater(W, res) {
+  if (!res.land || !W.waterAt || res.water) return false;
+  const dx = res.land.x - res.start.x, dz = res.land.z - res.start.z, l = Math.hypot(dx, dz) || 1;
+  for (let k = 1; k <= 12; k++) if (W.waterAt(res.land.x - dx / l * k, res.land.z - dz / l * k)) return true;
+  return false;
 }
 
 // The pause after a shot is over: next player (or the end of the hole).

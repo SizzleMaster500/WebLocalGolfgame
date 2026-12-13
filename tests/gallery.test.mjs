@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { HOLES } from '../src/course/holes.js';
 import { buildHoleWorld } from '../src/course/hole.js';
 import { crowdSpots, CROWD_LEVELS, staffPlan, boardText } from '../src/course/gallery.js';
-import { crowdReaction, tourMatch } from '../src/course/rules.js';
+import { crowdReaction, puttTracking, tourMatch } from '../src/course/rules.js';
 
 test('spectators are never on water, sand, tees, paths, the fairway or near a green', () => {
   for (const def of HOLES) {
@@ -44,7 +44,7 @@ test('crowd reactions', () => {
   const base = { strokes: 3, par: 4, startLie: 'fairway', startCup: 120, endCup: 20, endSurf: 'green', total: 100, teeShot: false };
   assert.equal(crowdReaction({ ...base, holed: true, strokes: 1, par: 3, startLie: 'tee' }), 'roar', 'hole-in-one');
   assert.equal(crowdReaction({ ...base, holed: true, startLie: 'rough', startCup: 12 }), 'roar', 'chip-in');
-  assert.equal(crowdReaction({ ...base, holed: true, startLie: 'green', startCup: 9 }), 'big', 'long putt');
+  assert.equal(crowdReaction({ ...base, holed: true, startLie: 'green', startCup: 9 }), 'roar', 'long putt');
   assert.equal(crowdReaction({ ...base, holed: true, startLie: 'green', startCup: 1 }), 'polite', 'holing out');
   assert.equal(crowdReaction({ ...base, water: true }), 'aww');
   assert.equal(crowdReaction({ ...base, ob: true }), 'aww');
@@ -54,9 +54,31 @@ test('crowd reactions', () => {
   assert.equal(crowdReaction({ ...base, endCup: 12 }), 'polite', 'on the green');
   assert.equal(crowdReaction({ ...base, endSurf: 'fringe', endCup: 14 }), 'ooh', 'stops on the edge');
   assert.equal(crowdReaction({ ...base, endSurf: 'rough', greenDist: 2 }), 'ooh', 'just misses the green');
-  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 160, endSurf: 'fairway', total: 262 }), 'big', 'a long drive in the fairway');
+  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 160, endSurf: 'fairway', total: 262 }), 'aah+big', 'a long drive in the fairway');
   assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 200, endSurf: 'fairway', total: 225 }), 'polite');
   assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, startCup: 420, endCup: 160, endSurf: 'rough', total: 262, greenDist: 150 }), '');
+});
+
+test('crowd reactions (phase 12): ooh, aah, aww', () => {
+  const base = { strokes: 3, par: 4, startLie: 'fairway', startCup: 120, endCup: 20, endSurf: 'green', total: 100, teeShot: false };
+  const putt = { ...base, startLie: 'green', startCup: 7, endSurf: 'green' };
+  assert.equal(crowdReaction({ ...putt, endCup: 0.12 }), 'ooh', 'a long putt stops on the edge');
+  assert.equal(crowdReaction({ ...putt, endCup: 0.6, tracked: true }), 'aww', 'tracking in, then just misses');
+  assert.equal(crowdReaction({ ...putt, endCup: 0.8, tracked: false }), 'polite', 'a good lag');
+  assert.equal(crowdReaction({ ...base, startLie: 'fringe', startCup: 12, endCup: 9, endSurf: 'sand' }), 'aww', 'into a bunker from the edge');
+  assert.equal(crowdReaction({ ...base, startLie: 'rough', startCup: 15, endCup: 0.25 }), 'ooh', 'a chip stopping by the hole');
+  assert.equal(crowdReaction({ ...base, landSurf: 'green', endSurf: 'rough', greenDist: 6 }), 'ooh', 'lands on the green and runs off');
+  assert.equal(crowdReaction({ ...base, landCup: 1.5, endCup: 2.4 }), 'aah+big', 'an approach landing by the hole');
+  assert.equal(crowdReaction({ ...base, landCup: 1.8, endCup: 7 }), 'aah+polite', 'lands by the hole and runs on');
+  assert.equal(crowdReaction({ ...base, startLie: 'tee', teeShot: true, par: 3, startCup: 150, endCup: 40, endSurf: 'rough', clearsWater: true, greenDist: 20 }), 'ooh', 'only just over the water');
+});
+
+test('a putt tracking towards the hole', () => {
+  const line = (x0, z0, x1, z1, n = 60) => Array.from({ length: n + 1 }, (_, i) => [i / 60, x0 + (x1 - x0) * i / n, 0, z0 + (z1 - z0) * i / n]);
+  assert.ok(puttTracking(line(0, 8, 0, -0.3), 0, 0) > 0, 'straight at the hole');
+  assert.ok(Math.abs(puttTracking(line(0, 8, 0, -0.3), 0, 0) - 0.82) < 0.05, 'starts building 1.5 m out');
+  assert.equal(puttTracking(line(0.4, 8, 0.4, -1), 0, 0), -1, '40 cm wide all the way');
+  assert.equal(puttTracking(line(0, 8, 0, 2), 0, 0), -1, 'stops 2 m short');
 });
 
 test('staff: 2-4 marshals, greenkeepers, boards, never in water or on the green', () => {

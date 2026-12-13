@@ -10,7 +10,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 export function createTV(parent = document.body) {
   const el = (cls) => { const d = document.createElement('div'); d.className = cls + ' hidden'; parent.appendChild(d); return d; };
   const box = el('tvBox'), cap = el('tvCap'), big = el('tvBig');
-  let boxT = 0, capT = 0;
+  let boxT = 0, capT = 0, talk = null; // talk: which commentator's line is in the box, and until when
   const show = (d, html, ms, t) => { d.innerHTML = html; d.classList.remove('hidden', 'out'); clearTimeout(t); return ms ? setTimeout(() => d.classList.add('out'), ms) : 0; };
 
   // the voice: two of the browser's English voices if it has two, else one voice at two pitches
@@ -29,13 +29,17 @@ export function createTV(parent = document.body) {
     say(line, ms = 7000) {
       const caddy = !SPEAKERS.includes(line.speaker);
       boxT = show(box, `<div class="tvWho${caddy ? ' caddy' : ''}"><span class="tvLogo">FF TV</span>${esc(line.speaker)}</div><div class="tvLine">${esc(line.text)}</div>`, ms, boxT);
+      talk = caddy ? null : { i: SPEAKERS.indexOf(line.speaker), until: ms ? performance.now() + ms : Infinity };
       if (!caddy) speak(line);
     },
+    // the commentator (0 or 1) whose line is showing, or -1
+    speaker() { return talk && performance.now() < talk.until ? talk.i : -1; },
     caption(top, main, ms = 3500) { capT = show(cap, `<div class="tvTop">${esc(top)}</div><div class="tvMain">${esc(main)}</div>`, ms, capT); },
     graphic(title, sub) { show(big, `<div class="tvLogo">FF TV</div><div class="tvBigT">${esc(title)}</div>${sub ? `<div class="tvBigS">${esc(sub)}</div>` : ''}`, 0, 0); },
     hideGraphic() { big.classList.add('hidden'); },
-    hideBox() { box.classList.add('hidden'); if (typeof speechSynthesis !== 'undefined') try { speechSynthesis.cancel(); } catch (e) { /* */ } },
+    hideBox() { box.classList.add('hidden'); talk = null; if (typeof speechSynthesis !== 'undefined') try { speechSynthesis.cancel(); } catch (e) { /* */ } },
     clear() {
+      talk = null;
       for (const d of [box, cap, big]) d.classList.add('hidden');
       if (typeof speechSynthesis !== 'undefined') try { speechSynthesis.cancel(); } catch (e) { /* */ }
     },

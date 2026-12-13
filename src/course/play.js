@@ -16,12 +16,12 @@
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist, unitLabel, toUnits } from '../units.js';
-import { carryAt, mulberry32, clubById } from '../physics.js';
+import { carryAt, mulberry32, clubById, samplePath } from '../physics.js';
 import { HOLES, TEE_NAMES } from './holes.js';
 import * as RS from './roundState.js';
 import * as CT from './carts.js';
 import { buildHoleWorld } from './hole.js';
-import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals } from './rules.js';
+import { scoreName, teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, unplayableDrop, cartPathRelief, toParText, totals, puttTracking } from './rules.js';
 import { buildHoleView } from '../render/holeView.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
@@ -1765,8 +1765,9 @@ export function createCourse(E) {
   }
   function crowdReact(kind, p) {
     if (!C.crowd || !kind || !C.crowd.count) return;
-    C.crowd.react(kind); SFX.playCrowd(kind, crowdGain());
-    if (p && (kind === 'big' || kind === 'roar')) setTimeout(() => { if (C.active && C.P[p.id] === p) showEmote(p.id, kind === 'roar' ? 5 : 0); }, 700); // a wave (cap tip) or celebrate
+    const last = kind.split('+').pop(); // an admiring "aah", then the applause the figures show
+    C.crowd.react(last); SFX.playCrowd(kind, crowdGain());
+    if (p && (last === 'big' || last === 'roar')) setTimeout(() => { if (C.active && C.P[p.id] === p) showEmote(p.id, last === 'roar' ? 5 : 0); }, 700); // a wave (cap tip) or celebrate
   }
   const W0tee = () => { const t = C.world.tees[C.R.setup.tee]; return { x: t.x, z: t.z }; };
   function crowdFrame(dt, time) {
@@ -1777,9 +1778,17 @@ export function createCourse(E) {
     const H = C.H, b = H && H.cur >= 0 && H.hs[H.cur] ? H.hs[H.cur] : null, M = C.R.match || {};
     const sh = H && H.cur >= 0 && C.P[H.cur] ? C.P[H.cur].hs : null; // the shown ball: never one still in the air
     C.crowd.update(dt, time, { quiet, ball: sh ? (sh.teedOff ? { x: sh.bx, z: sh.bz } : W0tee()) : null, lie: sh ? (sh.teedOff ? sh.lie : 'tee') : null,
-      turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position,
+      turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position, speaker: TV.speaker(),
       board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over) });
     SFX.setCrowdMurmur(C.crowd.count && !UI.ovOpen() ? (quiet ? 0 : (0.25 + C.crowd.count / 1000) * crowdGain()) : 0);
+    // a long putt tracking towards the hole: the crowd's "oohhh" rises as it gets closer
+    const r = game.state === 'flight' && game.res, W = C.world;
+    if (r && r.lie === 'green' && C.crowd.count && r.samples) {
+      if (r.track === undefined) r.track = Math.hypot(r.start.x - W.cupX, r.start.z - W.cupZ) > 4 ? puttTracking(r.samples, W.cupX, W.cupZ) : -1;
+      const b = samplePath(r, game.t), d = Math.hypot(b[0] - W.cupX, b[2] - W.cupZ);
+      SFX.crowdBuild(r.track >= 0 && game.t >= r.track && game.t < r.duration ? Math.max(0.1, 1 - d / 1.5) : 0, crowdGain());
+    } else if (C.building !== false) SFX.crowdBuild(0);
+    C.building = !!(r && r.track >= 0);
     // Auto: the crowd is the first thing to go when the game runs slowly, and comes back when it's smooth
     if ((settings.crowd || 'auto') !== 'auto' || dt <= 0) return;
     const A = C.crowdA || (C.crowdA = { low: 0, high: 0 }), fps = 1 / dt, lv = crowdLevel(), order = ['low', 'medium', 'high'];

@@ -221,6 +221,40 @@ function buildClubHead(kind, id, L) {
   return g;
 }
 
+// A commentator's suit, laid on the torso (torso space: x forward, z to the right): the shirt showing in
+// the jacket's V, a tie, the two lapels and the jacket buttons. Each piece follows the chest's curve.
+const TORSO_PROF = [[0.172, -0.02], [0.162, 0.06], [0.172, 0.18], [0.192, 0.3], [0.2, 0.4], [0.197, 0.47], [0.175, 0.53], [0.13, 0.575], [0.085, 0.598]];
+function chestX(y, z) { // the front of the torso lathe at height y, z to the side
+  let r = TORSO_PROF[0][0];
+  for (let i = 1; i < TORSO_PROF.length; i++) { const [r0, y0] = TORSO_PROF[i - 1], [r1, y1] = TORSO_PROF[i]; if (y <= y1) { r = r0 + (r1 - r0) * Math.max(0, (y - y0) / (y1 - y0)); break; } r = r1; }
+  const a = 0.78 * r, b = 1.12 * r; return a * Math.sqrt(Math.max(0, 1 - (z / b) ** 2));
+}
+// a strip down the chest: rows of [y, zLeft, zRight], lifted off the cloth by off
+function chestStrip(rows, off) {
+  const pos = [], idx = [];
+  rows.forEach(([y, z0, z1], i) => { for (const z of [z0, z1]) pos.push(chestX(y, z) + off, y, z); if (i) { const a = (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function suitGeometry() {
+  const n = 7, V = (k) => { const t = k / (n - 1); return [0.565 - t * 0.25, 0.062 * (1 - t)]; }; // the V: from the collar to the top button
+  const rows = (w0, w1, off) => Array.from({ length: n }, (_, k) => { const [y, h] = V(k); return [y, w0(h, k), w1(h, k)]; });
+  return {
+    shirt: chestStrip(rows(h => -h - 0.004, h => h + 0.004), 0.004),
+    tie: chestStrip(Array.from({ length: n }, (_, k) => { const t = k / (n - 1), y = 0.555 - t * 0.25, w = k === 0 ? 0.012 : 0.011 + t * 0.012; return [y, -w, w]; }), 0.008),
+    lapels: [-1, 1].map(sd => chestStrip(rows((h, k) => sd < 0 ? -h - 0.04 + k * 0.002 : h, (h, k) => sd < 0 ? -h : h + 0.04 - k * 0.002), 0.009)),
+    knot: (() => { const g = new THREE.BoxGeometry(0.02, 0.026, 0.03); g.translate(chestX(0.56, 0) + 0.01, 0.556, 0); return g; })(),
+    buttons: [0.29, 0.22].map(y => { const g = new THREE.SphereGeometry(0.011, 6, 4); g.translate(chestX(y, 0) + 0.005, y, 0); return g; }),
+  };
+}
+// the commentator's headset, in head space: a band over the top, an ear cup each side, a microphone arm
+function headsetGeometry() {
+  const band = new THREE.TorusGeometry(0.172, 0.009, 5, 18, Math.PI); band.rotateY(Math.PI / 2); band.translate(0.0, 0.15, 0); // half a ring, over the top from ear to ear
+  const cups = [-1, 1].map(sd => { const c = new THREE.CylinderGeometry(0.045, 0.045, 0.028, 12); c.rotateX(Math.PI / 2); c.translate(0.0, 0.14, sd * 0.172); return c; });
+  const arm = new THREE.CylinderGeometry(0.006, 0.006, 0.17, 5); arm.rotateX(Math.PI / 2); arm.rotateY(0.85); arm.translate(0.075, 0.1, 0.145);
+  const mic = new THREE.SphereGeometry(0.016, 8, 6); mic.translate(0.142, 0.085, 0.085);
+  return [band, ...cups, arm, mic];
+}
+
 export class Golfer {
   constructor(opts = {}) {
     this.root = new THREE.Group();
@@ -228,6 +262,8 @@ export class Golfer {
     this.root.add(this.body);
     // colours come from the player's look (cosmetics.js); shirt / trousers / cap can be overridden
     this.look = opts.look || resolveLook({ color: opts.shirt });
+    this.noCap = !!opts.noCap; // bare-headed (the commentators), with hair on top
+    const suit = opts.suit || null; // { shirt, tie }: a suit jacket (the look's shirt colour), shirt and tie
     this.mats = {
       shirt: mat(opts.shirt || this.look.shirt), trousers: mat(opts.trousers || this.look.trousers), skin: mat(SKIN),
       shoe: mat(this.look.shoe || 0xf7f7f2), shoeTrim: mat(this.look.shoeTrim || 0x2a2f3a), sole: mat(0xc9ccd0), cap: mat(opts.cap || this.look.cap), glove: mat(0xffffff), hair: mat(0x4a3322),
@@ -255,10 +291,16 @@ export class Golfer {
     // the polo: a smooth body tucked in at the belt, a collar band with two flaps, a placket with buttons, our logo on the left chest
     this.torso.add(mesh(CLT.torso, M.shirt), mesh(CLT.tuck, M.shirt, false), mesh(CLT.collarBand, M.collar));
     CLT.flaps.forEach(f => this.torso.add(mesh(f, M.collar, false)));
-    this.torso.add(mesh(CLT.placket, M.collar, false));
-    for (const by of [0.535, 0.495]) { const b = mesh(CLT.button, M.button, false); b.position.set(0.15 - (0.535 - by) * 0.35, by, 0); this.torso.add(b); }
-    const chestLogo = new THREE.Mesh(CLT.logoChest, logoMaterial(64, isDark(this.look.shirt) ? 'light' : 'dark'));
-    chestLogo.position.set(0.152, 0.42, -0.085); chestLogo.rotation.set(0, Math.PI / 2, -0.1); this.torso.add(chestLogo); this.chestLogo = chestLogo;
+    if (suit) { // the jacket's V with the shirt and tie, the lapels, two buttons
+      const SG = suitGeometry(), lapel = mat(new THREE.Color(this.look.shirt).multiplyScalar(0.8)), tie = mat(suit.tie);
+      this.torso.add(mesh(SG.shirt, M.collar, false), mesh(SG.tie, tie, false), mesh(SG.knot, tie, false));
+      SG.lapels.forEach(g => this.torso.add(mesh(g, lapel, false))); SG.buttons.forEach(g => this.torso.add(mesh(g, M.dark, false)));
+    } else {
+      this.torso.add(mesh(CLT.placket, M.collar, false));
+      for (const by of [0.535, 0.495]) { const b = mesh(CLT.button, M.button, false); b.position.set(0.15 - (0.535 - by) * 0.35, by, 0); this.torso.add(b); }
+      const chestLogo = new THREE.Mesh(CLT.logoChest, logoMaterial(64, isDark(this.look.shirt) ? 'light' : 'dark'));
+      chestLogo.position.set(0.152, 0.42, -0.085); chestLogo.rotation.set(0, Math.PI / 2, -0.1); this.torso.add(chestLogo); this.chestLogo = chestLogo;
+    }
     this.shoulderAnchors = [new THREE.Object3D(), new THREE.Object3D()]; // 0 = lead (target side, -Z), 1 = trail
     this.shoulderAnchors[0].position.set(0.0, 0.5, -0.22); this.shoulderAnchors[1].position.set(0.0, 0.5, 0.22);
     this.shoulderAnchors.forEach(a => this.torso.add(a));
@@ -273,10 +315,13 @@ export class Golfer {
     this.buildHair(); this.buildBottoms();
     // the cap: six panels with seams, a button on top, a curved brim with stitching (darker underneath),
     // the strap at the back, and our logo on the front. It sits down a little at the front.
+    if (this.noCap) for (const g of headsetGeometry()) this.head.add(mesh(g, M.dark, false)); // (bare-headed: the commentators, with headsets)
+    else {
     const cap = new THREE.Group(); cap.position.set(0.02, 0.17, 0); cap.rotation.z = -0.1; this.head.add(cap);
     cap.add(mesh(CLT.crown, M.capCrown), mesh(CLT.button2, M.capCrown, false), mesh(CLT.brimTop, M.brim), mesh(CLT.brimUnder, M.brimUnder, false), mesh(CLT.brimEdge, M.brim, false), mesh(CLT.strap, M.dark, false), mesh(CLT.gap, M.hair, false));
     const capLogo = new THREE.Group(); capLogo.position.set(0.168, 0.058, 0); capLogo.rotation.z = 0.34;
     const cl = new THREE.Mesh(CLT.logoCap, logoMaterial(128, this.look.capLogo || (isDark(opts.cap || this.look.cap) ? 'light' : 'dark'))); cl.rotation.y = Math.PI / 2; capLogo.add(cl); cap.add(capLogo); this.capLogo = cl;
+    }
     const nose = mesh(new THREE.SphereGeometry(0.03, 6, 5), M.skin); nose.position.set(0.17, 0.13, 0); this.head.add(nose);
     [-1, 1].forEach(s => { const ear = mesh(new THREE.SphereGeometry(0.035, 6, 5), M.skin); ear.position.set(0.0, 0.14, s * 0.155); this.head.add(ear); });
     // arms (positioned every frame by IK, in body space)
@@ -285,6 +330,7 @@ export class Golfer {
       hand: mesh(new THREE.SphereGeometry(0.058, 8, 6), i === 0 ? M.glove : M.skin),
     }));
     this.arms.forEach(a => { this.body.add(a.upper, a.fore, a.elbow, a.hand); a.upper.add(mesh(CLT.sleeve, M.shoulder), mesh(CLT.hem, M.shoulder, false)); }); // short sleeves ride on the upper arm
+    if (suit) this.arms.forEach(a => { a.upper.material = a.fore.material = a.elbow.material = M.shoulder; a.hand.material = M.skin; }); // long sleeves, no glove
     // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
     this.handBits = new THREE.Group(); this.body.add(this.handBits);
     this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
@@ -336,6 +382,9 @@ export class Golfer {
     if (this.hairGroup) { this.head.remove(this.hairGroup); this.hairGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
     const g = new THREE.Group(); this.hairGroup = g; this.head.add(g);
     const back = (sx, sy, sz, x, y) => { const m = mesh(new THREE.SphereGeometry(1, 12, 10), M.hair, false); m.scale.set(sx, sy, sz); m.position.set(x, y, 0); g.add(m); return m; };
+    if (this.noCap) { // no cap: hair over the top of the head, a little back from the forehead
+      const top = mesh(new THREE.SphereGeometry(0.163, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), M.hair, false); top.position.set(0.005, 0.155, 0); top.rotation.z = 0.32; g.add(top);
+    }
     if (st === 'long') {
       back(0.1, 0.17, 0.158, -0.06, 0.13);
       const cur = mesh(new THREE.CylinderGeometry(0.17, 0.115, 0.44, 14, 1, true, -Math.PI / 2 - 1.5, 3.0), M.hairD, false); cur.position.set(-0.005, 0.01, 0); g.add(cur);
@@ -731,6 +780,27 @@ export class Golfer {
       const L = this.legs[i];
       setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
     }
+  }
+  // Sitting at a desk (the commentators). Body space: y = 0 is the floor, the chair seat about 0.5 m up,
+  // the desk top at deskY and its front edge deskX ahead. o: lean (forward, radians), headYaw, headPitch
+  // (down is negative), hands: [left, right] targets in body space (on the desk, the notes, or gesturing).
+  poseDesk(o = {}) {
+    this.club.visible = false;
+    this.pelvis.position.set(-0.05, 0.55, 0); this.pelvis.rotation.set(0, 0, 0);
+    this.torso.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -(o.lean || 0)).multiply(new THREE.Quaternion().setFromAxisAngle(Y, o.twist || 0));
+    this.head.rotation.set(0, o.headYaw || 0, o.headPitch || 0);
+    this.body.updateMatrixWorld(true);
+    const hands = o.hands || [new THREE.Vector3(0.42, 0.99, -0.18), new THREE.Vector3(0.42, 0.99, 0.18)];
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1, S = new THREE.Vector3(); this.shoulderAnchors[i].getWorldPosition(S); this.body.worldToLocal(S);
+      const H = hands[i], E = elbow(S, H, new THREE.Vector3(-0.3, -1, side * 0.9)), a = this.arms[i];
+      setLimb(a.upper, S, E, 0.062); setLimb(a.fore, E, H, 0.048); a.elbow.position.copy(E); a.hand.position.copy(H);
+      // legs: thighs along the chair, shins down to the floor under the desk
+      const hipP = new THREE.Vector3(0, -0.04, side * 0.11).applyMatrix4(this.pelvis.matrix);
+      const knee = new THREE.Vector3(0.38, 0.53, side * 0.15), foot = placeShoe(this.feet[i], 0.46, 0, side * 0.16, 0, 0);
+      const L = this.legs[i]; setLimb(L.thigh, hipP, knee, 0.083); setLimb(L.shin, knee, foot, 0.07); L.knee.position.copy(knee);
+    }
+    this.placeHandBits();
   }
 }
 

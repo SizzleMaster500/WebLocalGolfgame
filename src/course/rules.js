@@ -215,21 +215,33 @@ export function cartPathRelief(world, pos, cup) {
 // ---------- the gallery (Tour Match Play) ----------
 // How the crowd reacts to a shot once the ball stops. o: { holed, water, ob, strokes, par,
 // startLie, startCup (m from the cup before), endCup (after), endSurf, total (m the ball went),
-// teeShot, lip (it lipped out), greenDist (m from the edge of the green after; < 0 on it) }.
-// Returns 'roar', 'big', 'polite', 'ooh', 'aww' or '' (just a murmur).
+// teeShot, lip (it lipped out), greenDist (m from the edge of the green after; < 0 on it),
+// landCup (m from the cup where it first landed), landSurf, clearsWater (only just carried water) }.
+// Returns 'roar', 'big', 'polite', 'ooh', 'aah', 'aww', '' (just a murmur), or an admiring "aah"
+// followed by applause ('aah+big', 'aah+polite').
 export function crowdReaction(o) {
-  const putt = o.startLie === 'green';
+  const putt = o.startLie === 'green', chip = !putt && o.startCup < 40;
   if (o.holed) {
     if (o.strokes === 1) return 'roar';                       // a hole-in-one
     if (!putt && o.startCup > 3) return 'roar';               // a chip-in or a holed approach
-    if (putt && o.startCup > 5) return 'big';                 // a long putt
+    if (putt && o.startCup > 4) return 'roar';                // a long putt (the crowd was rising with it)
     return 'polite';                                          // holing out
   }
   if (o.water || o.ob) return 'aww';
   if (o.lip) return 'ooh';
-  if (putt) return o.startCup < 2.5 ? 'aww' : o.endCup < 1 && o.startCup > 5 ? 'polite' : '';
+  if ((o.startLie === 'fringe' || o.startLie === 'green') && o.endSurf === 'sand') return 'aww'; // from the edge of the green into a bunker
+  if (putt) {
+    if (o.startCup > 4 && o.endCup < 0.2) return 'ooh';       // a long putt stopping on the edge
+    if (o.startCup > 4 && o.tracked) return 'aww';            // it was tracking in, and just missed
+    return o.startCup < 2.5 ? 'aww' : o.endCup < 1 && o.startCup > 5 ? 'polite' : '';
+  }
+  if (chip && o.endCup < 0.3) return 'ooh';                   // a chip stopping right by the hole
+  if (o.teeShot && o.par > 3 && o.endSurf === 'fairway' && o.total >= 260) return 'aah+big';
   if (o.teeShot && o.par > 3 && o.endSurf === 'fairway' && o.total >= 250) return 'big';
+  if (o.teeShot && o.clearsWater && o.endSurf !== 'water') return 'ooh'; // only just over the water
+  if (o.landSurf === 'green' && o.endSurf !== 'green' && o.endSurf !== 'fringe' && o.startCup > 25) return 'ooh'; // on the green, and it ran off
   if (o.endSurf === 'green' || o.endSurf === 'fringe') {
+    if (o.startCup > 25 && o.landCup != null && o.landCup <= 2) return o.endCup <= 3 ? 'aah+big' : 'aah+polite';
     if (o.endCup <= 3 && o.startCup > 25) return 'big';
     if (o.endSurf === 'fringe' && o.startCup > 25) return 'ooh';  // stops on the edge
     return o.startCup > 25 ? 'polite' : '';
@@ -237,4 +249,16 @@ export function crowdReaction(o) {
   if (o.startCup > 40 && o.greenDist != null && o.greenDist < 4 && o.endSurf !== 'water') return 'ooh'; // just misses the green
   if (o.endSurf === 'fairway' && o.teeShot) return 'polite';
   return '';
+}
+// When a long putt starts tracking towards the hole: the time of the first sample where the ball is
+// within 1.5 m of the cup and still heading within about 15 cm of it (or -1 if it never does).
+export function puttTracking(samples, cupX, cupZ) {
+  for (let i = 1; i < samples.length; i++) {
+    const [, x, , z] = samples[i], [, px, , pz] = samples[i - 1], vx = x - px, vz = z - pz, v = Math.hypot(vx, vz);
+    const cx = cupX - x, cz = cupZ - z, d = Math.hypot(cx, cz);
+    if (d > 1.5 || v < 1e-6) continue;
+    if (d < 0.06) return samples[i][0];
+    if (vx * cx + vz * cz > 0 && Math.abs(vx * cz - vz * cx) / v < 0.15) return samples[i][0];
+  }
+  return -1;
 }

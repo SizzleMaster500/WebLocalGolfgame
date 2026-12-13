@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { crowdSpots, staffPlan, walkerSpot } from '../course/gallery.js';
 import { createCrowd, CROWD_LEVELS } from './crowd.js';
 import { createAtlas } from './tourAtlas.js';
-import { PropBuilder, sponsorBoard, leaderboard, tent, mower, walkerSign, propsMaterial, booth, cameraTower, BOOTH_FLOOR, TOWER_FLOOR, clockPost, clockHands } from './tourProps.js';
+import { createCommentators } from './commentators.js';
+import { PropBuilder, sponsorBoard, leaderboard, tent, mower, walkerSign, propsMaterial, booth, cameraTower, TOWER_FLOOR, clockPost, clockHands } from './tourProps.js';
 
 const HIVIS = 0xd7ff1f, KEEPER = 0x2f6f3e, CLUB = 0x1f4e3d;
 const WALK = 1.5; // m/s
@@ -20,9 +21,8 @@ export function createTourScene(scene, W, opts = {}) {
     ...plan.marshals.map(m => ({ ...m, shirt: HIVIS, pants: 0x2d3748, hold: 2 })),
     ...plan.keepers.map(k => ({ ...k, shirt: KEEPER, pants: 0xc8b68a, hold: 3 })),
   ];
-  // the two commentators in the booth, in blazers; a camera operator on each tower
+  // a camera operator on each tower (the commentators are golfer models now: commentators.js)
   const lift = (o, fwd, side, floor) => ({ x: o.x + Math.sin(o.yaw) * fwd + Math.cos(o.yaw) * side, z: o.z + Math.cos(o.yaw) * fwd - Math.sin(o.yaw) * side, yaw: o.yaw, lift: ground(o.x, o.z) - ground(o.x + Math.sin(o.yaw) * fwd + Math.cos(o.yaw) * side, o.z + Math.cos(o.yaw) * fwd - Math.sin(o.yaw) * side) + floor + 0.06, hold: 0 });
-  if (plan.booth) staff.push({ ...lift(plan.booth, 0.4, -0.6, BOOTH_FLOOR), shirt: 0x1d2b53, pants: 0x4a5568 }, { ...lift(plan.booth, 0.4, 0.6, BOOTH_FLOOR), shirt: 0x7a1f2b, pants: 0x4a5568 });
   for (const t of plan.towers) staff.push({ ...lift(t, -0.2, -0.3, TOWER_FLOOR), shirt: 0x2d3748, pants: 0x2d3748 });
   const walkerIdx = staff.length;
   staff.push({ x: plan.walkerStart.x, z: plan.walkerStart.z, yaw: 0, shirt: CLUB, pants: 0x2d3748, hold: 4 });
@@ -44,6 +44,7 @@ export function createTourScene(scene, W, opts = {}) {
   const props = new THREE.Mesh(B.build(), pmat); props.name = 'tourProps'; props.receiveShadow = true;
   scene.add(props);
   const sign = walkerSign(pmat); scene.add(sign);
+  const desk = plan.booth ? createCommentators(scene, plan.booth, ground) : null;
 
   const walker = { x: plan.walkerStart.x, z: plan.walkerStart.z, yaw: 0, phase: 0 };
   let target = null, lastTurn = null, blocked = false;
@@ -52,13 +53,14 @@ export function createTourScene(scene, W, opts = {}) {
   return {
     crowd, atlas, plan, gallery, props, sign,
     get drawCalls() { return crowd.drawCalls + 2 + (hands ? 1 : 0); },
-    clocks, walker,
+    clocks, walker, desk,
     react: k => crowd.react(k),
     setLevel(level) { crowd.setCount(CROWD_LEVELS[level] ?? 0); },
     // ball: { x, z } of the player about to play (or null), lie: its lie, turn: a key that changes with
     // every turn; board: boardText(); quiet: someone is at address
-    update(dt, time, { quiet, ball, lie, turn, board, tee, cam }) {
+    update(dt, time, { quiet, ball, lie, turn, board, tee, cam, speaker }) {
       crowd.update(dt, time, quiet);
+      if (desk) desk.update(dt, time, cam, speaker);
       // the clocks: the real local time; the hands move once a second, the second hand only up close
       if (hands) {
         const now = new Date(), sec = now.getSeconds(), near = !!cam && clocks.some(c => Math.hypot(c.x - cam.x, c.z - cam.z) < 40);
@@ -85,7 +87,7 @@ export function createTourScene(scene, W, opts = {}) {
     obstacles: (x, z, near, out) => crowd.obstacles(x, z, near, out),
     get count() { return crowd.count; },
     dispose() {
-      crowd.dispose(); scene.remove(props); scene.remove(sign); if (hands) hands.dispose();
+      crowd.dispose(); scene.remove(props); scene.remove(sign); if (hands) hands.dispose(); if (desk) desk.dispose();
       props.geometry.dispose(); sign.geometry.dispose(); pmat.dispose(); atlas.dispose();
     },
   };
