@@ -122,7 +122,7 @@ export function lieFactor(lie, c) {
 // up (SPIN.use); while rolling it keeps pulling back (SPIN.roll) as it wears off (SPIN.decay per s).
 const FIRM = { green: true, fringe: true, fairway: true, tee: true, mat: true, path: true };
 const SPIN_LIE = { tee: 1, mat: 1, fairway: 1, fringe: 0.8, rough: 0.25, green: 1, path: 0.8 };
-// (tuned against the table in PHASE_5_FUN_AND_POLISH.md; see the spin tests)
+// (tuned against the backspin table in tests/physics.test.mjs)
 export const SPIN = { base: 13.275, q: 0.511, loftPow: 0.651, powPow: 1.21, bite: 1.913, back: 0.045, use: 0.203, roll: 0.152, decay: 5.621,
   topCut: 0.3, topGrip: 0.008, topBoost: 0.031, flierGrip: 1, roughLoft: 1.3, roughSlope: 0.5, roughLaunch: 0.967, roughQ: 0.72, min: 0.05 };
 

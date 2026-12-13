@@ -4,12 +4,12 @@ Just a free local web golf game for me and my friends.
 
 This is "Fairway Friends" (golf game v2): a browser golf game built with three.js. It's plain ES modules with no build step, so it runs straight from GitHub Pages.
 
-**Status:** phases 1 and 2, plus Parts A and B of the phase 3 brief (`PHASE_3_BRIEF.md`), are done.
-- **Driving range:** you swing from the address view, where the mouse moves the club, with practice swings. Distances default to metres outside the US.
-- **The course:** a full 18-hole, par-72 course for 1 to 4 players on one computer. You can walk, drive a golf cart or fast-travel to your ball, with rules, a scorecard and saving.
-- **Part C hooks:** `src/cosmetics.js` holds every look (clothes, clubs, bags, carts), and the round keeps every shot so replays can be added later.
-
-- **Online play:** play a round with friends on their own computers by sending them a link (see below).
+What's in it:
+- **Driving range** with a short-game area: you swing from the address view, where the mouse moves the club, with practice swings. Distances default to metres outside the US.
+- **The course:** a full 18-hole, par-72 course on one computer, with stroke play, Stableford and match play. You can walk, drive a golf cart or fast-travel to your ball, with rules, a scorecard and saving.
+- **Tour Match Play:** a championship match with a gallery, marshals, caddies who give advice, commentary and a trophy ceremony.
+- **Online play:** play with friends on their own computers by sending them a link (see below).
+- **The Locker room:** clothes, clubs, bags and carts (`src/cosmetics.js` holds every look).
 
 The original 6-hole prototype is still playable in `prototype/index.html`.
 
@@ -260,8 +260,8 @@ tests/                  physics, rules, swing, collision, beer cart, VOLT, self-
 prototype/              the original single-file prototype
 ```
 
-## Notes for later phases
+## Notes
 
-- **Online play** (phase 6) will use PeerJS. Peer-to-peer doesn't connect on some strict networks, such as some offices and schools. The later fix is a free TURN server or a small relay (Cloudflare Workers or PartyKit). Online play needs the GitHub Pages version, because it won't work inside a claude.ai artifact preview, which blocks WebRTC.
-- The physics already returns each shot as a list of sampled points plus events, which is the format online play will send to the other players.
+- **Online play** uses PeerJS (peer to peer). It doesn't connect on some strict networks, such as some offices and schools; the fix would be a free TURN server or a small relay (Cloudflare Workers or PartyKit). Online play needs the GitHub Pages version, because it won't work inside a claude.ai artifact preview, which blocks WebRTC.
+- The physics returns each shot as a list of sampled points plus events, which is what online play sends to the other players.
 - three.js r18x removed `PCFSoftShadowMap`, so the game uses `PCFShadowMap` with a blur radius, which gives the same soft edges.

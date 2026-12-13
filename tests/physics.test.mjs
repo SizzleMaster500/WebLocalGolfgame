@@ -133,7 +133,7 @@ test('the same random seed gives the same shot (needed for online replays)', () 
   assert.equal(mid.length, 3);
 });
 
-// Backspin, from the table in PHASE_5_FUN_AND_POLISH.md: a flat, firm green, no wind. Distances are
+// Backspin: how far a ball moves after landing, on a flat, firm green, no wind. Distances are
 // from where the ball first lands to where it stops (negative = it came back).
 const afterLanding = (id, power, spin, lie = 'fairway') => {
   const r = simulateShot(flatWorld('green'), { x: 0, y: 0, z: 0 }, clubById(id), { power, acc: 0, tempo: 2, spin }, 0, lie, { x: 0, z: 0 }, mulberry32(5));
