@@ -151,6 +151,11 @@ The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one 
 - **Off on tour:** carts (everyone walks; `T` still takes you to your ball), beer, VOLT, the beer cart, mulligans and the cheekier emotes (wave, thumbs up, clap and celebrate stay).
 - The winner of a hole has the honour on the next tee. The scorecard shows who won each hole, holes won, and the match result; holes a player didn't hole out show as "-".
 - Each pair of players' **head-to-head record** is kept in this browser ("Ethan leads their head-to-head 3-1"). Online, each computer keeps its own.
+- **The gallery:** spectators line the tee, the landing area and the green (behind ropes, out of play), with grandstands on holes 9, 17 and 18. They applaud a good shot, roar at a birdie or a holed chip, go "ooh" at a near miss and "aww" at a missed short putt. Marshals raise **QUIET PLEASE** paddles when someone is at address and the crowd goes still. **Options → Crowd** sets Off, Low (~150), Medium (~400), High (~800) or Auto (Auto shrinks the crowd first if the frame rate drops).
+- **Staff and boards:** marshals in hi-vis, greenkeepers with rakes, a walking scorer carrying the match score beside the ball, a mower and a hospitality tent, sponsor boards (all made up: Alpine Clockworks, Bergbank, Fondue Express, Summit Air, Lakeside Mills) and leaderboards with the live match status. The commentary booth stands on scaffolding by the 1st and 10th tees, and TV camera towers by the first fairway and the 18th green.
+- **Your caddy** wears a white bib with your surname on the back and carries your bag. They follow a couple of metres behind and step back when you address the ball. At your ball they give advice in a speech bubble (and in the commentary box): the distance it plays like with the wind and slope, and the club; where it's safe to miss; on the green, which way it breaks and whether it's up or downhill. Now and then they crack a joke, and after a bad hole they have a word of encouragement. Press **`?`** to ask again. **Options → Caddy advice** switches the advice off (the caddy still walks with you). Online, your caddy's advice shows only on your own screen.
+- **On TV:** the first tee opens with about 12 seconds of TV coverage (any key skips it): high over the hole, the commentators in their booth, then the players on the tee, with captions for the event, the players, the format and the weather. During the round, commentators Gordon Fairweather and Linda Birdie say a line now and then (at most one every 20 to 30 seconds, never while someone is at address; big moments always get one): at the tee, after a big drive or a close approach, a chip-in or a long putt, water, a lip-out, conceded putts and the end of each hole. Every screen shows the same lines. **Options → Commentary voice** (off by default) reads them aloud with your browser's voices.
+- **The trophy:** when the match is won, a TV graphic ("Reed wins 3 & 2"), a roar and confetti; on the green the winner lifts the Fairway Friends cup while the others applaud, then they turn and shake hands, and the commentators sign off. It lasts about 8 seconds (any key skips it), then the scorecard shows the result, the head-to-head record and Rematch / Back to the menu.
 
 ## The Locker room
 
@@ -222,6 +227,13 @@ src/course/play.js      a round: shows the state, walking, carts, fast travel, r
 src/course/beerCart.js  the beer cart's brain: pottering, stopping for players, calls, waiting (the host runs it)
 src/course/cartDrive.js how a cart moves, and the self-driving: looking ahead, three-point turns, getting unstuck
 src/course/h2h.js       Tour Match Play: each pair's head-to-head record (in this browser)
+src/course/gallery.js   Tour Match Play: where the crowd, ropes, grandstands, staff, boards, booth and towers go
+src/course/caddy.js     Tour Match Play: what your caddy says (plays-like distance, club, where to miss, green read)
+src/course/commentary.js Tour Match Play: the commentary lines and who says them
+src/course/tv.js        Tour Match Play: the TV graphics (commentary box, opening captions, winner's graphic) and the voice
+src/render/crowd.js     the crowd: every spectator and staff member in one instanced mesh, posed in the shader
+src/render/tourScene.js, tourProps.js, tourAtlas.js  the tour's props (boards, tent, booth, towers) and their shared texture
+src/render/caddyLook.js, trophy.js  the caddy, and the cup and confetti
 src/course/volt.js      VOLT energy drinks: the per-round setting, grabbing, finishing, charged shots
 src/course/ui.js        setup screen, scorecard, hole map, players panel
 src/shortGame.js        the range's short-game area: walking, dropping balls, picking holes

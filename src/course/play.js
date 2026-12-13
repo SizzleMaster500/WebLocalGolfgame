@@ -42,6 +42,9 @@ import { createTourScene } from '../render/tourScene.js';
 import { boardText } from './gallery.js';
 import { buildCaddy } from '../render/caddyLook.js';
 import { caddyAdvice } from './caddy.js';
+import { pickLine, openingLines, shotLine, PRIORITY, SPEAKERS, EVENT } from './commentary.js';
+import { createTV } from './tv.js';
+import { buildCup, createConfetti } from '../render/trophy.js';
 import { getBag } from '../bag.js';
 import { resolveWalker, cartHits, freeSpot, GOLFER_R, TRUNK_R, cartBox, NEAR } from './collide.js';
 
@@ -822,6 +825,8 @@ export function createCourse(E) {
   }
   function quit() {
     SFX.setCartSound(0, false);
+    if (C.cer) { const c = C.cer; c.done = () => {}; endCeremony(); }
+    TV.clear();
     teardownHole(); disposePlayers();
     if (C.net) { C.net.close(); C.net = null; }   // destroys the PeerJS peer and every connection
     C.reconnecting = false; C.H = null; C.shown = {}; C.replay = null; C.watch = false; C.myMode = null; C.onExit = null; C.hostAway = false; C.watchdog = 0; updateNetNote();
@@ -887,6 +892,7 @@ export function createCourse(E) {
     const n = C.R.holeIdx + 1, total = RS.holeCount(C.R), sd = RS.isSuddenDeath(C.R);
     const banner = `<div class="bn">Hole ${def.n}<small>${sd ? 'Sudden death' : `${n} of ${total}`}</small></div>${tourOn() ? `<div class="bs tourSt">${UI.esc(RS.matchNow(C.R).text)}</div>` : ''}<div class="bt">${def.name}</div><div class="bs">Par ${def.par} &middot; ${fmtDist(world.length(C.R.setup.tee), { round: true })} &middot; Stroke index ${def.si}</div>`;
     if (H) CU.showBanner(banner, 2500);
+    else if (tourOn() && C.R.holeIdx === 0 && C.tvOpenedFor !== (C.R.id || 'x')) { C.tvOpenedFor = C.R.id || 'x'; startOpening(banner); } // the TV opening, once a match on each screen
     else { CU.showBanner(banner + '<div class="bk">Click or press any key to skip the flyover</div>'); startFlyover(); }
     if (isHost() && !opts.H) commit(); // everyone gets the new hole (the turn shows here after the flyover)
     else present();
@@ -903,11 +909,58 @@ export function createCourse(E) {
   }
   function endFlyover() {
     if (!C.fly) return;
+    const open = C.fly.open, html = open ? open.banner : $('holeBanner').innerHTML.replace(/<div class="bk">.*<\/div>/, '');
     C.fly = null; CU.hideBanner();
-    setTimeout(() => CU.showBanner($('holeBanner').innerHTML.replace(/<div class="bk">.*<\/div>/, ''), 1), 0);
+    if (open) { TV.clear(); C.tvLast = performance.now(); C.tvNext = C.tvLast + 15000; }
+    setTimeout(() => CU.showBanner(html, open ? 2600 : 1), 0);
+    if (!open) setTimeout(teeComment, 1200);
     present();
   }
+  // The TV opening on the first tee of a Tour match (about 11 s, any key skips it): high over the
+  // hole, then the commentators in their booth, then the players on the tee, with captions.
+  function startOpening(banner) {
+    const R = C.R, names = R.players.map(p => p.name), W = C.world, ws = Math.hypot(game.wind.x, game.wind.z);
+    const wind = settings.units === 'metres' ? `${ws.toFixed(1)} m/s` : `${Math.round(ws * 2.237)} mph`;
+    const weather = ws < 1.5 ? 'Sunny and calm' : ws < 4 ? `Sunny, light breeze, ${wind}` : ws < 7 ? `Sunny and breezy, ${wind}` : `Windy, ${wind}`;
+    const lines = openingLines(R.id || names.join('|'), { a: names.slice(0, -1).join(', '), b: names[names.length - 1] });
+    const cues = [
+      [0.3, () => TV.caption('Live', EVENT, 3800)],
+      [1.0, () => TV.say(lines[0], 4200)],
+      [4.6, () => TV.caption('In the commentary box', SPEAKERS.join(' & '), 3200)],
+      [5.4, () => TV.say(lines[1], 4200)],
+      [8.0, () => TV.caption(`${RS.baseHoleCount(R)} holes · Match Play`, names.join(' vs '), 2200)],
+      [10.0, () => TV.caption('Weather', weather, 2000)],
+    ];
+    if (lines[2]) cues.push([9.6, () => TV.say(lines[2], 2600)]);
+    CU.showBanner('<div class="bk">Click or press any key to skip</div>');
+    C.fly = { t: 0, dur: 12, open: { banner, cues, booth: C.crowd && C.crowd.plan && C.crowd.plan.booth, shot: -1 } };
+    game.state = 'flyover'; E.rig.setMode('follow');
+    E.refreshHints();
+  }
+  function openingCamera() {
+    const W = C.world, f = C.fly, o = f.open, t = f.t;
+    for (const c of o.cues) if (!c.done && t >= c[0]) { c.done = true; c[1](); }
+    const shot = t < 4.5 ? 0 : t < 8 ? 1 : 2, snap = shot !== o.shot; o.shot = shot;
+    const tee = W.tees[C.R.setup.tee], fw = { x: Math.sin(tee.yaw), z: -Math.cos(tee.yaw) };
+    if (shot === 0 || (shot === 1 && !o.booth)) { // high over the hole, drifting towards the green
+      const k = Math.min(1, t / 4.5), q = W.pointOn(Math.min(W.L, k * W.L * 0.55)), la = W.pointOn(Math.min(W.L, k * W.L * 0.55 + 160));
+      const pos = new THREE.Vector3(q.x - q.dx * 70, W.height(q.x, q.z) + 75 - 15 * k, q.z - q.dz * 70);
+      return { pos, look: new THREE.Vector3(la.x, W.height(la.x, la.z), la.z), k: 3, snap };
+    }
+    if (shot === 1) { // the booth: in front of it, a slow push in on the two commentators
+      const b = o.booth, bf = { x: Math.sin(b.yaw), z: Math.cos(b.yaw) }, k = (t - 4.5) / 3.5, d = 11 - 3 * k, gy = W.height(b.x, b.z);
+      const pos = new THREE.Vector3(b.x + bf.x * d + bf.z * 1.5, gy + 4.6, b.z + bf.z * d - bf.x * 1.5);
+      return { pos, look: new THREE.Vector3(b.x, gy + 4.4, b.z), k: 3, snap };
+    }
+    // the players waiting on the tee, from in front and to the side
+    let cx = 0, cz = 0, n = 0; for (const p of C.P) if (p.golfer.root.visible) { cx += p.x; cz += p.z; n++; }
+    cx /= n || 1; cz /= n || 1;
+    const k = (t - 8) / 4, side = { x: -fw.z, z: fw.x }, gy = W.height(cx, cz);
+    const pos = new THREE.Vector3(cx + fw.x * (9 - k) + side.x * 4, gy + 2.2, cz + fw.z * (9 - k) + side.z * 4);
+    return { pos, look: new THREE.Vector3(cx, gy + 1.2, cz), k: 3, snap };
+  }
   function flyCamera() {
+    if (C.fly.open) return openingCamera();
     const W = C.world, f = C.fly, k = f.t / f.dur, e = k * k * (3 - 2 * k), s = e * W.L;
     const q = W.pointOn(Math.max(0, Math.min(W.L, s))), la = W.pointOn(Math.min(W.L, s + 110));
     const h = 34 - 14 * e, back = 60 - 30 * e;
@@ -1110,8 +1163,10 @@ export function createCourse(E) {
       const n = RS.mulligansLeft(C.R, C.world, p.id); msg += ` <span class="small">&middot; <b>R</b> for a mulligan (${n === Infinity ? 'unlimited' : n + ' left'})</span>`;
     }
     UI.toast(msg, 3200);
+    if (tourOn() && H.msgNo !== H.shotNo) concedeComment(H);
     if (p && H.msgNo === H.shotNo && H.shot) {
       crowdReact(H.shot.react, p);
+      if (tourOn()) shotComment(H, p);
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
     }
@@ -1288,6 +1343,8 @@ export function createCourse(E) {
   function showMatchHoleEnd(last) {
     const R = C.R, H = C.H, M = R.match || RS.newMatch(), m = RS.matchNow(R), host = isHost(), me = myPlayer();
     const n = holeNumAt(R.holeIdx), res = H.result || {}, esc = UI.esc;
+    // the match is won: the trophy ceremony first (about 8 s, any key skips it), then this card
+    if (last && M.over && !M.fun && C.shown.cer !== R.holeIdx && !C.cer) { C.shown.cer = R.holeIdx; startCeremony(M.over, () => showMatchHoleEnd(last)); return; }
     // a bad hole (lost it, double bogey or worse, or picked up): the caddy has a word next time (once a round)
     if (C.shown.badKey !== R.holeIdx) { C.shown.badKey = R.holeIdx; C.caddyBad = C.caddyBad || {};
       H.hs.forEach((h, i) => { if (res.w >= 0 && res.w !== i && (h.picked || h.strokes >= C.world.par + 2)) C.caddyBad[i] = true; }); }
@@ -1315,6 +1372,7 @@ export function createCourse(E) {
         : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } },
           ...(host ? [{ label: 'Start next hole now', onClick: () => { UI.closeOv(); nextHole(); } }] : []), ...leave];
     }
+    if (C.shown.tvEnd !== R.holeIdx) { C.shown.tvEnd = R.holeIdx; holeEndComment(over, res, m, !last && RS.isSuddenDeath(R, R.holeIdx + 1) && !RS.isSuddenDeath(R)); }
     CU.showScorecard(R, last ? null : n, null, title, btns);
     if (last && !host) $('scB0').disabled = true;
     // the head-to-head record (kept on this computer), counted once when the match is decided
@@ -1562,6 +1620,131 @@ export function createCourse(E) {
     return mine(p) && myTurn() ? (game.state === 'address' || game.state === 'aim') : !!(p.net && (p.net.st === 'address' || p.net.st === 'aim'));
   }
   const crowdGain = () => (C.crowd ? Math.max(0.08, Math.min(1, 1 - C.crowd.distance(E.camera.position.x, E.camera.position.z) / 220)) : 0);
+  // ---------- Tour Match Play: the trophy ceremony on the last green ----------
+  // The TV graphic and a roar; the winner lifts the cup under the confetti while the others clap; then
+  // they turn and shake hands, and the commentators sign off. Every screen plays it for itself.
+  function startCeremony(over, done) {
+    const W = C.world, R = C.R, win = C.P[over.w]; if (!win || !W) { done(); return; }
+    const others = C.P.filter(q => q !== win && q.golfer.root.visible);
+    const g = { x: W.cupX, z: W.cupZ }, tee = W.tees[R.setup.tee];
+    let fx = tee.x - g.x, fz = tee.z - g.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl; // towards the camera (back down the hole)
+    const sx = -fz, sz = fx, base = { x: g.x + fx * 2.2, z: g.z + fz * 2.2 };
+    // the winner in the middle, the others in a line beside them, all facing the camera
+    const spots = [base, ...others.map((q, i) => { const k = (i % 2 ? -1 : 1) * (1.7 + Math.floor(i / 2) * 1.2); return { x: base.x + sx * k - fx * 0.3, z: base.z + sz * k - fz * 0.3 }; })];
+    const toCam = Math.atan2(fx, -fz);
+    [win, ...others].forEach((q, i) => { if (q.inCart || q.ride != null) return; q.emo = null; q.x = spots[i].x; q.z = spots[i].z; q.heading = toCam; q.cer = { x0: q.x, z0: q.z, h0: toCam }; standGolfer(q); });
+    for (const q of C.P) if (q.caddy) q.caddy.golfer.root.visible = false; // the caddies step away for the pictures
+    const cup = buildCup(); cup.visible = false; E.scene.add(cup);
+    const conf = createConfetti(E.scene, base.x, W.height(base.x, base.z), base.z);
+    C.cer = { t: 0, dur: 8.5, done, over, win, others, cup, conf, f: { x: fx, z: fz }, s: { x: sx, z: sz }, base, said: false };
+    hideCaddyBubble(); TV.clear(); $('tags').classList.add('cer');
+    TV.graphic(over.text, EVENT);
+    C.shown.roar = true; crowdReact('roar'); SFX.playCup();
+    sayLine(pickLine('matchOver', tvSeed('over'), { name: R.players[over.w].name, status: over.text }));
+    CU.hideBanner(); E.refreshHints();
+  }
+  function ceremonyFrame(dt) {
+    const c = C.cer; if (!c) return;
+    c.t += dt; const t = c.t, W = C.world, win = c.win;
+    c.conf.update(dt);
+    // 0.6-4.4 s: the cup goes up and stays up; the others clap
+    const lift = Math.max(0, Math.min(1, (t - 0.6) / 0.8, (4.6 - t) / 0.4));
+    if (lift > 0) win.golfer.applyEmote(11, t, lift);
+    c.cup.visible = lift > 0.05;
+    if (c.cup.visible) {
+      win.golfer.root.updateMatrixWorld(true);
+      const a = win.golfer.arms[0].hand.getWorldPosition(new THREE.Vector3()), b = win.golfer.arms[1].hand.getWorldPosition(new THREE.Vector3());
+      c.cup.position.copy(a).add(b).multiplyScalar(0.5); c.cup.position.y -= 0.33; c.cup.rotation.y = Math.PI - win.heading; // the handles in the hands
+    }
+    if (t < 4.4) for (const q of c.others) { const k = (t % 1.95); q.golfer.applyEmote(2, k, Math.min(1, t / 0.3, (4.4 - t) / 0.3)); }
+    // 4.4 s on: they turn to face each other, the runner-up steps in and they shake hands
+    if (t >= 4.4) {
+      const k = Math.min(1, (t - 4.4) / 0.8), r = c.others[0];
+      if (r) {
+        const mx = (win.cer.x0 + r.cer.x0) / 2, mz = (win.cer.z0 + r.cer.z0) / 2;
+        let dx = r.cer.x0 - win.cer.x0, dz = r.cer.z0 - win.cer.z0; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+        const tw = { x: mx - dx * 0.43, z: mz - dz * 0.43 }, tr = { x: mx + dx * 0.43, z: mz + dz * 0.43 };
+        const hw = Math.atan2(dx, -dz), hr = Math.atan2(-dx, dz), lerpA = (a0, a1) => a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k;
+        win.x = win.cer.x0 + (tw.x - win.cer.x0) * k; win.z = win.cer.z0 + (tw.z - win.cer.z0) * k; win.heading = lerpA(win.cer.h0, hw);
+        r.x = r.cer.x0 + (tr.x - r.cer.x0) * k; r.z = r.cer.z0 + (tr.z - r.cer.z0) * k; r.heading = lerpA(r.cer.h0, hr);
+        standGolfer(win); standGolfer(r);
+        const w = Math.max(0, Math.min(1, (t - 5.0) / 0.4));
+        if (w > 0) { win.golfer.applyEmote(10, t, w); r.golfer.applyEmote(10, t, w); }
+        // anyone else turns to the winner and claps
+        for (const q of c.others.slice(1)) { q.heading = lerpA(q.cer.h0, Math.atan2(win.x - q.x, -(win.z - q.z))); standGolfer(q); q.golfer.applyEmote(2, (t - 4.4) % 1.95, Math.min(1, (t - 4.4) / 0.3)); }
+      } else { standGolfer(win); }
+      if (!c.said) { c.said = true; sayLine(pickLine('closing', tvSeed('closing'), { name: C.R.players[c.over.w].name })); }
+    }
+    if (t >= c.dur) endCeremony();
+  }
+  function ceremonyCamera() {
+    const c = C.cer, W = C.world, b = c.base, k = Math.min(1, c.t / c.dur);
+    const ang = 0.35 - 0.7 * k, dist = 7.2 - 1.6 * k; // a slow arc round the front
+    const dx = c.f.x * Math.cos(ang) + c.s.x * Math.sin(ang), dz = c.f.z * Math.cos(ang) + c.s.z * Math.sin(ang);
+    const gy = W.height(b.x, b.z);
+    const snap = !c.cut; c.cut = true;
+    return { pos: new THREE.Vector3(b.x + dx * dist, gy + 2.1, b.z + dz * dist), look: new THREE.Vector3(b.x, gy + 1.35, b.z), k: 4, snap };
+  }
+  function endCeremony() {
+    const c = C.cer; if (!c) return;
+    C.cer = null;
+    E.scene.remove(c.cup); c.cup.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    c.conf.dispose();
+    for (const q of C.P) { q.cer = null; q.emo = null; if (q.golfer.root.visible || q === c.win) { q.golfer.applyEmote(-1, 0, 0); standGolfer(q); } if (q.caddy) q.caddy.golfer.root.visible = true; }
+    TV.hideGraphic(); $('tags').classList.remove('cer');
+    E.refreshHints();
+    c.done();
+  }
+
+  // ---------- Tour Match Play: the commentary (at most one line every 20-30 s, never at address;
+  // the big moments always). The line is chosen from the hole and shot, so every screen shows the same.
+  const TV = createTV();
+  const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
+  const tvSeed = k => `${C.R.id || ''}:${C.R.holeIdx}:${k}`;
+  function sayLine(line, gap = 20000 + Math.random() * 10000) {
+    if (!line) return null;
+    TV.say(line); C.tvLast = performance.now(); C.tvNext = C.tvLast + gap; return line;
+  }
+  function comment(kind, seed, vars = {}, force = false) {
+    if (!tourOn() || !C.active || !C.R) return null;
+    const now = performance.now(), big = PRIORITY.has(kind) || force;
+    if (!big && (now < (C.tvNext || 0) || game.state === 'address')) return null;
+    return sayLine(pickLine(kind, tvSeed(seed), vars));
+  }
+  function holeVars() {
+    const W = C.world, n = W.n;
+    return { status: RS.matchNow(C.R).text, ord: ordinal(n), hole: n, holeName: holeDef().name, len: fmtDist(W.length(C.R.setup.tee), { round: true }) };
+  }
+  function teeComment() { // the tee line and a word about the hole, as one line
+    if (!tourOn() || performance.now() - (C.tvLast || -1e9) < 8000) return;
+    const v = holeVars(), a = pickLine('tee', tvSeed('tee'), v), b = pickLine('par' + C.world.par, tvSeed('par'), v);
+    if (a) sayLine({ speaker: a.speaker, text: b ? `${a.text} ${b.text}` : a.text });
+  }
+  function shotComment(H, p) {
+    const kind = shotLine(H.shot, H.hs[p.id]); if (!kind) return;
+    comment(kind, 's' + H.shotNo, { name: p.name, dist: fmtDist((H.shot.big && H.shot.big.carry) || 0, { round: true }) });
+  }
+  function concedeComment(H) {
+    const m = /<b>([^<]*)<\/b> concedes the (putt|hole)/.exec(H.msg || ''); if (!m) return;
+    comment(m[2] === 'putt' ? 'concedePutt' : 'concedeHole', 'c' + H.msgNo, { name: m[1] }, true);
+  }
+  function holeEndComment(over, res, m, sdNext) {
+    const R = C.R, v = Object.assign(holeVars(), { status: m.text });
+    if (over && !R.match.fun) return; // the match is won: the trophy ceremony has its own lines
+    if (sdNext) comment('suddenDeath', 'sd', v, true);
+    else if (m.dormie && m.leader != null && R.players.length === 2) comment('dormie', 'end', Object.assign(v, { name: R.players[m.leader].name, other: R.players[1 - m.leader].name }), true);
+    else if (res.w >= 0) comment('holeWon', 'end', Object.assign(v, { name: R.players[res.w].name }), true);
+    else if (res.w != null) comment('halved', 'end', v, true);
+  }
+  // the caddy's advice goes in the box too (only on your own screen), after any line the commentators are on
+  C.onCaddy = (p, text) => {
+    clearTimeout(C.caddyBoxT);
+    const wait = Math.max(0, (C.tvLast || 0) + 5000 - performance.now());
+    C.caddyBoxT = setTimeout(() => { if (C.caddyLine && C.caddyLine.text === text && game.state !== 'address') TV.say({ speaker: 'Your caddy', text }, 8000); }, wait);
+  };
+  function tvFrame() {
+    const addr = game.state === 'address'; if (addr && !C.tvAddr) TV.hideBox(); C.tvAddr = addr; // quiet please: nothing said at address
+  }
   function crowdReact(kind, p) {
     if (!C.crowd || !kind || !C.crowd.count) return;
     C.crowd.react(kind); SFX.playCrowd(kind, crowdGain());
@@ -1610,7 +1793,7 @@ export function createCourse(E) {
   function caddyFrame(dt, time) {
     for (const p of C.P) {
       const c = p.caddy; if (!c) continue;
-      const left = C.R.players[p.id] && C.R.players[p.id].left; c.golfer.root.visible = !left; if (left) continue;
+      const left = C.R.players[p.id] && C.R.players[p.id].left; c.golfer.root.visible = !left && !C.cer; if (left || C.cer) continue; // the caddies step away for the trophy ceremony
       const pp = p.golfer.root.position, ab = atBall(p);
       let tx, tz, face = null, stop = 0.4;
       if (ab) { // stepped back: about 4 m behind and a little to the side, still and quiet
@@ -1992,7 +2175,7 @@ export function createCourse(E) {
     }
     for (const k of C.carts) if (k.auto) k.update(dt, { avoid: autoAvoid(k) });
     beerCartFrame(dt);
-    crowdFrame(dt, time);
+    crowdFrame(dt, time); if (tourOn()) tvFrame();
     caddyFrame(dt, time);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
@@ -2011,6 +2194,7 @@ export function createCourse(E) {
     if (me && me.ride != null && me.cart) { me.x = me.cart.x; me.z = me.cart.z; }
     ragFrame(dt);
     emoteFrame(dt);
+    if (C.cer) ceremonyFrame(dt);
     beerFrame(dt);
     rfPoseFrame(dt);
     updateTags();
@@ -2023,6 +2207,7 @@ export function createCourse(E) {
     const me = ctlP(), mv = moveState(), other = C.net && !myTurn();
     let follow = null;
     if (game.state === 'flyover' && C.fly) follow = flyCamera();
+    else if (C.cer) follow = ceremonyCamera();
     else if (rfOn()) follow = rangefinderFrame();
     else if (game.state === 'between' && p) follow = followCamera({ x: W.cupX, y: W.height(W.cupX, W.cupZ), z: W.cupZ }, 14, 4, 1.5);
     else if (other && (C.watch || (settings.watchShots && watchingShot()))) {
@@ -2180,7 +2365,7 @@ export function createCourse(E) {
     if (!C.active) return false;
     const st = game.state, p = curP();
     // Tour Match Play: no cart or drink keys; C concedes the other player's putt when it can
-    const tourKeys = l => l && (tourOn() ? [...(canConcede() ? [['C', 'Concede putt']] : []), ...(caddyOn() && myPlayer() && C.cur === myPlayer().id && myTurn() ? [['?', 'Ask your caddy']] : []), ...l.filter(h => !/^(E|C|K|I|J|Hold E)$/.test(h[0]) || /Get out/.test(h[1]))] : l);
+    const tourKeys = l => l && (tourOn() ? [...(canConcede() ? [['C', 'Concede putt']] : []), ...(caddyOn() && !C.cer && myPlayer() && C.cur === myPlayer().id && myTurn() ? [['?', 'Ask your caddy']] : []), ...l.filter(h => !/^(E|C|K|I|J|Hold E)$/.test(h[0]) || /Get out/.test(h[1]))] : l);
     const H = (l, c) => { let k = c && tourKeys(c); if (k && k.length > 5) k = [...k.filter(h => h !== HELP).slice(0, 4), HELP]; UI.setHints(tourKeys(l), k); };
     const other = C.net && !myTurn(), mv = moveState();
     const gr = settings.greenRead !== 'off' && nearGreen() ? [['G', C.slopeOn ? 'Hide slopes' : 'Show slopes']] : [];
@@ -2192,7 +2377,8 @@ export function createCourse(E) {
       else H([['W A S D', ' Walk'], ['Shift', 'Run'], ['E', 'Cart'], ...beerHint(me), ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, watch, ['B', 'Emotes'], ['Tab', 'Card']], compact([watch, ['T', 'To my ball'], ['V', 'Rangefinder'], ['B', 'Emotes']], me));
       return true;
     }
-    if (st === 'flyover') H([['Click', 'Skip the flyover']]);
+    if (C.cer) H([['Click', 'Skip']]);
+    else if (st === 'flyover') H([['Click', 'Skip the flyover']]);
     else if (st === 'walk') H([['W A S D', ' Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ...beerHint(p), ['F', 'Play'], ['E', 'Cart'], ['C', 'Call cart'], ['T', 'To my ball'], ['V', 'Rangefinder'], ...gr, ['B', 'Emotes'], ['Tab', 'Card']], compact([['F', 'Play'], ['T', 'To my ball'], ...gr, ['V', 'Rangefinder']], p));
     else if (st === 'cart') H([['W S', ' Drive / brake'], ['A D', ' Steer'], ['Shift', 'Boost'], ['E', 'Get out'], ['F', 'At the ball: play'], ['T', 'Go to my ball'], ['V', 'Rangefinder'], ['Tab', 'Scorecard']], compact([['W/S', 'Drive'], ['A/D', 'Steer'], ['E', 'Get out'], ['T', 'To my ball']], p, 2));
     else if (st === 'spectate') H([['Tab', 'Scorecard'], ...gr, ['B', 'Emotes'], ['Mouse', ' Look (drag)']], compact([...gr, ['B', 'Emotes'], ['Tab', 'Scorecard']], null));
@@ -2213,6 +2399,7 @@ export function createCourse(E) {
     const other = C.net && !myTurn();          // online, and someone else is hitting
     const st = other && ['flight', 'rest'].includes(game.state) ? moveState() : game.state;
     const p = ctlP();                          // the golfer these keys move: always your own online
+    if (C.cer) { endCeremony(); return true; } // any key skips the trophy ceremony
     if (p && p.rag && k !== 'tab') return true; // knocked over: wait to get up
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
     if (k === 'f9') { e.preventDefault(); toggleDebug(); return true; }
@@ -2293,6 +2480,7 @@ export function createCourse(E) {
     if (bigMapOpen()) { toggleBigMap(false); return true; }
     if (rfOn()) { closeRangefinder(); return true; }
     if (game.state === 'flyover') { endFlyover(); return true; }
+    if (C.cer) { endCeremony(); return true; }
     if (UI.ovOpen() && $('ovBox').classList.contains('wide') && game.state !== 'between') { UI.closeOv(); $('ovBox').classList.remove('wide'); return true; }
     return false;
   }
@@ -2304,6 +2492,7 @@ export function createCourse(E) {
   function mousedown(e) {
     if (!C.active) return false;
     if (game.state === 'flyover') { endFlyover(); return true; }
+    if (C.cer) { endCeremony(); return true; }
     if (['walk', 'cart', 'ride', 'rangefinder'].includes(moveState())) {
       // click to let the mouse look around (pointer lock), or drag
       if (document.pointerLockElement !== E.renderer.domElement) {

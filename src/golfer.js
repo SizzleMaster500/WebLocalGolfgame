@@ -584,6 +584,8 @@ export class Golfer {
     if (id === 5) for (let i = 0; i < 2; i++) T[i] = new THREE.Vector3(S[i].x + 0.06, S[i].y + 0.58 + 0.03 * Math.sin(t * 14 + i), S[i].z + (i ? 1 : -1) * 0.2);
     if (id === 6) { const f = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.2, 0.15, 0.03))); T[1] = f; }
     if (id === 7) T[1] = new THREE.Vector3(R.x + 0.3, R.y + 0.42, R.z - 0.04);
+    if (id === 11) for (let i = 0; i < 2; i++) T[i] = new THREE.Vector3(S[i].x + 0.08, S[i].y + 0.66 + 0.03 * Math.sin(t * 5), (i ? 1 : -1) * 0.19); // the cup held up by its handles
+    if (id === 10) T[1] = new THREE.Vector3(R.x + 0.42, R.y - 0.36 + 0.035 * Math.sin(t * 12), 0.02); // a handshake (the end of a Tour match)
     if (id === 8) T[1] = this.body.worldToLocal(this.head.localToWorld(new THREE.Vector3(0.23, 0.02, 0.05))); // the can to the mouth
     if (id === 9) { // both hands on the rangefinder, the lead hand underneath
       this.head.updateMatrixWorld(true);
