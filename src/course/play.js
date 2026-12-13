@@ -1783,12 +1783,6 @@ export function createCourse(E) {
     else if (res.w >= 0) comment('holeWon', 'end', Object.assign(v, { name: R.players[res.w].name }), true);
     else if (res.w != null) comment('halved', 'end', v, true);
   }
-  // the caddy's advice goes in the box too (only on your own screen), after any line the commentators are on
-  C.onCaddy = (p, text) => {
-    clearTimeout(C.caddyBoxT);
-    const wait = Math.max(0, (C.tvLast || 0) + 5000 - performance.now());
-    C.caddyBoxT = setTimeout(() => { if (C.caddyLine && C.caddyLine.text === text && game.state !== 'address') TV.say({ speaker: 'Your caddy', text }, 8000); }, wait);
-  };
   function tvFrame() {
     const addr = game.state === 'address'; if (addr && !C.tvAddr) TV.hideBox(); C.tvAddr = addr; // quiet please: nothing said at address
   }
@@ -1964,7 +1958,7 @@ export function createCourse(E) {
     }
     updateCaddyBubble();
   }
-  // the caddy's advice: in a speech bubble over your caddy (and in the commentary box), only on your own screen
+  // the caddy's advice: in a speech bubble over your caddy (only there, not in the TV box), only on your own screen
   function askCaddy(asked) {
     if (!caddyOn()) { if (asked) UI.toast('Caddy advice is off (Options)', 1600); return; }
     const p = myPlayer(); if (!p || !C.H || C.cur !== p.id || !myTurn()) { if (asked) UI.toast('Your caddy helps when it\'s your shot', 1600); return; }
@@ -1973,7 +1967,7 @@ export function createCourse(E) {
     const lie = hs.teedOff ? hs.lie : 'tee', ball = hs.teedOff ? { x: hs.bx, z: hs.bz, lie } : { x: W.tees[C.R.setup.tee].x, z: W.tees[C.R.setup.tee].z, lie };
     // the caddy plays the shot through first (caddy.js): a few milliseconds a frame, in caddyWork
     const key = caddyKey(ball);
-    if (asked && C.caddyLast && C.caddyLast.key === key) { C.caddyLine = { text: C.caddyLast.text, until: performance.now() + 12000, p }; if (C.onCaddy) C.onCaddy(p, C.caddyLast.text); return; } // nothing's changed: say it again
+    if (asked && C.caddyLast && C.caddyLast.key === key) { C.caddyLine = { text: C.caddyLast.text, until: performance.now() + 12000, p }; return; } // nothing's changed: say it again
     if (C.caddyJob && C.caddyJob.key === key) return; // still thinking about it
     const moved = !C.caddyLast || C.caddyLast.ball !== key.split('|').slice(0, 3).join('|');
     const gen = caddyThink({ W, ball, cup: { x: W.cupX, z: W.cupZ }, wind: game.wind, bag: getBag(), fmt: m => fmtDist(m, { round: true }), par: W.par, holeN: W.n, shotNo: C.H.shotNo, teeShot: !hs.teedOff, badHole: bad, level: caddyLevel(), club: asked && !moved ? E.club().id : null });
@@ -1995,7 +1989,6 @@ export function createCourse(E) {
     const parts = J.key.split('|'); parts[5] = E.club().id;
     C.caddyLast = { key: parts.join('|'), ball: parts.slice(0, 3).join('|'), text: a.text };
     C.caddyLine = { text: a.text, until: performance.now() + 12000, p: J.p }; // about 12 s, or until the swing starts
-    if (C.onCaddy) C.onCaddy(J.p, a.text);
   }
   const bubble = (() => { const b = document.createElement('div'); b.className = 'caddyBubble hidden'; $('tags').appendChild(b); return b; })();
   function hideCaddyBubble() { if (C.caddyLine) C.caddyLine.until = 0; bubble.classList.add('hidden'); }
