@@ -80,16 +80,16 @@ export function createLobby(course, back) {
         <div class="linkBox"><input type="text" id="lLink" readonly value="${esc(link)}"><button class="primary" id="lCopy">Copy link</button></div>
         <p class="small">Game code: <b class="code">${code}</b></p>
         <h3>Players</h3>${lobbyList(players)}
-        <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="lStart" ${tour && players.length !== 2 ? 'disabled' : ''}>Tee off <span>&#x25B6;</span></button><button class="secondary" id="lCancel">Cancel</button></p>
-        <p class="small">${tour ? (players.length < 2 ? '<b>Tour Match Play</b> is one against one: waiting for one friend to join.' : '<b>Tour Match Play</b>: you against ' + esc(players[1].name) + ', from the championship tees.') : players.length === 1 ? 'You can also start on your own; friends can only join before you tee off.' : ''}</p>`);
+        <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="lStart" ${tour && (players.length < 2 || players.length > 5) ? 'disabled' : ''}>Tee off <span>&#x25B6;</span></button><button class="secondary" id="lCancel">Cancel</button></p>
+        <p class="small">${tour ? (players.length < 2 ? '<b>Tour Match Play</b> is for 2 to 5 players: waiting for a friend to join.' : '<b>Tour Match Play</b>: ' + (players.length === 2 ? 'you against ' + esc(players[1].name) : players.length + ' players, the outright lowest score wins each hole') + ', from the championship tees.') : players.length === 1 ? 'You can also start on your own; friends can only join before you tee off.' : ''}</p>`);
         $('lCopy').onclick = () => { const i = $('lLink'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('Link copied'), () => { document.execCommand && document.execCommand('copy'); toast('Link copied'); }); };
-        $('lStart').onclick = () => { if (tour && players.length !== 2) return; started = true; net.send('starting', {}); course.startOnline(Object.assign({}, setup, { players: players.slice() }), net); };
+        $('lStart').onclick = () => { if (tour && (players.length < 2 || players.length > 5)) return; started = true; net.send('starting', {}); course.startOnline(Object.assign({}, setup, { players: players.slice() }), net); };
         $('lCancel').onclick = () => { net.send('cancel', {}); leave(); menu(); };
       };
       let started = false;
       net.on('hello', (m, from) => {
         if (started) return; // once the round is on, the round itself answers (a returning player gets their place back)
-        if (players.length >= (tour ? 2 : MAX_PLAYERS) && !(m.token && players.some(p => p.token === m.token))) { net.sendTo(from, 'full', { why: tour ? 'That game is a one-against-one match, and it already has two players.' : 'That game is full.' }); return; }
+        if (players.length >= (tour ? Math.min(5, MAX_PLAYERS) : MAX_PLAYERS) && !(m.token && players.some(p => p.token === m.token))) { net.sendTo(from, 'full', { why: tour ? 'That match already has five players.' : 'That game is full.' }); return; }
         const name = String(m.name || 'Player').slice(0, 14);
         // everyone gets their own colour: if theirs is taken, the first free one
         let color = SHIRT_COLORS.includes(m.color) ? m.color : PLAYER_COLORS[players.length];

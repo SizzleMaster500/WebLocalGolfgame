@@ -53,9 +53,9 @@ test('who wins a hole: lower score, halved, picked up, conceded', () => {
 
 // ---------- the rules of a round ----------
 const W = buildHoleWorld(HOLES[2], { pin: 1 }); // a par 3
-const tourRound = (holes = 'front') => {
-  const R = { setup: { mode: 'tour', holes, tee: 'championship', gimmes: false, maxDouble: true, mulligans: 'off', scoring: 'match' }, holeIdx: 0, order: [0, 1], lastScores: null,
-    players: N.map(name => ({ name, card: {}, picked: {} })), match: RS.newMatch() };
+const tourRound = (holes = 'front', names = N) => {
+  const R = { setup: { mode: 'tour', holes, tee: 'championship', gimmes: false, maxDouble: true, mulligans: 'off', scoring: 'match' }, holeIdx: 0, order: names.map((_, i) => i), lastScores: null,
+    players: names.map(name => ({ name, card: {}, picked: {} })), match: RS.newMatch() };
   return R;
 };
 const shot = (from, to, more = {}) => Object.assign({ start: { x: from.x, y: 0, z: from.z }, end: { x: to.x, y: 0, z: to.z }, surf: W.surf(to.x, to.z), events: [], samples: [], duration: 3, holed: false, water: false }, more);
@@ -148,4 +148,64 @@ test('head-to-head record, counted once per match', () => {
   addResult('reed', 'ethan', 'm2', mem); addResult('Ethan', 'Reed', 'm3', mem);
   assert.deepEqual(record('Ethan', 'Reed', mem), { played: 3, a: 1, b: 2 });
   assert.equal(recordText('Ethan', 'Reed', mem), 'Reed leads their head-to-head 2-1');
+});
+
+// ---------- more than two players ----------
+const N3 = ['Ethan', 'Reed', 'Sam'];
+test('three players: the outright best score wins a hole, a tie halves it', () => {
+  assert.equal(holeWinner([{ strokes: 3 }, { strokes: 4 }, { strokes: 5 }]), 0);
+  assert.equal(holeWinner([{ strokes: 3 }, { strokes: 3 }, { strokes: 2 }]), 2);
+  assert.equal(holeWinner([{ strokes: 3 }, { strokes: 3 }, { strokes: 5 }]), -1, 'two tie for the best: halved');
+  assert.equal(holeWinner([{ strokes: 3, conceded: true }, { strokes: 6, picked: true }, { strokes: 5 }]), 2);
+  assert.equal(holeWinner([{ strokes: 3 }, { strokes: 3 }, { strokes: 2 }], [0, 1]), -1, 'sudden death: only the contenders count');
+  // two-player calls are unchanged
+  assert.equal(holeWinner({ strokes: 3 }, { strokes: 4 }), 0);
+});
+
+test('three players: status texts, the lead and an early finish', () => {
+  assert.equal(tourMatch([], 18, N3).text, 'All square');
+  assert.equal(tourMatch(res([0, 0, 1]), 18, N3).text, 'Ethan leads by 1');
+  assert.equal(tourMatch(res([0, 1]), 18, N3).text, 'Ethan and Reed level');
+  assert.equal(tourMatch(res([0, 1, 2]), 18, N3).text, 'All square');
+  // 9 holes: Sam wins 5, nobody can catch up with 4 left
+  const m = tourMatch(res([2, 2, 2, 2, 2]), 9, N3);
+  assert.ok(m.decided); assert.equal(m.winner, 2); assert.equal(m.text, 'Sam wins 5 & 4');
+  // decided on the last hole
+  assert.equal(tourMatch(res([...Array(8).fill(-1), 1]), 9, N3).text, 'Reed wins by 1');
+  // level leaders after 9: sudden death between them
+  const l = tourMatch(res([0, 1, ...Array(7).fill(-1)]), 9, N3);
+  assert.ok(!l.decided); assert.deepEqual(l.top, [0, 1]); assert.equal(l.text, 'Ethan and Reed level: sudden death');
+  assert.equal(tourMatch(res([0, 1, ...Array(7).fill(-1), 1]), 9, N3).text, 'Reed wins at the 10th');
+});
+
+const playCur = (H, R, to, more) => play(H, R, H.cur, to, more);
+test('three players on a hole: holing out makes the others pick up when they can\'t beat it', () => {
+  const R = tourRound('front', N3), H = RS.newHole(R, W);
+  for (let i = 0; i < 3; i++) playCur(H, R, onGreen(6 + i)); // Sam furthest away, then Reed, then Ethan
+  assert.equal(H.cur, 2); holeOut(H, R, 2); // Sam in 2
+  assert.equal(H.phase, 'playing', 'the others can still tie with a 2');
+  assert.equal(H.cur, 1); playCur(H, R, onGreen(0.6)); // Reed misses: 2 strokes, can't beat Sam
+  assert.ok(H.hs[1].done && H.hs[1].picked, 'Reed picks up');
+  assert.equal(H.cur, 0); holeOut(H, R, 0); // Ethan in 2: ties Sam
+  assert.equal(H.phase, 'holeEnd'); assert.equal(R.match.res[0].w, -1, 'halved');
+  // the next hole: Reed concedes; Ethan and Sam play on; Sam concedes too: Ethan wins it
+  R.holeIdx = 1; const H2 = RS.newHole(R, W);
+  assert.ok(RS.concedeHole(H2, R, W, 1)); assert.notEqual(H2.phase, 'holeEnd');
+  assert.ok(RS.concedeHole(H2, R, W, 2)); assert.equal(H2.phase, 'holeEnd'); assert.equal(R.match.res[1].w, 0);
+  // conceding putts is one against one only
+  R.holeIdx = 2; const H3 = RS.newHole(R, W);
+  for (let i = 0; i < 3; i++) playCur(H3, R, onGreen(6 + i));
+  assert.ok(!RS.concedePutt(H3, R, W, 0));
+});
+
+test('three players: sudden death is only for the players tied for the lead', () => {
+  const R = tourRound('front', N3);
+  const win = (i, w) => { R.holeIdx = i; const H = RS.newHole(R, W); for (let p = 0; p < 3; p++) if (p !== w) RS.concedeHole(H, R, W, p); return H; };
+  const halve = i => { R.holeIdx = i; const H = RS.newHole(R, W); for (let k = 0; k < 3; k++) playCur(H, R, onGreen(6 + k)); while (H.cur >= 0) holeOut(H, R, H.cur); return H; };
+  win(0, 0); win(1, 1); for (let i = 2; i < 9; i++) assert.equal(halve(i).phase, 'holeEnd');
+  assert.equal(R.match.sd, 1); assert.deepEqual(R.match.sdPlayers, [0, 1]);
+  R.holeIdx = 9; const H = RS.newHole(R, W);
+  assert.ok(H.hs[2].done && H.hs[2].out, 'Sam sits out the sudden death');
+  RS.concedeHole(H, R, W, 0);
+  assert.equal(H.phase, 'roundEnd'); assert.equal(R.match.over.text, 'Reed wins at the 10th');
 });

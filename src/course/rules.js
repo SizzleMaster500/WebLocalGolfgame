@@ -57,34 +57,56 @@ export function matchStatus(cardA, cardB, holes, names = ['A', 'B']) {
 // won decides it). Holes played after the match is decided (for fun) don't count.
 // Returns { up (player 0's lead), played, left, dormie, decided, winner, text, short, counted }.
 export function tourMatch(results, total, names = ['A', 'B']) {
-  let up = 0, played = 0, decided = false, winner = -1, endLeft = 0, endPlayed = 0;
+  const n = Math.max(2, names.length), two = n === 2;
+  const wins = new Array(n).fill(0);
+  let played = 0, decided = false, winner = -1, endLeft = 0, endPlayed = 0;
+  // the leader and their lead over the next best player
+  const lead = () => { let top = -1, best = -Infinity, second = -Infinity;
+    wins.forEach((w, i) => { if (w > best) { second = best; best = w; top = i; } else if (w > second) second = w; });
+    return { top, lead: best - second }; };
   for (const r of results) {
     if (decided) break;
     played++;
-    if (r.w === 0) up++; else if (r.w === 1) up--;
-    const left = Math.max(0, total - played);
-    if (played < total ? Math.abs(up) > left : up !== 0) { decided = true; winner = up > 0 ? 0 : 1; endLeft = left; endPlayed = played; }
+    if (r.w >= 0 && r.w < n) wins[r.w]++;
+    const left = Math.max(0, total - played), L = lead();
+    if (played < total ? L.lead > left : L.lead > 0) { decided = true; winner = L.top; endLeft = left; endPlayed = played; }
   }
-  const left = Math.max(0, total - played), lead = Math.abs(up), who = up > 0 ? names[0] : names[1];
-  const dormie = !decided && lead > 0 && lead === left;
+  const up = wins[0] - wins[1]; // two players: + means the first player is up
+  const L = lead(), left = Math.max(0, total - played), who = names[L.top];
+  const best = Math.max(...wins), top = wins.map((w, i) => (w === best ? i : -1)).filter(i => i >= 0);
+  const dormie = !decided && L.lead > 0 && L.lead === left;
   let text, short;
   if (decided) {
     // "wins 3 & 2" with holes to spare; "wins 1 up" on the last hole; "wins at the 19th" in sudden death
-    if (endLeft > 0) { text = `${who} wins ${lead} & ${endLeft}`; short = `${lead} & ${endLeft}`; }
+    if (endLeft > 0) { text = `${who} wins ${L.lead} & ${endLeft}`; short = `${L.lead} & ${endLeft}`; }
     else if (endPlayed > total) { const th = ordinal(endPlayed); text = `${who} wins at the ${th}`; short = `at the ${th}`; }
-    else { text = `${who} wins ${lead} up`; short = `${lead} UP`; }
-  } else if (up === 0) { text = played >= total && played > 0 ? 'All square: sudden death' : 'All square'; short = 'AS'; }
-  else { text = `${who} ${lead} UP${dormie ? ' (dormie)' : ''}`; short = `${lead} UP`; }
-  return { up, played, left, dormie, decided, winner, text, short, counted: played };
+    else if (two) { text = `${who} wins ${L.lead} up`; short = `${L.lead} UP`; }
+    else { text = `${who} wins by ${L.lead}`; short = `by ${L.lead}`; }
+  } else if (L.lead === 0) {
+    const sd = played >= total && played > 0;
+    if (two || top.length === n) { text = sd ? 'All square: sudden death' : 'All square'; short = 'AS'; }
+    else { const nm = top.map(i => names[i]); text = `${nm.slice(0, -1).join(', ')} and ${nm[nm.length - 1]} ${sd ? 'level: sudden death' : 'level'}`; short = 'LEVEL'; }
+  } else if (two) { text = `${who} ${L.lead} UP${dormie ? ' (dormie)' : ''}`; short = `${L.lead} UP`; }
+  else { text = `${who} leads by ${L.lead}${dormie ? ' (dormie)' : ''}`; short = `+${L.lead}`; }
+  return { up, wins, lead: L.lead, leader: L.top, top, played, left, dormie, decided, winner, text, short, counted: played };
 }
 export const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-// Who won a hole of match play. hs: the two players' hole states ({ strokes, picked, conceded }).
-// A player who conceded the hole loses it; one who picked up (couldn't halve, or the stroke limit)
-// loses to one who didn't; otherwise the lower score wins, and the same score halves it.
-export function holeWinner(a, b) {
-  if (a.conceded !== b.conceded) return a.conceded ? 1 : 0;
-  if (!!a.picked !== !!b.picked) return a.picked ? 1 : 0;
-  return a.strokes < b.strokes ? 0 : b.strokes < a.strokes ? 1 : -1;
+// Who won a hole of match play: the index of the outright best player, or -1 if it was halved.
+// Called with two hole states (a, b) or with a list of them ({ strokes, picked, conceded }); a
+// player who conceded the hole loses it, one who picked up (couldn't halve, or the stroke limit)
+// loses to one who didn't, otherwise the lower score wins. Only the players in `only` (a list of
+// indexes) take part, for sudden death with more than two players.
+export function holeWinner(a, b, only) {
+  const list = Array.isArray(a) ? a : [a, b];
+  if (Array.isArray(a)) only = b;
+  const rank = h => (h.conceded ? 2e6 : h.picked ? 1e6 : 0) + h.strokes;
+  let best = Infinity, w = -1, tie = false;
+  list.forEach((h, i) => {
+    if (only && !only.includes(i)) return;
+    const r = rank(h);
+    if (r < best) { best = r; w = i; tie = false; } else if (r === best) tie = true;
+  });
+  return tie ? -1 : w;
 }
 
 // ---------- order of play ----------
@@ -188,4 +210,31 @@ export function cartPathRelief(world, pos, cup) {
     }
   }
   return null;
+}
+
+// ---------- the gallery (Tour Match Play) ----------
+// How the crowd reacts to a shot once the ball stops. o: { holed, water, ob, strokes, par,
+// startLie, startCup (m from the cup before), endCup (after), endSurf, total (m the ball went),
+// teeShot, lip (it lipped out), greenDist (m from the edge of the green after; < 0 on it) }.
+// Returns 'roar', 'big', 'polite', 'ooh', 'aww' or '' (just a murmur).
+export function crowdReaction(o) {
+  const putt = o.startLie === 'green';
+  if (o.holed) {
+    if (o.strokes === 1) return 'roar';                       // a hole-in-one
+    if (!putt && o.startCup > 3) return 'roar';               // a chip-in or a holed approach
+    if (putt && o.startCup > 5) return 'big';                 // a long putt
+    return 'polite';                                          // holing out
+  }
+  if (o.water || o.ob) return 'aww';
+  if (o.lip) return 'ooh';
+  if (putt) return o.startCup < 2.5 ? 'aww' : o.endCup < 1 && o.startCup > 5 ? 'polite' : '';
+  if (o.teeShot && o.par > 3 && o.endSurf === 'fairway' && o.total >= 250) return 'big';
+  if (o.endSurf === 'green' || o.endSurf === 'fringe') {
+    if (o.endCup <= 3 && o.startCup > 25) return 'big';
+    if (o.endSurf === 'fringe' && o.startCup > 25) return 'ooh';  // stops on the edge
+    return o.startCup > 25 ? 'polite' : '';
+  }
+  if (o.startCup > 40 && o.greenDist != null && o.greenDist < 4 && o.endSurf !== 'water') return 'ooh'; // just misses the green
+  if (o.endSurf === 'fairway' && o.teeShot) return 'polite';
+  return '';
 }

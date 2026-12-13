@@ -44,7 +44,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
   const lenOf = (set, tee) => HOLE_SETS[set].reduce((a, n) => a + Math.round(holeLen(n, tee)), 0);
   const parOf = set => HOLE_SETS[set].reduce((a, n) => a + HOLES[n - 1].par, 0);
   function render() {
-    if (S.mode === 'tour' && !opts.online) S.count = 2; // one against one
+    if (S.mode === 'tour' && !opts.online) S.count = Math.max(2, S.count); // match play: 2 to 4 players here
     const rows = S.players.slice(0, S.count).map((p, i) => `
       <div class="pRow">
         <span class="pNum" style="background:${p.color}">${i + 1}</span>
@@ -57,10 +57,10 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
     <p class="small">${COURSE_NAME} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, tee), { round: true })} from the ${TEE_NAMES[tee].toLowerCase()} tees</p>
     <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play']])}
-    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: one against one from the black championship tees, match play (holes won, lost or halved; sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>For 2 players</b>: start when one friend has joined.' : ''}</p>` : ''}
+    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the black championship tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
     <h3>Holes</h3>${seg('sHoles', S.holes, [['full', 'Full 18'], ['front', 'Front 9'], ['back', 'Back 9']])}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
-    ${opts.online || tour ? '' : seg('sCount', S.count, [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
+    ${opts.online ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']]))}
     <div class="pRows">${rows}</div>
     <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
@@ -144,7 +144,7 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
     for (const p of R.players) {
       const sum = tour ? '' : half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0);
       html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}${p.bolts && p.bolts[h.n] ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>` : cell(p.card[h.n], h.par, p.picked[h.n], p.bolts && p.bolts[h.n])).join('')}<td><b>${sum || ''}</b></td></tr>`;
-      if (isTour(R) && p === R.players[1]) html += matchRow(R, half);
+      if (isTour(R) && p === R.players[R.players.length - 1]) html += matchRow(R, half);
       if (R.setup.scoring === 'stableford') html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
     }
     html += '</table>';
@@ -220,7 +220,7 @@ export function renderPlayers(R, P, cur, order, holeN) {
   $('playersPanel').classList.toggle('many', R.players.length > 4);
   $('playersPanel').innerHTML = order.map(id => {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
-    const now = p.hs.done ? (p.hs.conceded ? 'conceded' : p.hs.picked ? 'picked up' : isTour(R) && !p.hs.holed ? '' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
+    const now = p.hs.done ? (p.hs.out ? 'out' : p.hs.conceded ? 'conceded' : p.hs.picked ? 'picked up' : isTour(R) && !p.hs.holed ? '' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
     const won = ((R.match && R.match.res) || []).filter(r => r.w === id).length;
     const score = isTour(R) ? `${won} won` : R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
     return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;

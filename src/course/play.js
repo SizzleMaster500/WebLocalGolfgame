@@ -173,7 +173,7 @@ export function createCourse(E) {
   // ---------- starting a round and a hole ----------
   // Tour Match Play needs exactly two players; its rules are fixed (ui.js tourSetup)
   function prepSetup(setup) {
-    if (setup.mode === 'tour' && setup.players.length !== 2) setup.mode = 'casual';
+    if (setup.mode === 'tour' && (setup.players.length < 2 || setup.players.length > 5)) setup.mode = 'casual';
     return CU.tourSetup(setup);
   }
   function start(setup) {
@@ -1299,9 +1299,10 @@ export function createCourse(E) {
     // the head-to-head record (kept on this computer), counted once when the match is decided
     let rec = '';
     if (over) {
-      const w = R.players[over.w].name, l = R.players[1 - over.w].name;
-      if (!C.shown.h2h && !M.fun) { H2H.addResult(w, l, R.id || ''); C.shown.h2h = true; }
-      rec = H2H.recordText(R.players[0].name, R.players[1].name);
+      const w = R.players[over.w].name, others = R.players.filter((p, i) => i !== over.w).map(p => p.name);
+      if (!C.shown.h2h && !M.fun) { for (const l of others) H2H.addResult(w, l, R.id || ''); C.shown.h2h = true; }
+      // one against one: their record; with more players, the winner's record against each of the others
+      rec = R.players.length === 2 ? H2H.recordText(R.players[0].name, R.players[1].name) : 'Head-to-head: ' + others.map(l => { const r = H2H.record(w, l); return `${w} ${r.a}-${r.b} ${l}`; }).join(' · ');
     }
     const el = document.createElement('p'); el.className = 'winner' + (over && last ? ' matchWon' : '');
     el.innerHTML = line + (rec ? `<br><small>${esc(rec)}.</small>` : '');
@@ -1314,21 +1315,21 @@ export function createCourse(E) {
   function canConcede() {
     const H = C.H; if (!tourOn() || !H || (H.phase !== 'playing' && H.phase !== 'teeing') || H.cur < 0) return false;
     const by = concederId(), hs = H.hs[H.cur];
-    return by >= 0 && by !== H.cur && hs && !hs.done && hs.lie === 'green' && !(game.state === 'address' && E.swing.swinging) && game.state !== 'flight';
+    return H.hs.length === 2 && by >= 0 && by !== H.cur && hs && !hs.done && hs.lie === 'green' && !(game.state === 'address' && E.swing.swinging) && game.state !== 'flight';
   }
   function concedeKey() {
-    if (!canConcede()) { UI.toast("You can concede your opponent's putt when their ball is on the green and it's their turn", 2000); return; }
+    if (!canConcede()) { if (C.H && C.H.hs.length > 2) { UI.toast('Conceding a putt is for one-against-one matches: use the menu to concede the hole', 2400); return; } UI.toast("You can concede your opponent's putt when their ball is on the green and it's their turn", 2000); return; }
     const by = concederId();
     if (!isHost()) { send('req', { a: 'concede', pid: by }); return; }
     if (game.state === 'address' || game.state === 'aim') E.exitAddress();
     if (RS.concedePutt(C.H, C.R, C.world, by, Date.now())) commit();
   }
   // the menu's "Concede this hole" (your own hole; on one computer, the player whose turn it is)
-  function canConcedeHole() { const H = C.H; return tourOn() && !!H && (H.phase === 'playing' || H.phase === 'teeing') && (C.net ? !!myPlayer() : H.cur >= 0); }
+  function canConcedeHole() { const H = C.H; if (!tourOn() || !H || (H.phase !== 'playing' && H.phase !== 'teeing')) return false; const pid = C.net ? (myPlayer() ? myPlayer().id : -1) : H.cur; return pid >= 0 && !!H.hs[pid] && !H.hs[pid].done; }
   function concedeHoleAsk() {
     if (!canConcedeHole()) return;
-    const pid = C.net ? myPlayer().id : C.H.cur, name = C.R.players[pid].name, other = C.R.players[1 - pid].name;
-    confirmBox('Concede this hole?', `${UI.esc(name)} gives the hole to ${UI.esc(other)}.`, 'Concede the hole', () => {
+    const pid = C.net ? myPlayer().id : C.H.cur, name = C.R.players[pid].name, two = C.R.players.length === 2, other = two ? C.R.players[1 - pid].name : '';
+    confirmBox('Concede this hole?', two ? `${UI.esc(name)} gives the hole to ${UI.esc(other)}.` : `${UI.esc(name)} picks up and can't win this hole; the others play on.`, 'Concede the hole', () => {
       UI.closeOv();
       if (!isHost()) { send('req', { a: 'concedeHole', pid }); return; }
       E.exitAddress();
