@@ -261,7 +261,10 @@ export function buildHoleWorld(def, opts = {}) {
         continue;
       }
       if (d < 0) h = Math.min(h, lerp(w.level + 0.15, w.level - 0.8, smooth(0, -3, d)));
-      else if (d < 10) h = Math.max(h, w.level + 0.25 * smooth(0, 2, d) + 0.05);
+      else if (d < 10) {
+        const up = Math.max(h, w.level + 0.25 * smooth(0, 2, d) + 0.05);
+        h = isAlp ? lerp(h, up, smooth(10, 3, d)) : up; // (alpine: the bank fades out, no step at 10 m)
+      }
     }
     for (const c of creeks) {
       const ci = creekInfo(c, x, z), e = ci.d - c.w / 2;
