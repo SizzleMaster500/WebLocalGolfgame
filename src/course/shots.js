@@ -145,7 +145,7 @@ export function installShots(X) {
   // Replay buttons under the card (replays.js); after the replay, the card comes back if the hole hasn't moved on
   function replayButtonsHere(last, again) {
     const idx = C.R.holeIdx, n = holeNumAt(idx);
-    X.replayButtons($('ovBox'), last ? null : n, () => { if (C.active && C.R && C.R.holeIdx === idx && C.H && C.H.phase === 'holeEnd') again(); }, last);
+    X.replayButtons($('ovBox'), last ? null : n, () => { if (C.active && C.R && C.R.holeIdx === idx && C.H && (C.H.phase === 'holeEnd' || C.H.phase === 'roundEnd')) again(); }, last); // (roundEnd: the last card)
   }
   // ---------- Tour Match Play: the end of a hole and of the match ----------
   function showMatchHoleEnd(last) {
