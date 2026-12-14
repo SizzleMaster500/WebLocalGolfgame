@@ -1,11 +1,15 @@
 {
   "name": "fairway-friends",
   "private": true,
-  "version": "2.0.0-phase2",
+  "version": "3.0.0",
   "description": "Browser golf game: plain ES modules, no build step.",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/physics.test.mjs",
+    "test": "node --test tests/*.mjs",
+    "smoke": "node tests/smoke/smoke.mjs",
     "serve": "python3 -m http.server 8000"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
   }
 }
