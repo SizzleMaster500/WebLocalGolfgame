@@ -2,8 +2,8 @@
 // real physics) what to play, then hits it with a golfer's mistakes, and keeps the score by the rules
 // (water: a penalty and a drop where it went in; out of bounds: stroke and distance).
 // Mistakes (normal spread, seeded so a run is repeatable):
-//   full shots: aim off by about 4° (two in three shots within ±2.4°, nearly all within ±4.8°) and the
-//               distance off by about 6% the same way; chips and pitches a little less in metres
+//   full shots: aim off by a normal spread of 4° (two in three shots within ±4°) and the distance off by
+//               6% the same way (the brief's example); chips and pitches a little less
 //   putts:      finishing about 0.3 m off for every 5 m of putt along the line, and a little off line
 import { simulateShot, CLUBS, mulberry32 } from '../../src/physics.js';
 import { caddyAdvice } from '../../src/course/caddy.js';
@@ -11,7 +11,7 @@ import { waterDrop, GIMME_M } from '../../src/course/rules.js';
 
 export const BAG = CLUBS.filter(c => c.id !== '3i');
 const fmt = m => `${Math.round(m)} m`;
-const AIM_SD = 2.4 * Math.PI / 180, DIST_SD = 0.036;
+const AIM_SD = 4 * Math.PI / 180, DIST_SD = 0.06;
 
 // a normal random number (Box-Muller) from a seeded generator
 function gauss(rnd) { const u = Math.max(1e-9, rnd()), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }

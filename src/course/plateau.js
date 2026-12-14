@@ -95,7 +95,7 @@ const HOLES = [
   { n: 1, name: 'Le Départ', par: 4, si: 13, segs: [195, 112], turns: [0, 20], fw: 28, rough: 10, fwStart: 70,
     tees: { back: 20, forward: 38 }, elev: [[-80, 3], [0, 3], [310, 0]], cart: 1, club: 'tee', ob: 'left',
     green: { r: 12, along: 1.05, raise: 0.9, slope: [0.006, -0.005] },
-    bunkers: [{ s: 196, off: 16, rx: 8, rz: 4 }, { s: 222, off: 15.5, rx: 6, rz: 3.5 }, { g: -80, gap: 2, r: 4.5 }, { g: 85, gap: 2, rx: 6, rz: 3.5 }],
+    bunkers: [{ s: 196, off: 16, rx: 8, rz: 4 }, { s: 222, off: 15.5, rx: 6, rz: 3.5 }, { s: 240, off: -15, rx: 7, rz: 3.5 }, { g: -80, gap: 2, r: 4.5 }, { g: 85, gap: 2, rx: 6, rz: 3.5 }],
     landing: ['bunkers right', 'out of bounds left'] },
   // 2: a 40° dogleg left round a stand of larches; cut it only with a high carry
   { n: 2, name: 'Le Mélèze', par: 4, si: 5, segs: [205, 130], turns: [0, -40], fw: 26, rough: 9, fwStart: 75,
@@ -109,7 +109,7 @@ const HOLES = [
     tees: { back: 25, forward: 45 }, elev: [[-80, 0], [0, 0], [250, -3], [460, -6]], cart: -1, ob: 'right', hill: -0.03,
     green: { r: 13, along: 1.1, raise: 0.8, slope: [0.005, -0.004] },
     water: [{ creek: [[262, 70], [262, 22], [260, 0], [266, -16], [300, -25], [360, -27], [415, -24], [445, -28], [470, -60]], w: 2.6, bisse: true }],
-    bunkers: [{ s: 338, off: -14, rx: 7, rz: 3.5 }, { g: 100, gap: 2, r: 4.5 }, { g: 170, gap: 2.5, rx: 6, rz: 3 }],
+    bunkers: [{ s: 185, off: -15, rx: 7, rz: 3.5 }, { s: 205, off: 15, rx: 7, rz: 3.5 }, { s: 338, off: -14, rx: 7, rz: 3.5 }, { g: 30, gap: 1.5, r: 4, depth: 1.0 }, { g: 100, gap: 2, r: 4.5 }, { g: 170, gap: 2.5, rx: 6, rz: 3 }],
     landing: ['out of bounds right'] },
   // 4: over a pond to a green angled from front left to back right; a gentle drop (8 m)
   { n: 4, name: 'Le Lac', par: 3, si: 15, segs: [134], turns: [0], fw: 26, rough: 10, fwStart: 400,
@@ -128,7 +128,7 @@ const HOLES = [
   // a long approach to a two-level green
   { n: 6, name: 'Les Mayens', par: 4, si: 3, segs: [215, 145], turns: [0, 25], fw: 26, rough: 10, fwStart: 80,
     tees: { back: 22, forward: 40 }, elev: [[-80, 3], [0, 3], [360, 0]], cart: -1, ob: 'right', cows: 'right', hill: 0.03,
-    green: { r: 13.5, along: 1.05, raise: 0.8, tier: 0.7, slope: [0.004, 0.004] },
+    green: { r: 13.5, along: 1.05, raise: 0.8, tier: 0.5, slope: [0.004, 0.004] },
     bunkers: [{ s: 218, off: -15, rx: 8, rz: 4 }, { g: -100, gap: 2, r: 4.5 }, { g: -30, gap: 2.5, rx: 5, rz: 3 }],
     landing: ['bunker left', 'out of bounds right'] },
   // 7: the signature hole: the tee 12 m up, the peaks ahead, a carry of about 150 m over a grassy hollow
@@ -136,12 +136,14 @@ const HOLES = [
   { n: 7, name: 'Le Belvédère', par: 4, si: 7, segs: [200, 118], turns: [0, -20], fw: 24, rough: 9, fwStart: 150,
     tees: { back: 20, forward: 30 }, elev: [[-90, 12.5], [38, 12.5], [128, 1.6], [142, 0.8], [160, 1.4], [320, 2.6]], cart: 1, rocks: true,
     green: { r: 12, along: 1.1, raise: 1.2, falseFront: true, slope: [0.003, -0.003] },
-    bunkers: [{ s: 205, off: 14.5, rx: 7, rz: 3.5 }, { g: -90, gap: 1.5, rx: 5, rz: 3.5, depth: 1.0 }, { g: -35, gap: 2, r: 3.5 }],
+    water: [{ g: 40, gap: 3, rx: 9, rz: 6 }],
+    bunkers: [{ s: 205, off: 14.5, rx: 7, rz: 3.5 }, { s: 232, off: -14, rx: 7, rz: 3.5 }, { g: -90, gap: 1.5, rx: 5, rz: 3.5, depth: 1.0 }, { g: -35, gap: 2, r: 3.5 }],
     fwProfile: 'narrow', landing: ['bunker right', 'pines both sides'] },
   // 8: a long, narrow green; out of bounds right (the cows), two bunkers left
   { n: 8, name: 'Les Vaches', par: 3, si: 17, segs: [154], turns: [0], fw: 26, rough: 10, fwStart: 400,
     tees: { back: 14, forward: 26 }, elev: [[-60, 3], [0, 3], [160, 0]], cart: -1, ob: 'right', cows: 'right',
     green: { r: 12, along: 1.35, across: 0.75, raise: 0.7, slope: [0.005, -0.004] },
+    water: [{ g: 10, gap: 3, rx: 11, rz: 6 }],
     bunkers: [{ g: -70, gap: 2, r: 4 }, { g: -125, gap: 2, rx: 5, rz: 3 }] },
   // 9: dogleg left, an uphill approach (6-7 m over the last 150 m) to a two-tier green below the chapel,
   // trees tight on both sides; out of bounds right
@@ -156,8 +158,8 @@ const HOLES = [
     tees: { back: 25, forward: 45 }, elev: [[-80, 4], [0, 4], [480, 0]], cart: -1, hill: 0.03,
     green: { r: 13, across: 1.1, raise: 0.8, tier: 0.5, slope: [-0.004, -0.004] },
     water: [{ g: 40, gap: 3, rx: 15, rz: 9 }],
-    bunkers: [{ s: 186, off: 17, rx: 7, rz: 4 }, { s: 345, off: -15, rx: 8, rz: 4 }, { s: 362, off: 15, rx: 7, rz: 4 }, { g: -100, gap: 2, r: 4.5 }, { g: 170, gap: 2, rx: 5, rz: 3 }],
-    fwProfile: 'wide', landing: ['bunker right'] },
+    bunkers: [{ s: 186, off: 17, rx: 7, rz: 4 }, { s: 215, off: -17, rx: 8, rz: 4 }, { s: 345, off: -15, rx: 8, rz: 4 }, { s: 362, off: 15, rx: 7, rz: 4 }, { g: -100, gap: 2, r: 4.5 }, { g: 170, gap: 2, rx: 5, rz: 3 }],
+    fwProfile: 'wide', landing: ['bunkers both sides'] },
   // 11: a stream crosses diagonally from 210 m (left) to 260 m (right): pick how much to carry; the green
   // beyond it is tucked behind trees on the right
   { n: 11, name: 'Le Torrent', par: 4, si: 6, segs: [200, 130], turns: [0, 20], fw: 26, rough: 10, fwStart: 75,
@@ -177,20 +179,22 @@ const HOLES = [
   { n: 13, name: 'Le Glacier', par: 3, si: 16, segs: [168], turns: [0], fw: 26, rough: 10, fwStart: 400,
     tees: { back: 15, forward: 28 }, elev: [[-60, 9.5], [38, 9.5], [150, 0.3], [175, 0]], cart: -1,
     green: { r: 13, raise: 0.6, slope: [-0.004, 0.004] },
-    water: [{ g: 80, gap: 3, rx: 9, rz: 12 }],
-    bunkers: [{ g: -80, gap: 2, r: 4 }, { g: -140, gap: 2, rx: 5, rz: 3 }] },
+    water: [{ g: 60, gap: 2.5, rx: 11, rz: 14 }],
+    bunkers: [{ g: -80, gap: 2, r: 4 }, { g: -140, gap: 2, rx: 5, rz: 3 }, { g: -20, gap: 1.5, r: 3.5 }] },
   // 14: stroke index 1: dogleg right, out of bounds left (the chalets' gardens), a narrow fairway and the
-  // bisse short of the green
+  // bisse short of the green, a pond left of it
   { n: 14, name: 'Le Chalet', par: 4, si: 1, segs: [220, 150], turns: [0, 30], fw: 24, rough: 9, fwStart: 80,
     tees: { back: 22, forward: 40 }, elev: [[-80, 0], [0, 0], [370, 3]], cart: 1, ob: 'left', hill: 0.03,
     green: { r: 12.5, along: 1.1, raise: 0.9, tier: 0.6, slope: [0.004, 0.003] },
-    water: [{ creek: [[330, -70], [326, -20], [332, 0], [328, 20], [334, 70]], w: 2.4, bisse: true }],
+    water: [{ creek: [[330, -70], [326, -20], [332, 0], [328, 20], [334, 70]], w: 2.4, bisse: true }, { g: -75, gap: 3, rx: 10, rz: 6 }],
     bunkers: [{ s: 214, off: 14.5, rx: 7, rz: 4 }, { g: 110, gap: 2, r: 4.5 }, { g: -120, gap: 2, rx: 5, rz: 3 }],
     fwProfile: 'narrow', landing: ['bunker right', 'out of bounds left'] },
-  // 15: short but tight: trees close on both sides, a small green with pot bunkers; accuracy over power
+  // 15: short but tight: trees close on both sides, a small green with pot bunkers and a pond short right;
+  // accuracy over power
   { n: 15, name: 'Les Marmottes', par: 4, si: 14, segs: [160, 115], turns: [0, -12], fw: 24, rough: 8, fwStart: 70,
     tees: { back: 18, forward: 35 }, elev: [[-80, 0], [0, 0], [275, 5]], cart: 1,
     green: { r: 11, raise: 0.9, falseFront: true, slope: [0.003, 0.003] },
+    water: [{ g: 45, gap: 3, rx: 10, rz: 6 }],
     bunkers: [{ g: -50, gap: 1.2, r: 3, depth: 1.0 }, { g: 50, gap: 1.2, r: 3, depth: 1.0 }, { g: 165, gap: 1.5, r: 3, depth: 1.0 }],
     clumps: [[200, -20, 5, 6], [210, 20, 5, 6]], fwProfile: 'narrow', landing: ['trees pinching in'] },
   // 16: a double dogleg (right, then left) down the combe; the bisse crosses before the green: risk it in
@@ -199,14 +203,14 @@ const HOLES = [
     tees: { back: 25, forward: 45 }, elev: [[-80, 9], [55, 9], [200, 4], [445, 0]], cart: 1, ob: 'left', hill: -0.03,
     green: { r: 13, across: 1.1, raise: 0.8, slope: [-0.004, -0.004] },
     water: [{ creek: [[410, -80], [406, -20], [412, 0], [408, 20], [414, 80]], w: 2.6, bisse: true }],
-    bunkers: [{ s: 200, off: -15, rx: 8, rz: 4 }, { g: -90, gap: 2, r: 4.5 }, { g: 100, gap: 2, rx: 5, rz: 3 }],
+    bunkers: [{ s: 200, off: -15, rx: 8, rz: 4 }, { s: 228, off: 15, rx: 7, rz: 3.5 }, { g: -90, gap: 2, r: 4.5 }, { g: 100, gap: 2, rx: 5, rz: 3 }],
     landing: ['bunker on the outside of the corner', 'out of bounds left'] },
-  // 17: short, to a green almost surrounded by bunkers, with a pond behind; under the bell tower
+  // 17: short, to a green ringed by bunkers, a pond behind and another short left; under the bell tower
   { n: 17, name: 'Le Clocher', par: 3, si: 18, segs: [113], turns: [0], fw: 26, rough: 10, fwStart: 400,
     tees: { back: 15, forward: 22 }, elev: [[-60, 0], [0, 0], [120, 4]], cart: 1, chapel: true,
     green: { r: 11, across: 1.1, raise: 0.7, slope: [0.004, 0.004] },
-    water: [{ g: 180, gap: 5, rx: 14, rz: 7 }],
-    bunkers: [{ g: -60, gap: 1.2, r: 3.5 }, { g: 60, gap: 1.2, r: 3.5 }, { g: -15, gap: 1.5, rx: 5, rz: 2.5 }, { g: 120, gap: 1.2, r: 3 }, { g: -120, gap: 1.2, r: 3 }] },
+    water: [{ g: 180, gap: 3, rx: 14, rz: 7 }, { g: -25, gap: 3, rx: 9, rz: 5 }],
+    bunkers: [{ g: -60, gap: 1.2, r: 3.5 }, { g: 60, gap: 1.2, r: 3.5 }, { g: 120, gap: 1.2, r: 3 }, { g: -120, gap: 1.2, r: 3 }] },
   // 18: dogleg left home towards the clubhouse; the lake along the left of the second shot and the green,
   // and a stream across in front of the big green
   { n: 18, name: 'Le Retour', par: 4, si: 2, segs: [215, 150], turns: [0, -30], fw: 26, rough: 10, fwStart: 80,
