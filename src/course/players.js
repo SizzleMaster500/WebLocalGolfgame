@@ -7,7 +7,7 @@ import * as RS from './roundState.js';
 import * as CT from './carts.js';
 import { GolfCart } from '../render/golfCart.js';
 import { Golfer, buildBag } from '../golfer.js';
-import { mergeStatic } from '../render/merge.js';
+import { getBag } from '../bag.js';
 import { Ball } from '../render/ball.js';
 import { resolveLook, sanitizeLook } from '../cosmetics.js';
 import * as UI from '../ui.js';
@@ -23,6 +23,8 @@ export function installPlayers(X) {
   const commit = (...a) => X.commit(...a);
   const drunkLevel = (...a) => X.drunkLevel(...a);
   // ---------- players ----------
+  // the clubs in a player's bag: this computer's own player carries the 14 chosen in the bag settings; the others a standard set
+  const bagIds = i => ((C.net ? C.R.players[i] && C.R.players[i].owner === C.net.id : i === 0) ? getBag().map(c => c.id) : null);
   function buildPlayers() {
     C.P = C.R.players.map((rp, i) => {
       const look = resolveLook(rp, i);
@@ -33,8 +35,8 @@ export function installPlayers(X) {
       const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}<span class="nbr"></span></span>`;
       $('tags').appendChild(tag);
       // their bag: put on whichever cart they get into (carts.js), built once and moved between carts
-      const bag = buildBag(look); mergeStatic(bag, [], { colors: true }); bag.rotation.x = -0.25;
-      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, golfer, ball, cart: null, cid: null, bag, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
+      const bag = buildBag(look, { name: rp.name, cart: true, clubs: bagIds(i) }); bag.rotation.x = -0.25;
+      return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, clubs: bagIds(i), golfer, ball, cart: null, cid: null, bag, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };
     });
     // Shared carts: one for every two players (at least 2), not tied to anyone. Anyone can drive any
     // free one (carts.js). Each starts in the colours of the first player whose bag is on it.
@@ -122,7 +124,7 @@ export function installPlayers(X) {
     p.golfer.setLook(p.look); p.ball.setStyle(p.look.ball);
     const parent = p.bag.parent, pos = p.bag.position.clone();
     if (parent) parent.remove(p.bag);
-    p.bag = buildBag(p.look); mergeStatic(p.bag, [], { colors: true }); p.bag.rotation.x = -0.25;
+    p.bag = buildBag(p.look, { name: p.name, cart: true, clubs: p.clubs }); p.bag.rotation.x = -0.25;
     if (parent) { parent.add(p.bag); p.bag.position.copy(pos); }
     if (C.cur === p.id) E.setActor(p.golfer, p.ball, p.handed, p.color, p.look.trail);
   }

@@ -804,39 +804,5 @@ export class Golfer {
   }
 }
 
-// A golf bag with the player's colours (cosmetics.js), standing upright: about 0.95 m tall
-// A golf bag in the player's colours (cosmetics.js), standing upright, about 0.95 m tall.
-// Three types: a slim stand bag with two legs (folded out when it's set down: legsOut), a rounder cart
-// bag with more pockets, and a big shiny tour staff bag with a large logo panel. Patterns: plain, a
-// band, stripes or two-tone. Our logo on the side. The clubs poking out use the simple heads.
-export function buildBag(look, opts = {}) {
-  const B = look.bag, g = new THREE.Group(), type = B.type || 'cart';
-  const body = type === 'staff' ? new THREE.MeshStandardMaterial({ color: B.body, metalness: 0.15, roughness: 0.28 }) : mat(B.body);
-  const trim = type === 'staff' ? new THREE.MeshStandardMaterial({ color: B.trim, metalness: 0.15, roughness: 0.3 }) : mat(B.trim);
-  const rTop = type === 'staff' ? 0.19 : type === 'stand' ? 0.12 : 0.15, rBot = type === 'staff' ? 0.17 : type === 'stand' ? 0.1 : 0.14, h = type === 'staff' ? 0.92 : 0.85;
-  const tube = mesh(new THREE.CylinderGeometry(rTop, rBot, h, 16), body); tube.position.y = 0.05 + h / 2; g.add(tube);
-  const ring = (y, hh, rr = rTop + 0.004) => { const r = mesh(new THREE.CylinderGeometry(rr, rr, hh, 16), trim); r.position.y = y; g.add(r); };
-  if (B.pattern === 'band') ring(0.05 + h * 0.86, 0.1);
-  else if (B.pattern === 'stripes') for (let i = 0; i < 3; i++) ring(0.3 + i * 0.12, 0.035, rTop - 0.006 + 0.01);
-  else if (B.pattern === 'twotone') { const half = mesh(new THREE.CylinderGeometry(rTop + 0.003, (rTop + rBot) / 2 + 0.003, h / 2, 16), trim); half.position.y = 0.05 + h * 0.75; g.add(half); }
-  const top = mesh(new THREE.TorusGeometry(rTop, 0.022, 6, 18), trim); top.rotation.x = Math.PI / 2; top.position.y = 0.05 + h; g.add(top);
-  const base = mesh(new THREE.CylinderGeometry(rBot + 0.006, rBot + 0.006, 0.06, 16), trim); base.position.y = 0.06; g.add(base);
-  // pockets: one on a stand bag, three on a cart bag, a big one on the staff bag
-  const pk = type === 'stand' ? [[0.4, 0.3]] : type === 'cart' ? [[0.32, 0.26], [0.58, 0.16], [0.44, 0.22]] : [[0.4, 0.38]];
-  pk.forEach(([y, hh], k) => { const a = k === 2 ? Math.PI : k === 1 ? -0.5 : 0, p = mesh(new THREE.BoxGeometry(0.07, hh, rTop * 1.2), body); p.position.set(Math.cos(a) * rTop, y, Math.sin(a) * rTop); p.rotation.y = -a; g.add(p); });
-  // the stand bag's legs: folded flat against the back, or out when it's set down
-  if (type === 'stand') for (const sd of [-1, 1]) { const leg = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.78, 6), mat(0x2b2f33)); leg.position.set(-rTop * 0.9 - (opts.legsOut ? 0.12 : 0), 0.45, sd * 0.06); leg.rotation.z = opts.legsOut ? -0.35 : -0.03; g.add(leg); }
-  // our logo on the side (a big panel on the staff bag)
-  const lr = type === 'staff' ? 0.11 : 0.07, logo = new THREE.Mesh(new THREE.CircleGeometry(lr, 20), logoMaterial(type === 'staff' ? 256 : 128, isDark(B.body) ? 'light' : 'dark'));
-  logo.position.set(0, 0.05 + h * 0.55, rTop + 0.004); g.add(logo);
-  // the clubs poking out, with head covers on the woods
-  const H = look.clubHeads || { iron: 0xd7dde3 };
-  for (let i = 0; i < 9; i++) {
-    const a = i / 9 * Math.PI * 2, r = rTop * 0.55;
-    const shaft = mesh(BAGBITS.shaft, mat(look.shaft)); shaft.position.set(Math.cos(a) * r, 0.05 + h + 0.12, Math.sin(a) * r); g.add(shaft);
-    const head = i < 3 ? mesh(BAGBITS.cover, i === 0 ? trim : body) : mesh(BAGBITS.iron, mat(H.iron));
-    head.position.set(Math.cos(a) * r, 0.05 + h + 0.25, Math.sin(a) * r); g.add(head);
-  }
-  return g;
-}
-const BAGBITS = { shaft: new THREE.CylinderGeometry(0.006, 0.006, 0.25, 4), cover: new THREE.SphereGeometry(0.045, 8, 6), iron: new THREE.BoxGeometry(0.05, 0.03, 0.02) };
+// The golf bag: render/bagModel.js (stand, cart and staff bags, with the player's clubs in them)
+export { buildBag } from './render/bagModel.js';

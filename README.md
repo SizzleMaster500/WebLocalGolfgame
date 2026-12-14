@@ -189,7 +189,14 @@ Choose your look from **Locker room** on the title screen (or the `Esc` menu dur
 
 - **Golfer:** shirt (plain, thin stripes, two-tone shoulders), collar, cap and brim colours, a light or dark logo, trousers or a skort, and hair (short, long, ponytail, braid or bun) in eight colours.
 - **Clubs:** driver (Classic, Carbon, Persimmon), irons (Muscle Back, Cavity Back, Game Improvement), wedges (match the irons, or a raw Tour Wedge), putter (Classic Blade, Flow Blade, Wing Mallet, Fork Mallet, Half-Moon Mallet), finishes for the woods, irons and putter (chrome, satin, black, copper, gold), paint fill, shaft and grip.
-- **Bag:** stand bag, cart bag or tour staff bag, with colours and patterns.
+- **Bag:** stand bag, cart bag or tour staff bag, with colours and patterns (band, stripes, two-tone).
+  - **Stand bag:** slim and a little flattened, with a padded two-strap harness, a hip pad, and legs that fold out when it's set down (it leans back on them).
+  - **Cart bag:** rounder and wider, with lots of zipped pockets, a handle on the side, an umbrella loop, a towel over the top and a flat bottom.
+  - **Tour staff bag:** big and glossy, with a tall logo panel down the front, one wide padded strap with FAIRWAY FRIENDS down it, its hood clipped to the side, a towel over the top, a name plate low on the front and little metal feet.
+  - **Every bag** has the shape of a tour bag: a thick padded cuff in your trim colour with dividers, a body that tapers down to a dark moulded base. It has sewn-on pockets with zips (a ball pocket and a long clothing pocket), trim in your colours, the Fairway Friends logo, and your name stitched on the side (on the name plate of a staff bag).
+  - **The clubs inside** are your own 14 (the bag settings): woods at the back with tall sock head covers shaped like wood heads (with a band and a tag), irons in the middle, wedges and the putter at the front, the putter in a cover shaped like your putter (blade or mallet). Other players' bags carry a standard set.
+  - **Where it goes:** strapped onto the back of your cart at an angle, carried on your caddy's back with its own straps against them, or set down beside them.
+  - **Detail:** close up a bag is about 2,000-2,350 triangles with the clubs; beyond 15 m it switches to a simple version of about 200-270.
 - **Cart:** body, roof, seats, wheels, and a number plate (up to 8 characters).
 - **Ball:** white, yellow, orange, pink, green, blue, matte red or panda, a size (regulation up to a beach ball, the physics always uses a regulation ball), an optional alignment line, and the colour of your shot trail. The marker over your ball and your dot on the map stay in your player colour.
 
@@ -276,6 +283,7 @@ src/course/tv.js        Tour Match Play: the TV graphics (commentary box, openin
 src/render/crowd.js     the crowd: every spectator and staff member in one instanced mesh, posed in the shader
 src/render/tourScene.js, tourProps.js, tourAtlas.js  the tour's props (boards, tent, booth, towers) and their shared texture
 src/render/caddyLook.js, trophy.js  the caddy, and the cup and confetti
+src/render/bagModel.js  the golf bags (stand, cart, staff), with the player's clubs, close-up and far-away versions
 src/render/ctpMarkers.js closest to the pin: the sign on a stake and the players' balls on the green
 src/render/commentators.js the two commentators at the booth's desk (baked into a few rigid pieces, lightly animated)
 src/course/volt.js      VOLT energy drinks: the per-round setting, grabbing, finishing, charged shots

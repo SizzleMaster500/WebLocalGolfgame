@@ -79,7 +79,7 @@ export class GolfCart {
     else chassis.add(box(1.35, 0.07, 1.9, roofM, 0, 2.08, -0.05));
     chassis.add(box(0.03, 0.55, 1.0, lam(0xbfe3f2, { transparent: true, opacity: 0.35 }), 0, 1.55, 0.66).rotateY(Math.PI / 2)); // windscreen
     // the player's bag strapped on the back
-    if (opts.bag !== false && !opts.beverage) { const bag = buildBag(look); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag); }
+    if (opts.bag !== false && !opts.beverage) { const bag = buildBag(look, { cart: true, name: opts.plate || '' }); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag); }
     // wheels (front pair steer)
     const tyre = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.2, 14).rotateZ(Math.PI / 2), capG = new THREE.CylinderGeometry(0.12, 0.12, 0.21, 10).rotateZ(Math.PI / 2);
     this.wheels = []; this.steerPivots = [];

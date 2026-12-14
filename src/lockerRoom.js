@@ -45,7 +45,7 @@ export function openLocker(player, onSave, onClose) {
     const v = VIEWS[view];
     if (v === 'cart') { const k = new GolfCart(L, { bag: true, plate: look.plate || player.name }); k.group.position.set(0, 0, 0); turn.add(k.group); objs.push(k.group); camTo = { pos: [3.4, 1.9, 3.6], look: [0, 0.8, 0] }; return; }
     if (v === 'ball') { const b = new Ball(new THREE.Scene(), L.ball); b.mesh.position.set(0, 0.06, 0); b.mesh.scale.setScalar(2.5); turn.add(b.mesh); objs.push(b.mesh); camTo = { pos: [0.18, 0.16, 0.26], look: [0, 0.06, 0] }; return; }
-    if (v === 'bag') { const bag = buildBag(L, { legsOut: true }); turn.add(bag); objs.push(bag); camTo = { pos: [1.5, 1.1, 1.7], look: [0, 0.6, 0] }; return; }
+    if (v === 'bag') { const bag = buildBag(L, { legsOut: true, name: player.name }); turn.add(bag); objs.push(bag); camTo = { pos: [1.9, 1.3, 2.1], look: [0, 0.74, 0] }; return; }
     const g = new Golfer({ look: L }); g.setHanded(player.handed || 'right'); g.root.rotation.y = -Math.PI / 2; // facing the camera
     const club = v && v.club ? v : { club: '7i', kind: 'iron' };
     g.setClub({ id: club.club, kind: club.kind }); g.pose(0);
