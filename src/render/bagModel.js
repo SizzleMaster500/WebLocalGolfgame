@@ -65,15 +65,23 @@ const strapTex = () => canvasTex('strapText', 64, 512, (g, w, h) => {
   g.font = '800 30px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f4f4f0'; g.fillText('FAIRWAY FRIENDS', 0, 0);
   g.restore();
 });
-// the player's name, stitched (text only), for the side or the hood
+// the player's name, stitched (text only, on a clear background so it sits on any pattern), for the side
+// or the name plate; drawn after the body without writing depth, so it never flickers into the fabric
 function nameMat(name, thread, cloth) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
-  const g = c.getContext('2d'); g.fillStyle = '#' + new THREE.Color(cloth).getHexString(); g.fillRect(0, 0, 256, 64);
+  const g = c.getContext('2d'); if (cloth != null) { g.fillStyle = '#' + new THREE.Color(cloth).getHexString(); g.fillRect(0, 0, 256, 64); }
   let s = 40; g.font = `italic 700 ${s}px Georgia, serif`;
   while (g.measureText(name).width > 232 && s > 14) { s -= 2; g.font = `italic 700 ${s}px Georgia, serif`; }
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#' + new THREE.Color(thread).getHexString(); g.fillText(name, 128, 34);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return new THREE.MeshLambertMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: -2 });
+  return new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}
+// the logo for a bag: the shared logo, drawn the same way as the name
+const bagDecals = new Map();
+function bagLogo(size, scheme) {
+  const k = `${size}:${scheme}`;
+  if (!bagDecals.has(k)) { const m = logoMaterial(size, scheme).clone(); m.depthWrite = false; m.polygonOffsetUnits = -2; bagDecals.set(k, m); }
+  return bagDecals.get(k);
 }
 
 // The silhouette (as tour bags are): wide at the padded top, tapering down the body, then a moulded base
@@ -93,12 +101,14 @@ function bodyGeo(type, segs, detail) {
   });
 }
 // a piece of the body's skin from y0 to y1, `out` outside it, following its curves (with the profile's
-// corners in it): all the way round (a band) or an arc of `arc` radians centred on the front (a panel);
-// v runs bottom to top by height, so a texture on it isn't stretched
-function shellGeo(type, y0, y1, out, segs, arc = 0) {
-  return cached(`shell:${type}:${y0.toFixed(3)}:${y1.toFixed(3)}:${out}:${segs}:${arc.toFixed(3)}`, () => {
+// corners in it): all the way round (a band) or an arc of `arc` radians (a panel) centred at angle `at`
+// round the bag (0 = the front, +x; PI/2 = the +z side; -PI/2 = the -z side). The flattening is applied to
+// the patch itself, so it hugs the oval body all the way across (a patch turned with rotation.y would not).
+// v runs bottom to top by height, so a texture on it isn't stretched; u runs left to right seen from outside
+function shellGeo(type, y0, y1, out, segs, arc = 0, at = 0) {
+  return cached(`shell:${type}:${y0.toFixed(3)}:${y1.toFixed(3)}:${out}:${segs}:${arc.toFixed(3)}:${at.toFixed(3)}`, () => {
     const S = SPEC[type], ys = [y0, ...PROFILE.map(p => p[0] * S.h).filter(y => y > y0 + 1e-4 && y < y1 - 1e-4), y1];
-    const g = arc ? new THREE.LatheGeometry(ys.map(y => new THREE.Vector2(rAt(type, y) + out, y)), segs, Math.PI / 2 - arc / 2, arc)
+    const g = arc ? new THREE.LatheGeometry(ys.map(y => new THREE.Vector2(rAt(type, y) + out, y)), segs, Math.PI / 2 - at - arc / 2, arc)
       : new THREE.LatheGeometry(ys.map(y => new THREE.Vector2(rAt(type, y) + out, y)), segs);
     const pos = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setY(i, (pos.getY(i) - y0) / (y1 - y0));
@@ -270,22 +280,26 @@ function buildDetail(type, S, B, look, mats, ids, opts) {
   };
   pk(0.13, type === 'staff' ? 0.13 : 0.2, type === 'staff' ? 0.26 : 0.3, 0, false); // the ball pocket, at the front
   pk(0.1, type === 'stand' ? 0.42 : 0.5, 0.42, Math.PI / 2, true); // the long clothing pocket, on the side
-  if (type === 'cart') { pk(0.11, 0.14, 0.58, 0.45, false); pk(0.1, 0.16, 0.22, -0.55, false); pk(0.12, 0.12, 0.62, -0.4, false); }
+  if (type === 'cart') { pk(0.11, 0.14, 0.58, 0.78, false); pk(0.1, 0.16, 0.22, -0.55, false); pk(0.12, 0.12, 0.62, -0.8, false); } // clear of the logo at the front
   if (type === 'staff') pk(0.12, 0.16, 0.4, -1.15, false);
-  // our logo: a small one at the front, a big panel on the staff bag
-  const logoR = type === 'staff' ? 0.075 : 0.055, ly = type === 'staff' ? S.h * 0.62 : S.h * 0.66;
-  // curved to the body (a patch of a cylinder just outside it), so it doesn't stick out like a board
-  const patch = (w, hgt, y, out, segs) => shellGeo(type, y - hgt / 2, y + hgt / 2, out, segs, w / (R(y) + out));
-  add(patch(logoR * 2, logoR * 2, ly, 0.006, 8), logoMaterial(type === 'staff' ? 256 : 128, isDark(type === 'staff' ? B.trim : B.body) ? 'light' : 'dark'), 0, 0, 0, 0, false);
-  if (type === 'staff') add(patch(0.19, 0.44, S.h * 0.6, 0.003, 8), mats.trim, 0, 0, 0, 0, false); // the tall logo panel down the front
-  // the name, embroidered: on the side (on the hood when it's a staff bag)
+  // Our logo and the name. Both are curved patches of the body's skin (shellGeo, flattened with the body), a few mm
+  // outside it and outside the pattern bands (4 mm), placed where no pocket, strap, handle or towel reaches:
+  //   logo: the front, above the ball pocket and between the upper pockets (7 mm out; on the staff bag on its
+  //         tall panel, 5 mm out)
+  //   name: the -z side, the middle of the bag (7.5 mm out); on the staff bag a plate low on the front side,
+  //         turned away from the ball pocket
+  const patch = (w, hgt, y, out, segs, at = 0) => shellGeo(type, y - hgt / 2, y + hgt / 2, out, segs, w / (R(y) + out), at);
+  const logoR = type === 'staff' ? 0.075 : 0.055, ly = type === 'staff' ? S.h * 0.62 : type === 'cart' ? S.h * 0.7 : S.h * 0.66;
+  if (type === 'staff') add(patch(0.19, 0.44, S.h * 0.6, 0.005, 8), mats.trim, 0, 0, 0, 0, false); // the tall logo panel down the front
+  add(patch(logoR * 2, logoR * 2, ly, type === 'staff' ? 0.008 : 0.007, 8), bagLogo(type === 'staff' ? 256 : 128, isDark(type === 'staff' ? B.trim : B.body) ? 'light' : 'dark'), 0, 0, 0, 0, false);
   if (opts.name) {
-    const nm = nameMat(String(opts.name).slice(0, 16), isDark(B.body) ? 0xf4f4f0 : 0x1d1f22, B.body);
-    const ny = S.h * 0.5;
-    if (type !== 'staff') add(cached('namePlane', () => new THREE.PlaneGeometry(0.2, 0.05)), nm, 0, ny, -R(ny) - 0.004, Math.PI, false);
-    else { // a name plate low on the front side, as tour bags have
-      add(patch(0.2, 0.065, 0.22, 0.004, 6), mats.dark, 0, 0, 0, 0.75, false);
-      add(patch(0.18, 0.045, 0.22, 0.007, 6), nameMat(String(opts.name).slice(0, 16), 0xf4f4f0, 0x24272b), 0, 0, 0, 0.75, false);
+    const nm = String(opts.name).slice(0, 16);
+    if (type !== 'staff') { // the side, text only: dark or light thread for the colour it sits on
+      const ny = S.h * (B.pattern === 'twotone' ? 0.42 : 0.5); // below the two-tone line, on the body colour
+      add(patch(type === 'stand' ? 0.16 : 0.2, 0.05, ny, 0.0075, 8, -Math.PI / 2), nameMat(nm, isDark(B.body) ? 0xf4f4f0 : 0x1d1f22), 0, 0, 0, 0, false);
+    } else { // a name plate low on the front side, as tour bags have
+      add(patch(0.18, 0.065, 0.22, 0.005, 8, -0.95), mats.dark, 0, 0, 0, 0, false);
+      add(patch(0.16, 0.045, 0.22, 0.0085, 8, -0.95), nameMat(nm, 0xf4f4f0), 0, 0, 0, 0, false);
     }
   }
   // straps and handles

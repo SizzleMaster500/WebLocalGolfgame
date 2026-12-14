@@ -46,6 +46,32 @@ function buildBeverageBody(chassis, body, trim, roofM) {
 
 const WHEEL_R = 0.24;
 
+// The bag rack. Cart coordinates: +z forward, the driver sits on +x (on the left seen from behind).
+const RACK = { y: 0.28, z: -1.5, half: 0.22, lean: 0.21 }; // tray top, bag foot centre, each bag's x, lean (12°)
+function buildRack(chassis, trim) {
+  const black = lam(0x1b1c1f), pad = lam(0x2a2c30);
+  chassis.add(box(1.0, 0.04, 0.44, black, 0, RACK.y - 0.02, RACK.z));                     // the tray
+  chassis.add(box(1.0, 0.07, 0.03, black, 0, RACK.y + 0.03, RACK.z - 0.215));             // its lip: at the back
+  for (const sx of [-0.485, 0.485]) chassis.add(box(0.03, 0.07, 0.44, black, sx, RACK.y + 0.03, RACK.z)); // and the sides
+  chassis.add(box(0.06, 0.03, 0.06, black, 0, RACK.y + 0.015, RACK.z - 0.0));             // a divider stud between the feet
+  for (const sx of [-0.4, 0.4]) chassis.add(box(0.05, 0.05, 0.36, trim, sx, RACK.y - 0.05, RACK.z + 0.36)); // arms back from the floor pan
+  // the padded rest: on a frame above the rear body, leaning with the bags
+  const rest = new THREE.Group(); rest.position.set(0, 1.0, -1.24); rest.rotation.x = RACK.lean;
+  rest.add(box(0.95, 0.26, 0.07, pad, 0, 0, 0));
+  rest.add(box(0.97, 0.03, 0.08, black, 0, 0.13, 0)); rest.add(box(0.97, 0.03, 0.08, black, 0, -0.13, 0));
+  for (const sx of [-0.2, 0.2]) rest.add(box(0.05, 0.27, 0.01, black, sx + (sx > 0 ? 0.02 : -0.02), 0, -0.04)); // the bag straps' buckles
+  chassis.add(rest);
+  for (const sx of [-0.45, 0.45]) chassis.add(box(0.035, 0.3, 0.035, trim, sx, 0.88, -1.2)); // its posts
+}
+// put a bag on the rack: slot +1 the driver's side, -1 the passenger's, 0 the middle (one bag alone).
+// Upright on the tray, leaning 12° forward against the rest, pockets and logo facing back; its strap (the dark
+// band halfway up, buildBag's opts.cart) round it
+export function rackBag(bag, slot) {
+  if (bag.userData.setDown) bag.userData.setDown(false);
+  bag.position.set(slot * RACK.half, RACK.y, RACK.z);
+  bag.rotation.set(RACK.lean, Math.PI / 2, 0); // turn first (its front, +x, to the back, -z), then lean
+}
+
 export class GolfCart {
   // opts.bag: false for a shared cart (the players' bags are put on it as they get in)
   constructor(look, opts = {}) {
@@ -78,8 +104,11 @@ export class GolfCart {
     if (opts.beverage) buildBeverageBody(chassis, body, trim, roofM);
     else chassis.add(box(1.35, 0.07, 1.9, roofM, 0, 2.08, -0.05));
     chassis.add(box(0.03, 0.55, 1.0, lam(0xbfe3f2, { transparent: true, opacity: 0.35 }), 0, 1.55, 0.66).rotateY(Math.PI / 2)); // windscreen
+    // the bag rack on the back (part of the cart's one merged mesh): a black tray behind the rear wheels with a
+    // raised lip, two arms to hold it, and a padded rest the bags lean against
+    if (!opts.beverage) buildRack(chassis, trim);
     // the player's bag strapped on the back
-    if (opts.bag !== false && !opts.beverage) { const bag = buildBag(look, { cart: true, name: opts.plate || '' }); bag.position.set(0, 0.6, -1.12); bag.rotation.x = -0.25; chassis.add(bag); }
+    if (opts.bag !== false && !opts.beverage) { const bag = buildBag(look, { cart: true, name: opts.plate || '' }); rackBag(bag, 0); chassis.add(bag); }
     // wheels (front pair steer)
     const tyre = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.2, 14).rotateZ(Math.PI / 2), capG = new THREE.CylinderGeometry(0.12, 0.12, 0.21, 10).rotateZ(Math.PI / 2);
     this.wheels = []; this.steerPivots = [];

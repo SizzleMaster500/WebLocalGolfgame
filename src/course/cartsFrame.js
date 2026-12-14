@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist } from '../units.js';
 import * as CT from './carts.js';
-import { GolfCart } from '../render/golfCart.js';
+import { GolfCart, rackBag } from '../render/golfCart.js';
 import { Ragdoll } from '../render/ragdoll.js';
 import { fitFontSize } from '../render/signFit.js';
 import { Golfer } from '../golfer.js';
@@ -184,7 +184,9 @@ export function installCartsFrame(X) {
       if (k.driver !== (d ? d.golfer : null)) k.setDriver(d ? d.golfer : null, E.scene);
       if (k.passenger !== (pa ? pa.golfer : null)) k.setPassenger(pa ? pa.golfer : null, E.scene);
       // the bags on the back: two places, side by side
-      c.bags.forEach((pid, slot) => { const b = C.P[pid] && C.P[pid].bag; if (!b) return; if (b.parent !== k.chassis) k.chassis.add(b); b.position.set(c.bags.length > 1 ? (slot ? 0.3 : -0.3) : 0, 0.6, -1.12); });
+      // the driver's bag on the driver's side (on the left seen from behind), the passenger's on the other
+      const two = c.bags.length > 1, first = !two ? 0 : c.bags[0] === c.passenger || c.bags[1] === c.driver ? -1 : 1;
+      c.bags.forEach((pid, i) => { const b = C.P[pid] && C.P[pid].bag; if (!b) return; const sl = i ? -first : first; if (b.parent !== k.chassis) { k.chassis.add(b); b.userData.rack = null; } if (b.userData.rack !== sl) { rackBag(b, sl); b.userData.rack = sl; } });
       const pk = C.H.parked && C.H.parked[cid];
       if (!d && pk && !k.auto && k.parkKey !== pk.n) { k.place(C.world, pk.x, pk.z, pk.yaw); k.parkKey = pk.n; }
     });
