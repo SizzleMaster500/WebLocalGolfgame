@@ -95,10 +95,11 @@ In **Options** you can also set your name and shirt colour, play left-handed (wh
 
 Choose **Play a round** on the title screen. Pick:
 - the course: each card shows its name, number of holes, par and a small map (online, the host's choice goes to everyone and is saved with the round; head-to-head records keep a tally per course too)
-- the holes: the full 18, the front 9 or the back 9
+- the holes: the full 18, the front 9 or the back 9 (the Short Nine has nine)
 - 1 to 4 players, each with a name, a colour and right- or left-handed
-- the game type: a **Casual round**, or **Tour Match Play** (below)
-- the tees: forward, middle, back or championship (black markers, 10-25 m behind the back tee)
+- the game type: a **Casual round**, **Tour Match Play** or the **Closest to the pin** challenge (both below)
+- the tees: forward, middle, back or championship (black markers, 10-25 m behind the back tee; the Short Nine has no championship tees)
+- **Closest to the pin** (a side contest in a casual round): on by default on the Short Nine (holes 2, 5 and 8), and can be switched on for the big course's par 3s (3, 6, 11 and 15). The closest tee shot that finishes on the green leads; a small white sign on a stake with the leader's name in their colour stands where their ball stopped, and moves when someone beats it (a mulligan taken instead of the shot doesn't count). The winners are listed next to the scorecard at the end of the round
 - the scoring: stroke play, Stableford, or match play for 2 players
 - whether gimmes, wind and the double-par pick-up are on, and the units
 
@@ -147,15 +148,26 @@ Carts can't go onto greens, tees or bunkers, or into water, and they're slower i
 
 A round in progress is saved in the browser: after a refresh, choose **Resume round** on the title screen.
 
-**The holes:**
+**The Short Nine** is the second course: nine par 3s (par 27, 55 to 165 m from the middle tees; the forward tees about 15% shorter, the back tees about 10% longer). Everyone walks (no carts); beer and VOLT are as usual, and Tour Match Play works there too, with a smaller crowd at the tees and greens. The holes: 1 Easy Does It (95 m, a bunker in front), 2 Pond Crossing (130 m over a pond to a wide, shallow green), 3 The Ring (70 m downhill to a small green ringed by bunkers), 4 Long Stakes (155 m uphill, out of bounds left), 5 Upstairs (110 m to a two-tier green, the pin on the top tier), 6 The Postage Stamp (60 m, a tiny green and pot bunkers), 7 Little Lily (140 m to an island green), 8 The Old Oak (120 m, a big oak on the right), 9 Below the Terrace (165 m to a green below the clubhouse terrace).
+
+**The holes (the Fairway Friends course):**
 - **Front nine:** 1 First Light, 2 Bending Birches, 3 Duck Pond, 4 The Climb, 5 Temptation, 6 Lookout, 7 Willow Bend, 8 Mill Creek, 9 Homeward.
 - **Back nine:** 10 The Avenue, 11 Lily Pad, 12 Snake, 13 Headwind Hill, 14 Lakeside, 15 Sahara, 16 The Corner, 17 Peninsula, 18 Clubhouse Return.
 - **Clubhouse:** the clubhouse and its putting green sit by the 1st and 10th tees and behind the 9th and 18th greens.
 - **How the holes load:** each hole is its own area. The next one loads (with its flyover) when you move on, rather than the whole course being one huge map. That keeps it quick in a browser.
 
+## Closest to the pin challenge
+
+Choose **Closest to the pin** as the game type: 1 to 6 players (on one computer or online), on the Short Nine (3, 6 or 9 holes) or the big course's par 3s (3 or 4), with 1 or 3 balls each per hole. There's no putting: every ball is measured where it stops ("Ann: **4.21 m** from the hole"). Players take turns, whoever has hit the fewest balls first.
+- A ball on the green always beats one off it; misses of the green still count, but come after every ball on the green. Water and out of bounds are **no score**. Each player's best ball counts.
+- After each hole, a leaderboard: everyone's best ball, the positions, every ball hit, and a small picture of the green with the balls in each player's colour; then the standings so far. During the hole, every ball that scored stays on the green as a small ball in its player's colour, with a sign at the closest.
+- **The winner** (the host chooses): the smallest total of best distances (a hole with no ball scored counts 50 m), or the most holes won (an outright best ball wins the hole; a tie on holes won goes to the smaller total).
+- **A hole in one:** "ACE!" across the screen, confetti, a cheer (and the crowd's roar in Tour Match Play), and a line in the final results.
+- **Records**, kept in this browser (online, each computer keeps its own): every player's best ball on the green, per hole and course, and the list of aces (date, hole, club). The hole's banner shows the course record ("Course record: 0.42 m, Ethan"), and the leaderboard announces new course records and personal bests.
+
 ## Tour Match Play
 
-The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one computer, 5 online), always from the championship tees.
+The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one computer, 5 online), always from the championship tees (the back tees on the Short Nine).
 - **Match play:** each hole is won, lost or halved. The status reads "Ethan 2 UP", "All square", or "dormie" when someone is up by as many holes as are left. The match ends as soon as one player is up by more holes than are left ("Reed wins 3 & 2"); the host can then play the last holes **for fun** (they don't count) or finish. If it's level after the last hole, it goes to **sudden death**: holes 1, 2, ... again until someone wins one.
 - **More than two players:** the outright lowest score wins a hole; if the best score is shared, the hole is halved. Whoever has won the most holes leads ("Sam leads by 2"), and the match ends when nobody can catch them ("Sam wins 5 & 4"). A player who can no longer beat the best score on a hole picks up. If two or more are level for the lead after the last hole, only they play the sudden-death holes.
 - **Conceding:** there are no gimmes. When your opponent's ball is on the green and it's their turn, press **`C`** to give them the putt (holed, one more stroke; one against one only). You can also give up a whole hole from the `Esc` menu ("Concede this hole"). With two players the hole goes to the other player; with more, the rest play on. When one player has holed out and the other can no longer halve the hole, the hole ends there.
@@ -234,6 +246,9 @@ src/settings.js         saved options
 src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
 src/course/courses.js   the list of courses (id, name, holes, par, tee names, theme, altitude) and the small course map
+src/course/shortNine.js the Short Nine: nine par 3s as data
+src/course/ctp.js       closest to the pin: measuring balls, the leaderboard, the standings, the records (pure, tested)
+src/course/ctpPlay.js   closest to the pin on screen: the sign and balls, results, leaderboards, the ace celebration
 src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
 src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
 src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
@@ -261,6 +276,7 @@ src/course/tv.js        Tour Match Play: the TV graphics (commentary box, openin
 src/render/crowd.js     the crowd: every spectator and staff member in one instanced mesh, posed in the shader
 src/render/tourScene.js, tourProps.js, tourAtlas.js  the tour's props (boards, tent, booth, towers) and their shared texture
 src/render/caddyLook.js, trophy.js  the caddy, and the cup and confetti
+src/render/ctpMarkers.js closest to the pin: the sign on a stake and the players' balls on the green
 src/render/commentators.js the two commentators at the booth's desk (baked into a few rigid pieces, lightly animated)
 src/course/volt.js      VOLT energy drinks: the per-round setting, grabbing, finishing, charged shots
 src/course/ui.js        setup screen, scorecard, hole map, players panel

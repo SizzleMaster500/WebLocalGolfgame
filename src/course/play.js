@@ -30,6 +30,7 @@ import { installCartsFrame } from './cartsFrame.js';
 import { installEmotes } from './emotes.js';
 import { installNet } from './courseNet.js';
 import { installShots } from './shots.js';
+import { installCtp } from './ctpPlay.js';
 import { installTourFrame } from './tourFrame.js';
 import { installHud } from './hud.js';
 import { installTurns } from './turns.js';
@@ -70,8 +71,8 @@ export function createCourse(E) {
 
   // ---------- the parts (in this order: a part can use the values of the parts before it) ----------
   const X = { E, C, game, save, clearHostSave, loadHostSave, pubR, loadSaved, clearSave, frame, camera };
-  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installTourFrame(X); installHud(X); installTurns(X); installInput(X);
-  const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, chargeOf, commit,
+  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installCtp(X); installTourFrame(X); installHud(X); installTurns(X); installInput(X);
+  const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, ctpFrame, chargeOf, commit,
     concedeHoleAsk, crowdFrame, ctlP, curP, drawMap, drunkLevel, emoteFrame, endFlyover, endRound, escape, fixGame, flyCamera, focus, followCamera,
     hints, holdSlack, joinOnline, keydown, keyup, knockOK, knockdown, leaveOnline, lockerAllowed, lodShadows, mine, mousedown, moveState, myTurn,
     netFrame, obstacles, onShotEnd, onStrike, pendingPresent, personHit, present, quit, ragFrame, rangefinderFrame, refreshInfo, resume, resumeHosting,
@@ -117,6 +118,7 @@ export function createCourse(E) {
     ragFrame(dt);
     emoteFrame(dt);
     if (C.cer) ceremonyFrame(dt);
+    ctpFrame(dt);
     if (C.heldPid >= 0 && !SHOW.holding(C.replay, C.H, performance.now(), holdSlack())) present(); // a held result whose replay ended or ran out of time
     beerFrame(dt);
     rfPoseFrame(dt);
@@ -168,6 +170,14 @@ export function createCourse(E) {
       const W = C.world, y0 = W.height(p.hs.bx, p.hs.bz), y1 = W.height(W.cupX, W.cupZ);
       const res = { club: 'P', power: 0.3, acc: 0, swing: { power: 0.3, acc: 0 }, yaw: game.yaw, lie: p.hs.lie, holed: true, water: false, surf: 'green', total: Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz),
         samples: [[0, p.hs.bx, y0, p.hs.bz], [1.5, W.cupX, y1, W.cupZ]], events: [[1.5, 'holed', 'green', 1]], duration: 1.5, start: { x: p.hs.bx, y: y0, z: p.hs.bz }, end: { x: W.cupX, y: y1 - 0.08, z: W.cupZ }, carry: 0, landT: 0, land: null, apex: 0 };
+      E.exitAddress(); onStrike(res); E.startFlight(res); return true;
+    },
+    // for automated tests: the player whose turn it is hits a ball that stops at (x, z) (closest to the pin)
+    testShotTo(x, z) {
+      const p = curP(); if (!p || !mine(p) || !(game.state === 'aim' || game.state === 'address')) return false;
+      const W = C.world, y0 = W.height(p.hs.bx, p.hs.bz), y1 = W.height(x, z), d = Math.hypot(x - p.hs.bx, z - p.hs.bz);
+      const res = { club: '9i', power: 0.8, acc: 0, swing: { power: 0.8, acc: 0 }, yaw: game.yaw, lie: p.hs.lie, holed: false, water: false, surf: W.surf(x, z), total: d,
+        samples: [[0, p.hs.bx, y0, p.hs.bz], [1.5, x, y1, z]], events: [], duration: 1.5, start: { x: p.hs.bx, y: y0, z: p.hs.bz }, end: { x, y: y1, z }, carry: d, landT: 1.5, land: null, apex: 0 };
       E.exitAddress(); onStrike(res); E.startFlight(res); return true;
     },
   };

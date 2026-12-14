@@ -2,19 +2,26 @@ import { openLocker } from '../lockerRoom.js';
 // course/ui.js: the screens and HUD pieces for a round: the setup screen, the scorecard, the
 // winner screen, the hole banner, the players panel and the hole map.
 import { settings, setSetting } from '../settings.js';
-import { fmtDist, toUnits, unitLabel } from '../units.js';
+import { fmtDist, toUnits, unitLabel, fmtCtp } from '../units.js';
 import { $, ov, esc, SHIRT_COLORS } from '../ui.js';
-import { COURSES, courseById, holeSets, holeSetChoices, holeNums, setupHoles, courseMapSVG, DEFAULT_COURSE } from './courses.js';
+import { COURSES, courseById, holeSets, holeSetChoices, holeNums, setupHoles, courseMapSVG, DEFAULT_COURSE, ctpHoleSets } from './courses.js';
 import { totals, toParText, matchStatus, stablefordPoints } from './rules.js';
 import { carryAt, lieFactor } from '../physics.js';
 import { VOLT_CHOICES, voltSetting } from './volt.js';
 import { isTour, matchNow } from './roundState.js';
+import { standings, bestBall } from './ctp.js';
 
-// Tour Match Play: one against one from the championship tees, match play, no carts, drinks or mulligans
+// The fixed rules of a mode. Tour Match Play: match play from the course's tour tees (the championship
+// tees; the back tees on the Short Nine), no carts, drinks or mulligans. Closest to the pin: tee shots
+// only, so no gimmes, mulligans, beer or VOLT, and no side contest.
 export function tourSetup(S) {
+  if (S.mode === 'ctp') return Object.assign(S, { scoring: 'stroke', gimmes: false, beer: false, volt: 'off', mulligans: 'off', ctpSide: false, ctpBalls: +S.ctpBalls === 3 ? 3 : 1, ctpWin: S.ctpWin === 'wins' ? 'wins' : 'total' });
   if (S.mode !== 'tour') return S;
-  return Object.assign(S, { tee: 'championship', scoring: 'match', gimmes: false, beer: false, volt: 'off', mulligans: 'off', maxDouble: true });
+  return Object.assign(S, { tee: courseById(S.course).tourTee || 'championship', scoring: 'match', gimmes: false, beer: false, volt: 'off', mulligans: 'off', maxDouble: true, ctpSide: false });
 }
+// closest to the pin as a side contest in a normal round: on by default on a par-3 course
+const sideDefault = c => c.holes.every(h => h.par === 3);
+export const CTP_MAX_PLAYERS = 6; // the closest-to-the-pin challenge is quick: up to 6 on one computer
 // the hole numbers a round plays (from its course and the Holes choice)
 export const roundHoleNums = R => holeNums(R.setup);
 const SETUP_KEY = 'fairway-friends-course-setup-v1';
@@ -23,9 +30,9 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { course: DEFAULT_COURSE, mode: 'casual', holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
+  const d = { course: DEFAULT_COURSE, ctpN: 3, ctpBalls: 1, ctpWin: 'total', ctpSideBy: {}, mode: 'casual', holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
   s = Object.assign(d, s || {});
-  for (let i = 0; i < LOCAL_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
+  for (let i = 0; i < CTP_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
 }
 function saveSetup(s) { try { localStorage.setItem(SETUP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
@@ -48,7 +55,11 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
   function render() {
     S.course = courseById(S.course).id; if (!sets()[S.holes]) S.holes = 'full'; // a course that's gone, or a nine-hole course
     const course = courseById(S.course);
+    if (!course.teeNames[S.tee]) S.tee = 'middle';
+    const ctpSets = ctpHoleSets(course); if (!ctpSets[S.ctpN]) S.ctpN = +Object.keys(ctpSets)[0];
     if (S.mode === 'tour' && !opts.online) S.count = Math.max(2, S.count); // match play: 2 to 4 players here
+    if (S.mode !== 'ctp') S.count = Math.min(S.count, LOCAL_MAX_PLAYERS);
+    const sideOn = S.ctpSideBy[course.id] ?? sideDefault(course);
     const rows = S.players.slice(0, S.count).map((p, i) => `
       <div class="pRow">
         <span class="pNum" style="background:${p.color}">${i + 1}</span>
@@ -57,37 +68,46 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
         <button type="button" class="secondary lookBtn" data-i="${i}" title="Choose this player's clothes, clubs, bag, cart and ball">Look</button>
       </div>`).join('');
-    const tour = S.mode === 'tour', tee = tour ? 'championship' : S.tee;
+    const tour = S.mode === 'tour', ctp = S.mode === 'ctp', tee = tour ? course.tourTee : S.tee;
+    const ctpNums = ctpSets[S.ctpN], list = ns => ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : String(ns[0]);
     ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
-    <p class="small">${esc(course.name)} &middot; par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, tee), { round: true })} from the ${course.teeNames[tee].toLowerCase()} tees</p>
+    <p class="small">${esc(course.name)} &middot; ${ctp ? `closest to the pin on hole${ctpNums.length > 1 ? 's' : ''} ${list(ctpNums)}` : `par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, tee), { round: true })} from the ${course.teeNames[tee].toLowerCase()} tees`}</p>
     <h3>Course</h3>
     <div class="courseList" id="sCourse">${COURSES.map(c => `<button type="button" class="courseCard ${c.id === S.course ? 'on' : ''}" data-v="${c.id}">${courseMapSVG(c)}<b>${esc(c.name)}</b><span class="small">${c.holes.length} holes &middot; par ${c.par}</span></button>`).join('')}</div>
-    <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play']])}
-    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the black championship tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
-    <h3>Holes</h3>${seg('sHoles', S.holes, holeSetChoices(course))}
+    <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play'], ['ctp', 'Closest to the pin']])}
+    ${ctp ? `<p class="small"><b>Closest to the pin challenge</b>: tee shots only, no putting. Each ball is measured where it stops; a ball off the green counts after every ball on it, and water or out of bounds is no score. A leaderboard after each hole; the winner has the smallest total of their best distances, or the most holes won. 1 to 6 players${opts.online ? ' (friends join from the link)' : ''}.</p>` : ''}
+    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the ${tee === 'championship' ? 'black championship' : 'back'} tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
+    <h3>Holes</h3>${ctp ? seg('sCtpN', S.ctpN, Object.keys(ctpSets).map(k => [k, `${k} hole${k > 1 ? 's' : ''}`])) : seg('sHoles', S.holes, holeSetChoices(course))}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
-    ${opts.online ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']]))}
+    ${opts.online ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']], ctp ? [[5, '5'], [6, '6']] : []))}
     <div class="pRows">${rows}</div>
     <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
     <div class="setupOpts">
-      ${tour ? '' : `<label><span>Tees</span>${seg('sTee', S.tee, [['forward', 'Forward'], ['middle', 'Middle'], ['back', 'Back'], ['championship', 'Championship']])}</label>
+      ${tour ? '' : `<label><span>Tees</span>${seg('sTee', S.tee, Object.entries(course.teeNames))}</label>`}
+      ${ctp ? `<label><span>Balls per player per hole</span>${seg('sCtpBalls', S.ctpBalls, [[1, '1'], [3, '3']])}</label>
+      <label><span>The winner</span>${seg('sCtpWin', S.ctpWin, [['total', 'Smallest total'], ['wins', 'Most holes won']])}</label>` : ''}
+      ${tour || ctp ? '' : `<label><span>Closest to the pin (hole${course.ctpHoles.length > 1 ? 's' : ''} ${list(course.ctpHoles)})</span>${seg('sCtpSide', sideOn, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>`}
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
-      ${tour ? '' : `<label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>`}
+      ${tour || ctp ? '' : `<label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>`}
       ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
-      ${tour ? '' : `<label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>`}
-      <label><span>Start turns at my ball</span>${seg('sAuto', S.autoTravel, [['false', 'No, walk'], ['true', 'Yes']])}</label>
+      ${tour || ctp ? '' : `<label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>`}
+      ${ctp ? '' : `<label><span>Start turns at my ball</span>${seg('sAuto', S.autoTravel, [['false', 'No, walk'], ['true', 'Yes']])}</label>`}
       <label><span>Distances</span>${seg('sUnits', settings.units, [['metres', 'Metres'], ['yards', 'Yards']])}</label>
     </div>
-    <p class="small" id="sNote">${!tour && !opts.online && S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
+    <p class="small" id="sNote">${!tour && !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? '<b style="color:#b3261e">Match play is for 2 players.</b> With another number of players the round is played as stroke play.' : ''}</p>
     <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="sStart">${opts.online ? 'Create game' : 'Tee off'} <span>&#x25B6;</span></button><button class="secondary" id="sBack">Back</button></p>`);
     document.querySelectorAll('#sCourse .courseCard').forEach(b => b.onclick = () => { S.course = b.dataset.v; render(); });
     bindSeg('sMode', v => { S.mode = v; render(); });
     bindSeg('sHoles', v => { S.holes = v; render(); });
+    bindSeg('sCtpN', v => { S.ctpN = +v; render(); });
+    bindSeg('sCtpBalls', v => { S.ctpBalls = +v; });
+    bindSeg('sCtpWin', v => { S.ctpWin = v; });
+    bindSeg('sCtpSide', v => { S.ctpSideBy[course.id] = v === 'true'; });
     bindSeg('sCount', v => { S.count = +v; render(); });
     bindSeg('sTee', v => { S.tee = v; render(); });
     bindSeg('sScore', v => { S.scoring = v; render(); });
@@ -114,7 +134,10 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       if (S.players[0].name !== settings.name) setSetting('name', S.players[0].name);
       if (!S.players[0].look) S.players[0].look = settings.look; // your own look
       // the course and its hole numbers go with the setup (sent to friends online and saved with the round)
-      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: holeNums({ course: S.course, holes: S.holes }), players: S.players.slice(0, S.count), scoring: !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring })));
+      const nums = ctp ? ctpNums : holeNums({ course: S.course, holes: S.holes });
+      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: nums, players: S.players.slice(0, S.count), scoring: !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring,
+        ctpSide: !ctp && !tour && sideOn, ctpHoles: course.ctpHoles.slice() })));
+      delete out.ctpSideBy; delete out.ctpN;
       onStart(tourSetup(out)); // (the saved setup keeps the casual choices for next time)
     };
     $('sBack').onclick = onBack;
@@ -226,6 +249,7 @@ export function hideBanner() { $('holeBanner').classList.remove('show'); }
 export function renderPlayers(R, P, cur, order, holeN) {
   const holes = setupHoles(R.setup);
   $('playersPanel').classList.toggle('many', R.players.length > 4);
+  if (R.setup.mode === 'ctp') { renderCtpPlayers(R, P, cur, order); return; }
   $('playersPanel').innerHTML = order.map(id => {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
     const now = p.hs.done ? (p.hs.out ? 'out' : p.hs.conceded ? 'conceded' : p.hs.picked ? 'picked up' : isTour(R) && !p.hs.holed ? '' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
@@ -234,6 +258,18 @@ export function renderPlayers(R, P, cur, order, holeN) {
     return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
   }).join('') + (isTour(R) ? `<div class="pl match">${esc((R.match && R.match.over && R.match.over.text) || matchNow(R).text)}</div>` : R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
   void holeN;
+}
+
+// the closest to the pin challenge: the standings (total of best distances, or holes won) and this hole's best ball
+function renderCtpPlayers(R, P, cur, order) {
+  const ns = [...new Set(R.players.flatMap(rp => Object.keys(rp.ctp || {}).map(Number)))];
+  const rows = standings(R.players.map((rp, i) => ({ pid: i, name: rp.name })), ns.map(n => ({ n, entries: R.players.map((rp, i) => ({ pid: i, name: rp.name, balls: (rp.ctp && rp.ctp[n]) || [] })) })), R.setup.ctpWin);
+  $('playersPanel').innerHTML = order.map(id => {
+    const rp = R.players[id], r = rows.find(x => x.pid === id), hs = P[id].hs || {}, b = bestBall(hs.balls);
+    const score = !ns.length ? '-' : R.setup.ctpWin === 'wins' ? `${r.wins} won` : fmtCtp(r.total);
+    const now = b ? (b.kind === 'ace' ? 'ACE!' : b.d == null ? 'no score' : fmtCtp(b.d)) : '';
+    return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
+  }).join('');
 }
 
 // ---------- hole map ----------

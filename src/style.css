@@ -350,3 +350,19 @@ table.card.tot{margin-top:10px}
 .range { display: inline-flex; align-items: center; gap: 8px; }
 .range input[type=range] { width: 160px; }
 .range b { min-width: 3.2em; font-weight: 600; }
+/* closest to the pin (ctpPlay.js) */
+.aceSplash{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:30;pointer-events:none;text-align:center;font-size:120px;font-weight:900;letter-spacing:.04em;color:#ffd84a;text-shadow:0 4px 0 #b3541e,0 10px 30px rgba(0,0,0,.5);animation:aceIn 3.2s ease-out forwards}
+.aceSplash small{display:block;font-size:26px;letter-spacing:.2em;text-transform:uppercase;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+@keyframes aceIn{0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}22%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) scale(1.05)}}
+.ctpHole{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.ctpPic{border-radius:10px;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.ctpTable{border-collapse:collapse;font-size:15px;flex:1;min-width:260px}
+.ctpTable th{text-align:left;font-size:12px;color:#3e5a49;text-transform:uppercase;letter-spacing:.04em;padding:4px 8px}
+.ctpTable td{padding:5px 8px;border-top:1px solid #dfe7e0}
+.ctpTable td.pos{font-weight:800;width:24px}
+.ctpTable .dot,.ctpSide .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.ctpNews,.ctpAces{background:#e6f3e8;border-radius:10px;padding:8px 12px}
+.ctpAces{background:#fff3cd;font-size:17px}
+.ctpSide{background:#eef5ef;border-radius:10px;padding:8px 14px;margin:8px 0;font-size:15px}
+.ctpSide ul{margin:4px 0 0;padding-left:18px}
+#holeBanner .ctpLine{font-size:14px;margin-top:2px}

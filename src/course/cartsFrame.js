@@ -17,7 +17,7 @@ import { freeSpot, GOLFER_R } from './collide.js';
 import { NEAR_CART } from './playShared.js';
 
 export function installCartsFrame(X) {
-  const { C, E, beerOn, ctlP, game, isHost, mine, moveState, myPlayer, obstacles, powerOn, send, setMyMode, standGolfer, tourOn } = X;
+  const { C, E, beerOn, ctlP, game, isHost, mine, moveState, myPlayer, obstacles, powerOn, send, setMyMode, standGolfer, tourOn, noCarts } = X;
   // (parts installed after this one: called through X)
   const atBall = (...a) => X.atBall(...a);
   const commit = (...a) => X.commit(...a);
@@ -152,7 +152,7 @@ export function installCartsFrame(X) {
     return out;
   }
   // the nearest cart within r metres of a player (on foot)
-  function nearestCart(p, r) { if (tourOn()) return null; let best = null, bd = r; C.carts.forEach(k => { const d = Math.hypot(k.x - p.x, k.z - p.z); if (d < bd) { bd = d; best = k; } }); return best; }
+  function nearestCart(p, r) { if (noCarts()) return null; let best = null, bd = r; C.carts.forEach(k => { const d = Math.hypot(k.x - p.x, k.z - p.z); if (d < bd) { bd = d; best = k; } }); return best; }
   // Ask for a seat change. The host (or a single computer) does it straight away and tells everyone;
   // a guest asks the host. Getting out and parking can't clash with anyone, so a guest does those at
   // once too (the host's state then says the same).
@@ -207,7 +207,7 @@ export function installCartsFrame(X) {
   }
   // E near a cart: drive it if the driver's seat is free, otherwise ride, otherwise "Cart full"
   function getIn(p) {
-    if (tourOn()) { UI.toast('On tour everyone walks (the caddy carries the bag). <b>T</b> takes you to your ball.', 2000); return; }
+    if (noCarts()) { UI.toast(tourOn() ? 'On tour everyone walks (the caddy carries the bag). <b>T</b> takes you to your ball.' : 'Everyone walks on this course. <b>T</b> takes you to your ball.', 2000); return; }
     const k = nearestCart(p, NEAR_CART);
     if (!k) { const own = C.carts[CT.bagCart(C.H.carts, p.id)] || p.cart; UI.toast(`The nearest cart is ${fmtDist(Math.min(...C.carts.map(c => Math.hypot(c.x - p.x, c.z - p.z))), { round: true })} away. <b>C</b> calls the one with your bag${own ? '' : ''}.`, 1800); return; }
     const c = C.H.carts[k.id];

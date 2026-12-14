@@ -11,6 +11,7 @@
 //
 // Times (now, H.until) are milliseconds from Date.now(), passed in so the tests can control them.
 import { newSeats } from './carts.js';
+import { ballOf, sideLeader } from './ctp.js';
 import { teeOrder, nextToPlay, isGimme, strokeLimit, waterDrop, isOutOfBounds, cartPathRelief, structureRelief, unplayableDrop, scoreName, tourMatch, holeWinner, crowdReaction, puttTracking } from './rules.js';
 
 export const PHASES = ['teeing', 'playing', 'shotInFlight', 'holeEnd', 'roundEnd'];
@@ -33,7 +34,7 @@ export function newHole(R, W, { seq = 0, wind = { x: 0, z: 0 }, now = 0 } = {}) 
     hs: R.players.map(rp => (rp.left
       ? { strokes: strokeLimit(W.par, true), bx: tee.x, bz: tee.z, lie: 'tee', teedOff: true, done: true, picked: true }
       : sdOut(R, rp) ? { strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: true, done: true, picked: true, conceded: true, out: true }
-      : { strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: false, done: false, picked: false })),
+      : Object.assign({ strokes: 0, bx: tee.x, bz: tee.z, lie: 'tee', teedOff: false, done: false, picked: false }, isCtp(R) ? { balls: [] } : {}))),
     shot: null, until: 0, msg: '', msgNo: 0, mull: null, ready: {}, holeEndAt: 0, emote: null,
     carts: newSeats(R.players.length), parked: {}, // who sits in which cart, and where carts nobody drives were left (carts.js)
   };
@@ -51,6 +52,7 @@ const away = (R, pid) => !!(R.players[pid] && R.players[pid].away);
 // skipped while anyone else can play; when nobody else can, the hole waits for them (holeEnd()
 // gives them the stroke limit if the hole has to end without them).
 export function nextTurn(H, R, W, now = 0) {
+  if (isCtp(R)) return ctpNextTurn(H, R, W, now);
   const all = H.hs.map((h, id) => ({ id, done: h.done, teedOff: h.teedOff, x: h.bx, z: h.bz }));
   const here = all.filter(p => !away(R, p.id));
   const id = nextToPlay(here, H.order, { x: W.cupX, z: W.cupZ });
@@ -67,7 +69,9 @@ export function nextTurn(H, R, W, now = 0) {
 // Returns false (and changes nothing) if it isn't that player's turn.
 export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   if (pid !== H.cur || (H.phase !== 'playing' && H.phase !== 'teeing')) return false;
+  if (isCtp(R)) return ctpShot(H, R, W, pid, res, now, local);
   const hs = H.hs[pid], def = W.def || { par: W.par };
+  const teeShot = !hs.teedOff;
   // a tee shot can be taken again (a mulligan): remember how things were before it
   H.mull = !hs.teedOff ? { pid, hs: copyHs(hs) } : (H.mull && H.mull.pid === pid ? null : H.mull);
   hs.prev = { x: res.start.x, z: res.start.z, lie: hs.lie }; // for stroke and distance
@@ -95,6 +99,12 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
     }
   }
   hs.strokes += pen;
+  // the side contest (closest to the pin on the chosen par 3s): a tee shot that finishes on the green
+  let ctpNew = false;
+  if (teeShot && sideCtpOn(R, W)) {
+    const all = R.ctpWin || (R.ctpWin = {}), cur = all[W.n] || null, lead = sideLeader(cur, pid, ballOf(res, W));
+    if (lead !== cur) { all[W.n] = Object.assign(lead, { shot: H.shotNo + 1, prev: cur }); ctpNew = true; }
+  }
   const cupD = Math.hypot(hs.bx - W.cupX, hs.bz - W.cupZ);
   if (!hs.done && hs.lie === 'green' && isGimme(cupD, R.setup.gimmes)) { hs.strokes += 1; hs.done = true; msg = `Gimme! <b>${name}</b> is in for ${hs.strokes} (${scoreName(hs.strokes, def.par).toLowerCase()}).`; }
   const lim = strokeLimit(def.par, R.setup.maxDouble);
@@ -107,6 +117,9 @@ export function applyShot(H, R, W, pid, res, now = 0, { local = false } = {}) {
   const pause = RESULT_PAUSE + (hs.done ? 1300 : 0) + (mullOffer ? 1700 : 0);
   H.phase = 'shotInFlight';
   H.shotNo++; H.shot = { pid, no: H.shotNo, kind, pause, res: flight(res) }; // (with the flight, so a screen can replay it from the state alone)
+  if (teeShot && res.holed) H.shot.ace = true; // a hole-in-one: the big celebration
+  if (ctpNew) H.shot.ctp = true;              // the new leader of the closest-to-the-pin contest
+  if (H.mull && H.mull.pid === pid) H.mull.no = H.shotNo;
   if (isTour(R)) { // the gallery's reaction, worked out once by the host so every screen hears the same
     const p0 = hs.prev, startCup = Math.hypot(p0.x - W.cupX, p0.z - W.cupZ);
     H.shot.react = crowdReaction({ holed: !!res.holed, water: kind === 'water', ob: kind === 'ob', strokes: hs.strokes, par: def.par,
@@ -151,6 +164,7 @@ export function applyMulligan(H, R, W, pid, now = 0) {
   if (mulligansLeft(R, W, pid) <= 0) return false;
   const rp = R.players[pid], nine = W.n <= 9 ? 'out' : 'in';
   rp.mulligans = rp.mulligans || {}; rp.mulligans[nine] = (rp.mulligans[nine] || 0) + 1;
+  const cw = R.ctpWin && R.ctpWin[W.n]; if (cw && cw.pid === pid && cw.shot === M.no) R.ctpWin[W.n] = cw.prev || undefined; // the shot taken again doesn't count
   H.hs[pid] = copyHs(M.hs); H.mull = null;
   H.cur = pid; H.turnNo++; H.phase = 'teeing'; H.shot = null; H.until = 0;
   H.msg = `<b>Mulligan!</b> ${rp.name} hits again from the tee, no penalty.`; H.msgNo = H.shotNo + 0.5;
@@ -171,6 +185,7 @@ export function applyUnplayable(H, R, W, pid, now = 0) {
 // The hole is over: scores onto the cards. Anyone who hasn't finished (left, or away) gets the stroke limit.
 export function endHole(H, R, W, now = 0) {
   if (isTour(R) && H.hs.length >= 2) return endMatchHole(H, R, W, now);
+  if (isCtp(R)) return ctpEndHole(H, R, W, now);
   const n = W.n;
   R.lastScores = {};
   H.hs.forEach((h, id) => {
@@ -318,3 +333,50 @@ export function tick(H, R, W, now) {
 
 // A guest keeps only the newest state: returns true if this one should replace what it has.
 export const isNewer = (incoming, current) => !current || incoming.seq > current.seq || (incoming.holeIdx > current.holeIdx);
+
+// ---------- closest to the pin ----------
+// The side contest in a normal round: on the course's closest-to-the-pin holes when the setup has it on
+export const sideCtpOn = (R, W) => !!(R.setup.ctpSide && !isCtp(R) && (R.setup.ctpHoles || []).includes(W.n));
+// The challenge (setup.mode 'ctp'): every player hits setup.ctpBalls tee shots a hole, in turns (whoever has
+// hit the fewest balls, in the order of play), and nobody putts. Each ball is measured where it stops.
+export const isCtp = R => !!(R && R.setup && R.setup.mode === 'ctp');
+export const ctpBalls = R => Math.max(1, +R.setup.ctpBalls || 1);
+function ctpNextTurn(H, R, W, now) {
+  const left = H.hs.map((h, id) => ({ id, h })).filter(o => !o.h.done && !away(R, o.id));
+  if (!left.length) {
+    if (H.hs.some(h => !h.done)) { H.cur = -1; H.phase = 'playing'; return H; } // only absent players left: wait for them
+    return ctpEndHole(H, R, W, now);
+  }
+  left.sort((a, b) => a.h.balls.length - b.h.balls.length || H.order.indexOf(a.id) - H.order.indexOf(b.id));
+  const id = left[0].id, hs = H.hs[id], tee = W.tees[R.setup.tee];
+  hs.bx = tee.x; hs.bz = tee.z; hs.lie = 'tee'; hs.teedOff = false; // the next ball, from the tee
+  H.cur = id; H.turnNo++; H.phase = 'teeing'; H.shot = null;
+  return H;
+}
+function ctpShot(H, R, W, pid, res, now, local) {
+  const hs = H.hs[pid], name = R.players[pid].name, ball = ballOf(res, W, res.club || null);
+  hs.prev = { x: res.start.x, z: res.start.z, lie: 'tee' };
+  hs.balls.push(ball); hs.strokes = hs.balls.length; hs.teedOff = true;
+  hs.bx = ball.x; hs.bz = ball.z; hs.lie = ball.kind === 'ok' ? res.surf : ball.kind === 'ace' ? 'green' : 'tee';
+  if (hs.balls.length >= ctpBalls(R)) hs.done = true;
+  const msg = ball.kind === 'ace' ? `<b>ACE!</b> ${name} holes it!` : ball.kind === 'water' ? 'Splash! <b>No score</b> for that ball.'
+    : ball.kind === 'ob' ? '<b>Out of bounds</b>: no score for that ball.' : `@ctp:${ball.d}:${ball.on ? 1 : 0}`;
+  H.phase = 'shotInFlight'; H.mull = null;
+  H.shotNo++; H.shot = { pid, no: H.shotNo, kind: ball.kind === 'ace' ? 'birdie' : ball.kind === 'ok' ? 'ok' : ball.kind, pause: RESULT_PAUSE + 600, res: flight(res), ball };
+  if (ball.kind === 'ace') H.shot.ace = true;
+  H.until = local ? Infinity : now + Math.round((res.duration || 0) * 1000) + H.shot.pause;
+  H.msg = msg; H.msgNo = H.shotNo;
+  return bump(H);
+}
+function ctpEndHole(H, R, W, now) {
+  const n = W.n;
+  H.hs.forEach((h, id) => {
+    h.done = true; h.teedOff = true;
+    const rp = R.players[id]; rp.ctp = rp.ctp || {}; rp.ctp[n] = (h.balls || []).slice();
+    rp.card[n] = (h.balls || []).length;
+  });
+  R.lastScores = null; R.order = H.order.slice();
+  H.cur = -1; H.shot = null; H.until = 0; H.mull = null; H.ready = {}; H.holeEndAt = now; H.readyAt = 0;
+  H.phase = R.holeIdx + 1 >= holeCount(R) ? 'roundEnd' : 'holeEnd';
+  return H;
+}

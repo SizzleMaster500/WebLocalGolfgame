@@ -3,9 +3,15 @@
 // The setup stores the course id ('ff', ...), which is sent to friends online and kept with a
 // saved round, the head-to-head records and anything else that belongs to one course.
 import { HOLES, COURSE_NAME, TEE_NAMES } from './holes.js';
+import { SHORT_NINE, SHORT_NINE_NAME, SHORT_NINE_TEES, SHORT_NINE_CTP } from './shortNine.js';
 
+// tourTee: the tees Tour Match Play uses; walkOnly: no carts; crowdScale: the Tour crowd's size;
+// ctpHoles: the closest-to-the-pin holes (the side contest, and the holes of the challenge)
 export const COURSES = [
-  { id: 'ff', name: COURSE_NAME, holes: HOLES, par: 72, theme: 'parkland', altitude: 0, teeNames: TEE_NAMES }
+  { id: 'ff', name: COURSE_NAME, holes: HOLES, par: 72, theme: 'parkland', altitude: 0, teeNames: TEE_NAMES, tourTee: 'championship',
+    ctpHoles: HOLES.filter(h => h.par === 3).map(h => h.n) },
+  { id: 'sn', name: SHORT_NINE_NAME, holes: SHORT_NINE, par: 27, theme: 'parkland', altitude: 0, teeNames: SHORT_NINE_TEES, tourTee: 'back',
+    walkOnly: true, crowdScale: 0.5, ctpHoles: SHORT_NINE_CTP },
 ];
 export const DEFAULT_COURSE = 'ff';
 
@@ -25,6 +31,17 @@ export const holeSetChoices = course => (course.holes.length > 9 ? [['full', 'Fu
 export function holeNums(setup) { if (setup && setup.holeNums) return setup.holeNums; const s = holeSets(courseOf(setup)); return s[setup && setup.holes] || s.full; }
 // the holes (their data) a round's setup plays, in order
 export const setupHoles = setup => { const c = courseOf(setup); return holeNums(setup).map(n => c.holes[n - 1]); };
+// The closest-to-the-pin challenge: which holes for each "how many holes" choice. A par-3 course: its
+// contest holes (3), those and the hole before each (6), or all of them (9); a big course: its par 3s.
+export function ctpHoleSets(course) {
+  const par3 = course.holes.filter(h => h.par === 3).map(h => h.n), ctp = course.ctpHoles || par3.slice(0, 3);
+  if (par3.length === course.holes.length) {
+    const six = [...new Set(ctp.flatMap(n => [n - 1, n]).filter(n => n >= 1))].sort((a, b) => a - b).slice(0, 6);
+    const out = { 3: ctp }; if (par3.length >= 6) out[6] = six; if (par3.length >= 9) out[9] = par3.slice(0, 9);
+    return out;
+  }
+  return par3.length > 3 ? { 3: par3.slice(0, 3), [par3.length]: par3 } : { [par3.length]: par3 };
+}
 // a hole of a course by its number
 export const holeOf = (course, n) => course.holes[n - 1];
 

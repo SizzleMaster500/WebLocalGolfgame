@@ -12,6 +12,12 @@ export function fmtDist(m, opts = {}) {
   const txt = (v < 20 && !opts.round) ? v.toFixed(1) : String(Math.round(v));
   return opts.noUnit ? txt : `${txt} ${unitLabel()}`;
 }
+// a closest-to-the-pin distance: two decimals up close ("0.42 m"), one further away
+export function fmtCtp(m) {
+  if (m == null) return 'no score';
+  const v = toUnits(m);
+  return `${v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v)} ${unitLabel()}`;
+}
 // Short heights (ball peak) and green-reading distances
 export function fmtShort(m) {
   if (settings.units === 'metres') return `${m.toFixed(m < 10 ? 1 : 0)} m`;

@@ -7,6 +7,7 @@ import { fmtDist, unitLabel, toUnits } from '../units.js';
 import { setupHoles } from './courses.js';
 import { scoreName, toParText, totals } from './rules.js';
 import * as UI from '../ui.js';
+import * as RS from './roundState.js';
 import * as CU from './ui.js';
 import { GreenReader } from '../render/greenRead.js';
 import * as SHOW from './showState.js';
@@ -14,7 +15,7 @@ import { NEAR_CART, $ } from './playShared.js';
 
 export function installHud(X) {
   const { C, E, atBall, beerOn, caddyOn, canConcede, ctlP, curP, game, holdsVolt, mine, moveState, mullFor, mulligansLeft, myPlayer, myTurn,
-    nearCooler, nearestCart, powerOn, setMyMode, tourOn, voltLeft } = X;
+    nearCooler, nearestCart, powerOn, setMyMode, tourOn, voltLeft, noCarts, ctpBadge, ctpShotLine } = X;
   // ---------- reading the green: little balls rolling downhill (render/greenRead.js) ----------
   // G shows or hides them any time you're on or next to the green: walking up, waiting while someone
   // else putts, or at your ball. They hide during your own stroke and while your ball rolls, then come back.
@@ -125,12 +126,13 @@ export function installHud(X) {
       const t = totals(R.players[p.id].card, holes, R.players[p.id].picked);
       // the score badge: like the scorecard, red under par, neutral for level, blue over
       let badge, cls, sub;
-      if (R.setup.scoring === 'stableford') { badge = `${t.points} pts`; cls = 'even'; sub = t.played ? `thru ${t.played}` : ''; }
+      if (RS.isCtp(R)) ({ badge, sub } = ctpBadge(R, p.id)), cls = 'even';
+      else if (R.setup.scoring === 'stableford') { badge = `${t.points} pts`; cls = 'even'; sub = t.played ? `thru ${t.played}` : ''; }
       else { badge = t.played ? toParText(t.toPar) : 'E'; cls = !t.played || t.toPar === 0 ? 'even' : t.toPar < 0 ? 'under' : 'over'; sub = t.played ? `thru ${t.played}` : ''; }
       const other = C.net && !mine(p);
       const pin = Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz);
       const moving = C.replay && C.replay.pid === p.id && !C.replay.done && game.state === 'flight'; // the ball is still going: no distance yet
-      const shot = p.hs.done ? (p.hs.picked ? 'Picked up' : `Holed: ${scoreName(p.hs.strokes, def.par)}`) : `Shot ${p.hs.strokes + 1}`;
+      const shot = RS.isCtp(R) ? ctpShotLine(R, p.hs) : p.hs.done ? (p.hs.picked ? 'Picked up' : `Holed: ${scoreName(p.hs.strokes, def.par)}`) : `Shot ${p.hs.strokes + 1}`;
       const lie = !p.hs.done && (myTurn() && (game.state === 'aim' || game.state === 'address') ? game.lie : p.hs.teedOff ? p.hs.lie : 'tee');
       body = `<div class="ip">
         <div class="ipName" style="color:${p.color}"><span class="dot" style="background:${p.color}"></span>${UI.esc(p.name)}${other ? ' <span class="ipTo">to play</span>' : ''}</div>
@@ -182,7 +184,7 @@ export function installHud(X) {
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
       others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
       mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null,
-      carts: C.H && C.H.carts && !tourOn() ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null,
+      carts: C.H && C.H.carts && !noCarts() ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null,
       beer: C.beerCart ? { x: C.beerCart.cart.x, z: C.beerCart.cart.z, yaw: C.beerCart.cart.yaw, coming: me && C.beerCart.etaFor(me.id) != null } : null };
     C.map.draw(st);
     if (bigMapOpen()) C.bigMap.draw(st);

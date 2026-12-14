@@ -88,7 +88,7 @@ export function installPlayers(X) {
         else if (forCart) circles.push({ x: gp.x, z: gp.z, r: GOLFER_R, name: q.name, pid: q.id, noKnock: true }); // at the ball: a bump, never a knockdown
       }
     }
-    if (!tourOn()) C.carts.forEach((k, cid) => {
+    if (!noCarts()) C.carts.forEach((k, cid) => {
       if (me.inCart && k === me.cart) return; // the one I'm driving
       const d = C.H && C.H.carts[cid] && C.H.carts[cid].driver, dn = d != null && C.P[d] ? C.P[d].name : null;
       boxes.push(Object.assign(cartBox(k.x, k.z, k.yaw), { name: dn }));
@@ -101,6 +101,7 @@ export function installPlayers(X) {
   const holeNumAt = idx => RS.holeNumAt(C.R, idx);   // sudden death (Tour Match Play) starts again at the first hole
   const holeDef = () => courseOf(C.R.setup).holes[holeNumAt(C.R.holeIdx) - 1];
   const tourOn = () => RS.isTour(C.R);                 // Tour Match Play: no carts, no drinks, concede putts with C
+  const noCarts = () => tourOn() || !!courseOf(C.R.setup).walkOnly; // on tour, or on a walking course (the Short Nine): no carts
 
   // stand a golfer (not playing right now) on the ground, facing heading
   function standGolfer(p, t = 0) {
@@ -210,6 +211,6 @@ export function installPlayers(X) {
 
 
   Object.assign(X, { buildPlayers, disposePlayers, curP, isHost, mine, myPlayer, send, allHs, ctlP, myTurn, moveState, setMyMode, obstacles, holeNumAt,
-    holeDef, tourOn, standGolfer, refreshLook, changeMyLook, lockerAllowed, GRAV, JUMP_V, CROUCH_T, LAND_T, startJump, jumpStep, airborne, walkFrame,
+    holeDef, tourOn, noCarts, standGolfer, refreshLook, changeMyLook, lockerAllowed, GRAV, JUMP_V, CROUCH_T, LAND_T, startJump, jumpStep, airborne, walkFrame,
     followCamera });
 }

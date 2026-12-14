@@ -27,7 +27,7 @@ export function createTourScene(scene, W, opts = {}) {
   for (const t of plan.towers) staff.push({ ...lift(t, -0.2, -0.3, TOWER_FLOOR), shirt: 0x2d3748, pants: 0x2d3748 });
   const walkerIdx = staff.length;
   staff.push({ x: plan.walkerStart.x, z: plan.walkerStart.z, yaw: 0, shirt: CLUB, pants: 0x2d3748, hold: 4 });
-  const crowd = createCrowd(scene, W, { ground, tee, level: opts.level, atlas, gallery, staff });
+  const crowd = createCrowd(scene, W, { ground, tee, level: opts.level, scale: opts.scale, atlas, gallery, staff });
 
   // the props: one merged mesh
   const B = new PropBuilder();
@@ -56,7 +56,7 @@ export function createTourScene(scene, W, opts = {}) {
     get drawCalls() { return crowd.drawCalls + 2 + (hands ? 1 : 0); },
     clocks, walker, desk,
     react: k => crowd.react(k),
-    setLevel(level) { crowd.setCount(CROWD_LEVELS[level] ?? 0); },
+    setLevel(level) { crowd.setCount(Math.round((CROWD_LEVELS[level] ?? 0) * (opts.scale ?? 1))); },
     // ball: { x, z } of the player about to play (or null), lie: its lie, turn: a key that changes with
     // every turn; board: boardText(); quiet: someone is at address
     update(dt, time, { quiet, ball, lie, turn, board, tee, cam, speaker }) {

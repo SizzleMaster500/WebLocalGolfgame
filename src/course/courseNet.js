@@ -20,6 +20,7 @@ export function installNet(X) {
   const atBall = (...a) => X.atBall(...a);
   const begin = (...a) => X.begin(...a);
   const beginTurn = (...a) => X.beginTurn(...a);
+  const ctpUpdate = (...a) => X.ctpUpdate(...a);
   const endFlyover = (...a) => X.endFlyover(...a);
   const endReplay = (...a) => X.endReplay(...a);
   const holdSlack = (...a) => X.holdSlack(...a);
@@ -266,6 +267,7 @@ export function installNet(X) {
       p.tag.classList.toggle('away', !!rp.away);
     });
     if (fresh) { C.P.forEach(p => refreshLook(p)); renderBalls(); applySeats(); }
+    if (fresh && held < 0) ctpUpdate(); // closest to the pin: the sign and the balls (once the ball has stopped)
     let did = fresh;
     // the result of the last shot (or a mulligan, an unplayable): once this screen's replay is over
     // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)

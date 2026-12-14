@@ -25,9 +25,14 @@ export function installShots(X) {
   const start = (...a) => X.start(...a);
   const startCeremony = (...a) => X.startCeremony(...a);
   const stepAside = (...a) => X.stepAside(...a);
+  const ctpMsg = (...a) => X.ctpMsg(...a);
+  const celebrateAce = (...a) => X.celebrateAce(...a);
+  const showCtpHoleEnd = (...a) => X.showCtpHoleEnd(...a);
+  const sideWinnersHTML = (...a) => X.sideWinnersHTML(...a);
   function showResult(H) {
     const p = H.shot ? C.P[H.shot.pid] : null;
-    let msg = H.msg.startsWith('@dist:') ? `${fmtDist(+H.msg.slice(6), { round: true })} to the pin` : H.msg;
+    let msg = H.msg.startsWith('@dist:') ? `${fmtDist(+H.msg.slice(6), { round: true })} to the pin` : H.msg.startsWith('@ctp:') ? ctpMsg(H) : H.msg;
+    if (H.shot && H.shot.ctp && H.msgNo === H.shotNo && p) msg += ` &middot; <b>${UI.esc(p.name)}</b> is closest to the pin!`;
     if (p && H.mull && H.mull.pid === p.id && mine(p) && RS.mulligansLeft(C.R, C.world, p.id) > 0 && H.phase === 'shotInFlight') {
       const n = RS.mulligansLeft(C.R, C.world, p.id); msg += ` <span class="small">&middot; <b>R</b> for a mulligan (${n === Infinity ? 'unlimited' : n + ' left'})</span>`;
     }
@@ -36,6 +41,7 @@ export function installShots(X) {
     if (p && H.msgNo === H.shotNo && H.shot) {
       crowdReact(H.shot.react, p);
       if (tourOn()) shotComment(H, p);
+      if (H.shot.ace) celebrateAce(p);
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
     }
@@ -115,6 +121,7 @@ export function installShots(X) {
     const R = C.R, n = holeNumAt(R.holeIdx), H = C.H;
     E.exitAddress(); game.state = 'between'; E.refreshHints();
     if (tourOn()) { showMatchHoleEnd(last); return; }
+    if (RS.isCtp(R)) { showCtpHoleEnd(last); return; }
     if (last && isHost()) { if (!C.net) clearSave(); else clearHostSave(); }
     if (!C.net) {
       if (last) CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
@@ -129,7 +136,8 @@ export function installShots(X) {
       if (last && !host) $('scB0').disabled = true;
       if (!last) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
     }
-    if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup(); }
+    if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup();
+      const side = sideWinnersHTML(R); if (side) w.insertAdjacentHTML('afterend', side); } // the closest-to-the-pin winners, beside the card
   }
   // ---------- Tour Match Play: the end of a hole and of the match ----------
   function showMatchHoleEnd(last) {

@@ -195,6 +195,7 @@ export class HoleFlag {
 function buildTees(group, world) {
   const marker = new THREE.SphereGeometry(0.09, 10, 8);
   for (const t of Object.values(world.tees)) {
+    if (t.name === 'championship' && world.def.noChamp) continue; // a course without championship tees
     const m = lam(TEE_COLORS[t.name]), c = Math.cos(t.yaw), s = Math.sin(t.yaw);
     for (const side of [-1, 1]) {
       const x = t.x + c * 2.8 * side + s * 1.5, z = t.z + s * 2.8 * side - c * 1.5;

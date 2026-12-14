@@ -14,13 +14,14 @@ import * as SFX from '../audio.js';
 import { createTourScene } from '../render/tourScene.js';
 import { openingLines, SPEAKERS, EVENT } from './commentary.js';
 import { freeSpot } from './collide.js';
+import { courseOf } from './courses.js';
 import { NEAR_BALL, ORD, $ } from './playShared.js';
 
 export function installTurns(X) {
   const { C, E, TV, applySeats, askCaddy, buildPlayers, clearCans, closeRangefinder, commit, crowdLevel, ctlP, curP, disposePlayers, drawMap,
     endCeremony, followCamera, game, hideCaddyBubble, holeDef, isHost, leaveCart, leaveRide, loadSaved, mapOpts, mine, moveCartNear, moveState, myTurn,
     obstacles, placeCaddy, present, renderBalls, renderPlayers, rfOn, save, setMyMode, setupBeerCart, standGolfer, teeComment, teeWaitSpot,
-    toggleBigMap, tourOn, updateBeerHud, updateNetNote, updateSlope } = X;
+    toggleBigMap, tourOn, updateBeerHud, updateNetNote, updateSlope, noCarts, ctpHoleStart, ctpTeardown, ctpBannerLine } = X;
   // ---------- starting a round and a hole ----------
   // Tour Match Play needs exactly two players; its rules are fixed (ui.js tourSetup)
   function prepSetup(setup) {
@@ -65,6 +66,7 @@ export function installTurns(X) {
     clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     for (const q of C.P) if (q.spark) { E.scene.remove(q.spark); q.spark.geometry.dispose(); q.spark = null; }
     if (C.crowd) { C.crowd.dispose(); C.crowd = null; SFX.setCrowdMurmur(0); }
+    ctpTeardown();
   }
   function quit() {
     SFX.setCartSound(0, false);
@@ -87,8 +89,9 @@ export function installTurns(X) {
     const world = buildHoleWorld(def, { pin: RS.pinAt(C.R, C.R.holeIdx) });
     C.world = world; E.setWorld(world);
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
+    ctpHoleStart(); // closest to the pin: the sign and the balls on the green (ctpPlay.js)
     clearCans(); setupBeerCart(world);
-    if (tourOn()) C.crowd = createTourScene(E.scene, world, { ground: E.visualGround, tee: C.R.setup.tee, level: crowdLevel(),
+    if (tourOn()) C.crowd = createTourScene(E.scene, world, { ground: E.visualGround, tee: C.R.setup.tee, level: crowdLevel(), scale: courseOf(C.R.setup).crowdScale ?? 1,
       teeClock: C.R.holeIdx === 0, greenClock: C.R.holeIdx === RS.baseHoleCount(C.R) - 1 }); // the clocks: first tee, final green
     if (C.crowd) { // free drops from the stands, tent, towers and booth (the rules); balls hitting spectators (the physics)
       world.structures = C.crowd.structures;
@@ -118,8 +121,8 @@ export function installTurns(X) {
       k.setDriver(null, E.scene); k.setPassenger(null, E.scene); k.parkKey = null; k.auto = null;
       const a = cp[Math.min(cp.length - 1, ci + i * 2)], b = cp[Math.min(cp.length - 1, ci + i * 2 + 1)], sv = H && H.carts && H.carts[i];
       if (sv) k.place(world, sv.x, sv.z, sv.yaw); else k.place(world, a.x, a.z, Math.atan2(b.x - a.x, -(b.z - a.z)) || tee.yaw);
-      k.group.visible = !tourOn();
-      if (tourOn()) k.place(world, 5000 + i * 10, 5000, 0); // on tour everyone walks: the carts are kept well out of the way
+      k.group.visible = !noCarts();
+      if (noCarts()) k.place(world, 5000 + i * 10, 5000, 0); // on tour (or a walking course) everyone walks: the carts are kept well out of the way
     });
     C.P.forEach((p, i) => {
       const hs = H ? Object.assign({}, C.H.hs[i], H.players[i]) : null;
@@ -146,7 +149,7 @@ export function installTurns(X) {
     renderBalls();
     E.refreshHUD();
     const n = C.R.holeIdx + 1, total = RS.holeCount(C.R), sd = RS.isSuddenDeath(C.R);
-    const banner = `<div class="bn">Hole ${def.n}<small>${sd ? 'Sudden death' : `${n} of ${total}`}</small></div>${tourOn() ? `<div class="bs tourSt">${UI.esc(RS.matchNow(C.R).text)}</div>` : ''}<div class="bt">${def.name}</div><div class="bs">Par ${def.par} &middot; ${fmtDist(world.length(C.R.setup.tee), { round: true })} &middot; Stroke index ${def.si}</div>`;
+    const banner = `<div class="bn">Hole ${def.n}<small>${sd ? 'Sudden death' : `${n} of ${total}`}</small></div>${tourOn() ? `<div class="bs tourSt">${UI.esc(RS.matchNow(C.R).text)}</div>` : ''}<div class="bt">${def.name}</div><div class="bs">${RS.isCtp(C.R) ? '' : `Par ${def.par} &middot; `}${fmtDist(world.length(C.R.setup.tee), { round: true })}${RS.isCtp(C.R) ? '' : ` &middot; Stroke index ${def.si}`}</div>${ctpBannerLine() ? `<div class="bs ctpLine">${ctpBannerLine()}</div>` : ''}`;
     if (H) CU.showBanner(banner, 2500);
     else if (tourOn() && C.R.holeIdx === 0 && C.tvOpenedFor !== (C.R.id || 'x')) { C.tvOpenedFor = C.R.id || 'x'; startOpening(banner); } // the TV opening, once a match on each screen
     else { CU.showBanner(banner + '<div class="bk">Click or press any key to skip the flyover</div>'); startFlyover(); }
@@ -271,7 +274,8 @@ export function installTurns(X) {
     if (!p.hs.teedOff) {
       if (p.inCart) leaveCart(p);
       goToBall(p, true);
-      UI.toast(`${who}${cap('tee shot')} &middot; ${fmtDist(pin, { round: true })} to the pin`, 2600);
+      const what = RS.isCtp(C.R) ? `ball ${Math.min(RS.ctpBalls(C.R), (p.hs.balls || []).length + 1)} of ${RS.ctpBalls(C.R)}` : 'tee shot';
+      UI.toast(`${who}${cap(what)} &middot; ${fmtDist(pin, { round: true })} to the pin`, 2600);
     } else if (C.R.setup.autoTravel || Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz) < NEAR_BALL) {
       if (p.inCart) moveCartNear(p);
       goToBall(p);
@@ -279,7 +283,7 @@ export function installTurns(X) {
     } else {
       setMyMode(p.inCart ? 'cart' : 'walk');
       C.camYaw = Math.atan2(p.hs.bx - p.x, -(p.hs.bz - p.z));
-      UI.toast(`${who}${cap('your ball is')} <b>${fmtDist(Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz), { round: true })}</b> away. Walk (W A S D)${tourOn() ? '' : ', drive your cart (<b>E</b>),'} or press <b>T</b> to go there.`, 4200);
+      UI.toast(`${who}${cap('your ball is')} <b>${fmtDist(Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz), { round: true })}</b> away. Walk (W A S D)${noCarts() ? '' : ', drive your cart (<b>E</b>),'} or press <b>T</b> to go there.`, 4200);
     }
     if (prev !== id) save();
     E.refreshHUD(); renderPlayers();

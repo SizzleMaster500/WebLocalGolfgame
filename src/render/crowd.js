@@ -335,7 +335,7 @@ export function createCrowd(scene, W, opts = {}) {
       for (const m of standMeshes) { m.geometry.dispose(); m.material.dispose(); }
     },
   };
-  api.setCount(CROWD_LEVELS[opts.level] ?? CROWD_LEVELS.medium);
+  api.setCount(Math.round((CROWD_LEVELS[opts.level] ?? CROWD_LEVELS.medium) * (opts.scale ?? 1))); // scale: a smaller course has a smaller crowd
   return api;
 }
 

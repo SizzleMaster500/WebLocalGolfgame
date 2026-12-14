@@ -73,7 +73,7 @@ function roundCorners(path, iterations = 2) {
 
 export function buildHoleWorld(def, opts = {}) {
   const pts = roundCorners(def.path), cum = cumulative(pts), L = cum[cum.length - 1];
-  const rnd = mulberry32(1000 + def.n * 7919);
+  const rnd = mulberry32(1000 + (def.n + (def.seed || 0)) * 7919); // seed: another course's hole 1 gets its own trees
   const p = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
   const fw = def.fw, rough = def.rough ?? DEFAULT_ROUGH;
   const info = (x, z) => polyInfo(pts, cum, x, z);
@@ -123,7 +123,7 @@ export function buildHoleWorld(def, opts = {}) {
     return h;
   }
   // three hole positions: front left, back right and middle (turned and stretched with the green)
-  const pinsLocal = [[-0.42, 0.38], [0.4, -0.4], [0.06, -0.02]];
+  const pinsLocal = def.pins || [[-0.42, 0.38], [0.4, -0.4], [0.06, -0.02]]; // (a hole can set its own, e.g. all on the top tier)
   const pins = pinsLocal.map(([u, v]) => {
     const lx = u * green.rx, lz = v * green.rz;
     // face the pin positions to the hole's approach: "front" is towards the tee
@@ -184,7 +184,7 @@ export function buildHoleWorld(def, opts = {}) {
     for (const b of bunkers) {
       const d = ellipseDist(b, x, z);
       if (d < 2.5) {
-        const depth = b.waste ? 0.25 : 0.65;
+        const depth = b.waste ? 0.25 : (b.depth ?? 0.65); // a pot bunker is deeper
         h += ((b.waste ? 0.05 : 0.22) * smooth(2.5, 0.6, d) * smooth(-0.3, 0.6, d) - depth * smooth(0.5, -1.6, d)) * keep;
       }
     }
@@ -325,6 +325,8 @@ export function buildHoleWorld(def, opts = {}) {
     addTree(green.x + q.dx * b - q.dz * o, green.z + q.dz * b + q.dx * o);
   }
   for (const [cx, cz, r, n] of def.trees || []) for (let k = 0; k < n; k++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; addTree(cx + Math.cos(a) * d, cz + Math.sin(a) * d, true); }
+  // single big oaks a hole is designed round: [x, z, size] (1 is an ordinary oak)
+  for (const [x, z, s] of def.bigTrees || []) { const n0 = trees.length; addTree(x, z, true); const t = trees[n0]; if (t) Object.assign(t, { type: 'oak', s, cy: 5.2 * s, cr: 3.4 * s, autumn: false }); }
   for (let i = 0; i < 160; i++) {
     const s = -20 + rnd() * (L + 40), q = pointOn(pts, cum, Math.max(0, Math.min(L, s))), side = rnd() < 0.5 ? -1 : 1, o = fw / 2 + rough + 1 + rnd() * 30;
     const x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;

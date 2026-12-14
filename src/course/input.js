@@ -10,7 +10,7 @@ export function installInput(X) {
   const { C, E, askCaddy, beerKey, bigMapOpen, callBeerCart, callCart, closeRangefinder, closeWheel, concedeKey, ctlP, curP, dropKey, emote,
     endCeremony, endFlyover, endRound, fastTravel, game, getIn, getOut, goToBall, leaveCart, leaveOnline, moveState, mullFor, mulligan, myPlayer,
     myTurn, openRangefinder, openWheel, rfOn, seatOp, setMyMode, shownR, startJump, toggleBigMap, toggleDebug, toggleSlope, toggleWatch, tourOn,
-    travelNearBall, unplayable, updateSlope, voltKey, wheelSel } = X;
+    travelNearBall, unplayable, updateSlope, voltKey, wheelSel, noCarts } = X;
   // ---------- input ----------
   function keydown(e, k) {
     if (!C.active) return false;
@@ -57,7 +57,7 @@ export function installInput(X) {
         if (!e.repeat) getIn(p); // any cart: drive it if you can, else ride, else "Cart full"
         return true;
       }
-      if (k === 'c') { if (tourOn()) concedeKey(); else callCart(p); return true; }
+      if (k === 'c') { if (tourOn()) concedeKey(); else if (!noCarts()) callCart(p); return true; }
       if (k === 'f') {
         if (other) { UI.toast(`Waiting for <b>${UI.esc(curP().name)}</b> to play`, 1600); return true; }
         const d = Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz); if (d < NEAR_BALL) goToBall(p); else UI.toast(`Walk to your ball first (${fmtDist(d, { round: true })}), or press <b>T</b>`, 1800); return true;
