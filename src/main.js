@@ -28,6 +28,7 @@ import { createCourse } from './course/play.js';
 import { clubColor } from './clubColors.js';
 import { createLobby } from './net/lobby.js';
 import { createShortGame } from './shortGame.js';
+import { swingTimeline } from './replay.js';
 
 const $ = UI.$;
 const MAT_TOP = 0.095;
@@ -298,6 +299,7 @@ function strike(r) {
   game.res = simulateShot(world, start, c, r, game.yaw, game.lie, game.wind, mulberry32(seed));
   if (game.res.charged) SFX.playZap();
   game.res.seed = seed; game.res.swing = r;
+  game.res.swingTL = swingTimeline(game.swingPts, performance.now() / 1000); game.swingPts = []; // for replays (sent with the shot)
   game.res.spin = r.spin;
   if (game.mode === 'course') course.onStrike(game.res);
   startFlight(game.res);
@@ -723,6 +725,9 @@ function frame() {
     const want = swing.alpha(isPutt());
     smoothAlpha += (want - smoothAlpha) * Math.min(1, dt * 28);
     golfer.pose(smoothAlpha + (game.drunk ? Math.sin(time * 1.1) * Math.sin(time * 0.43 + 1) * 0.07 * game.drunk.sway : 0)); // the club drifts a little after a few beers
+    // the swing, kept for the replay (the club angle over the last few seconds)
+    if (swing.s.phase !== 'idle') { const sp = game.swingPts || (game.swingPts = []); sp.push([now / 1000, +smoothAlpha.toFixed(3)]); if (sp.length > 400) sp.splice(0, sp.length - 300); }
+    else if (game.swingPts && game.swingPts.length) game.swingPts = [];
     ballRing.update(game.pos, swing.live, swing.clickMode);
     $('swingPanel').classList.toggle('isLive', swing.live);
   }

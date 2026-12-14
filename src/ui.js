@@ -78,6 +78,7 @@ export function showOptions(back) {
   <label><span>Graphics</span>${seg('oQuality', settings.quality, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
   <label><span>Crowd (Tour Match Play)</span>${seg('oCrowd', settings.crowd || 'auto', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['auto', 'Auto']])}</label>
   <label><span>Caddy advice (Tour Match Play)</span>${seg('oCaddy', settings.caddyAdvice, [['off', 'Off'], ['basic', 'Basic'], ['pro', 'Pro']])}</label>
+  <label><span>Auto replays</span>${seg('oReplay', settings.autoReplays || 'auto', [['auto', 'Auto'], ['great', 'Great shots'], ['off', 'Off']])}</label>
   <label><span>Commentary voice (Tour Match Play)</span>${seg('oVoice', !!settings.commentaryVoice, [['false', 'Off'], ['true', 'On']])}</label>
   <label><span>Sound</span>${seg('oSound', settings.sound, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Crowd ambience</span><span class="range"><input type="range" id="oCrowdVol" min="0" max="100" step="5" value="${settings.crowdVolume ?? 100}"> <b id="oCrowdVolV">${settings.crowdVolume ?? 100}%</b></span></label>
@@ -103,7 +104,7 @@ export function showOptions(back) {
   });
   for (const [id, key] of [['oCrowdVol', 'crowdVolume'], ['oAmbVol', 'ambienceVolume']]) $(id).oninput = e => { $(id + 'V').textContent = e.target.value + '%'; setSetting(key, +e.target.value); };
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oHints', 'controlHints');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oReplay', 'autoReplays'); bindSeg('oHints', 'controlHints');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;
@@ -125,7 +126,7 @@ const KEYS = [
   ['Playing', [['F', 'Play / step up to the ball / step back'], ['\u2190 \u2192', 'Aim (Shift: fine aim)'], ['\u2191 \u2193', 'Change club (or Shift + wheel)'], ['Mouse', 'Swing: move it back and through'], ['Hold click', 'Hit it (let go to cancel)'], ['Q E', 'Backspin / topspin'], ['U', 'Unplayable (on the course)'], ['R', 'Mulligan (if allowed)'], ['Space', 'Fast-forward the ball / next player'], ['Esc', 'Step back, or the menu']]],
   ['Carts', [['E', 'Get in or out (hold to slide over)'], ['W S', 'Drive / brake'], ['A D', 'Steer'], ['Shift', 'Boost'], ['C', 'Call your cart'], ['J', 'Call the beer cart']]],
   ['Drinks', [['K', 'Grab a beer (hold to drink)'], ['I', 'Grab a VOLT (hold to drink)'], ['L', 'Drop the can']]],
-  ['Social', [['B', 'Emote wheel'], ['1 \u2013 8', 'Emotes'], ['Y', 'Watch the player hitting (online)'], ['Tab', 'Scorecard']]],
+  ['Social', [['B', 'Emote wheel'], ['1 \u2013 8', 'Emotes'], ['Y', 'Watch the player hitting (online)'], ['Tab', 'Scorecard'], ['P', 'Replay the last shot']]],
   ['Camera & tools', [['V', 'Rangefinder / overview'], ['G', 'Green reading (on or near a green)'], ['N', 'Big map'], ['F8', 'Performance'], ['M', 'Mute'], ['O', 'Options'], ['H', 'This list']]],
 ];
 export const helpOpen = () => ovOpen() && !!$('helpTabs');

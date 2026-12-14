@@ -76,7 +76,6 @@ export function installCtp(X) {
     C.confetti = { c: createConfetti(E.scene, W.cupX, W.height(W.cupX, W.cupZ), W.cupZ, 360), t: 7 };
     SFX.playCup(); setTimeout(() => SFX.playCheer(1), 250); setTimeout(() => SFX.playCheer(0.8), 900);
     if (C.crowd) crowdReact('roar', p);
-    C.aceReplay = { pid: p.id, hole: W.n, at: performance.now() }; // (the shot replays: Part D)
   }
   function ctpFrame(dt) {
     if (C.confetti) { C.confetti.c.update(dt); C.confetti.t -= dt; if (C.confetti.t <= 0) { C.confetti.c.dispose(); C.confetti = null; } }
@@ -205,6 +204,7 @@ export function installCtp(X) {
     if (last && C.net && !host) $('scB0').disabled = true;
     if (!last && C.net) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
     if (last) SFX.playCup();
+    X.replayButtonsHere(last, () => showCtpHoleEnd(last));
   }
   // the end of a normal round with the side contest: who won each closest-to-the-pin hole
   function sideWinnersHTML(R) {

@@ -165,6 +165,15 @@ Choose **Closest to the pin** as the game type: 1 to 6 players (on one computer 
 - **A hole in one:** "ACE!" across the screen, confetti, a cheer (and the crowd's roar in Tour Match Play), and a line in the final results.
 - **Records**, kept in this browser (online, each computer keeps its own): every player's best ball on the green, per hole and course, and the list of aces (date, hole, club). The hole's banner shows the course record ("Course record: 0.42 m, Ethan"), and the leaderboard announces new course records and personal bests.
 
+## Shot replays
+
+The last 20 shots of the round are kept (the ball's path, the swing, who hit it, the club and the hole), so any of them can be watched again as a short film from TV-style cameras.
+- **P** replays the last shot (anyone's), whenever you're not about to swing. **Space**, **Esc** or a click skips it. A "REPLAY" label sits in the corner while one plays.
+- **The cameras depend on the shot.** A full shot: the swing face-on at a quarter speed through impact, a camera behind the golfer following the ball, one waiting where it lands, and a low one for the roll. An approach: the swing, then a camera behind the green as it lands and stops. A putt: low behind the ball along the line, then behind the hole as it comes. A chip-in or an ace drops in slow motion (with the crowd, if there is one). The trail is drawn as it flies, and the carry and total show at the end.
+- **Great shots replay by themselves** (Options, "Auto replays"): an ace, a chip-in, a putt over 8 m holed, an approach to within 1 m, or an eagle. "Auto" means on in Tour Match Play and off in other rounds. An automatic replay waits until the ball has stopped and the result has shown, and never plays when it's your turn or while anyone is at address. On one computer the next turn waits for it; online it's only ever on your own screen and never holds anyone up.
+- **Replay buttons** after each hole (for that hole's great and holed shots), and at the end of the round **Shots of the round**: the three best shots back to back, each on its own hole.
+- Online, every screen already has every shot's path; the swing (about 30 points) comes with it.
+
 ## Tour Match Play
 
 The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one computer, 5 online), always from the championship tees (the back tees on the Short Nine).
@@ -264,6 +273,8 @@ src/course/play.js      a round: builds the round's shared state, wires the part
 src/course/players.js   the golfers, whose turn it is, who controls whom      (the parts of a round,
 src/course/turns.js     starting a round, holes, the flyover, showing the state  each moved out of play.js
 src/course/shots.js     a shot being struck and finishing, the end of a hole    and installed by it)
+src/course/replays.js   shot replays: keeping the shots, P, automatic replays, the Replay buttons, filming them
+src/replay.js           shot replays without pictures: the cameras, the timing from the path, great shots (tested)
 src/course/courseNet.js online: hosting, joining, the messages, presence
 src/course/cartsFrame.js walking, the carts and fast travel
 src/course/drinks.js, emotes.js  the beer, the beer cart and VOLT; the emotes

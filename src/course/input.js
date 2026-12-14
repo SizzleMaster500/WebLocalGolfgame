@@ -18,6 +18,8 @@ export function installInput(X) {
     const st = other && ['flight', 'rest'].includes(game.state) ? moveState() : game.state;
     const p = ctlP();                          // the golfer these keys move: always your own online
     if (C.cer) { endCeremony(); return true; } // any key skips the trophy ceremony
+    if (X.replayKeydown(k)) { if (k === ' ') e.preventDefault(); return true; } // a replay: Space, Esc or P skips it
+    if (k === 'p' && st !== 'address' && !e.repeat) { X.replayKey(); return true; } // replay the last shot
     if (p && p.rag && k !== 'tab') return true; // knocked over: wait to get up
     if (k === 'tab') { e.preventDefault(); toggleCard(); return true; }
     if (k === 'f9') { e.preventDefault(); toggleDebug(); return true; }
@@ -97,6 +99,7 @@ export function installInput(X) {
     if (!C.active) return false;
     if (bigMapOpen()) { toggleBigMap(false); return true; }
     if (rfOn()) { closeRangefinder(); return true; }
+    if (X.replaySkip()) return true;
     if (game.state === 'flyover') { endFlyover(); return true; }
     if (C.cer) { endCeremony(); return true; }
     if (UI.ovOpen() && $('ovBox').classList.contains('wide') && game.state !== 'between') { UI.closeOv(); $('ovBox').classList.remove('wide'); return true; }
@@ -111,6 +114,7 @@ export function installInput(X) {
     if (!C.active) return false;
     if (game.state === 'flyover') { endFlyover(); return true; }
     if (C.cer) { endCeremony(); return true; }
+    if (X.replaySkip()) return true;
     if (['walk', 'cart', 'ride', 'rangefinder'].includes(moveState())) {
       // click to let the mouse look around (pointer lock), or drag
       if (document.pointerLockElement !== E.renderer.domElement) {

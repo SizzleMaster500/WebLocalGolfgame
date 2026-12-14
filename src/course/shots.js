@@ -42,6 +42,7 @@ export function installShots(X) {
       crowdReact(H.shot.react, p);
       if (tourOn()) shotComment(H, p);
       if (H.shot.ace) celebrateAce(p);
+      X.shotShown(H, p); // a great shot replays by itself (replays.js)
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
     }
@@ -86,6 +87,7 @@ export function installShots(X) {
   }
   function noteStrike(p, res) {
     C.shots.push({ player: p.name, hole: C.world.n, club: res.club, res });
+    X.recordShot(p, res); // kept for replays (replays.js)
     if (C.shots.length > 40) C.shots.shift();
     if (p.hs) p.hs.prev = { x: res.start.x, z: res.start.z, lie: game.lie };
     if (C.slope) C.slope.visible = false;
@@ -138,6 +140,12 @@ export function installShots(X) {
     }
     if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup();
       const side = sideWinnersHTML(R); if (side) w.insertAdjacentHTML('afterend', side); } // the closest-to-the-pin winners, beside the card
+    replayButtonsHere(last, () => showHoleEnd(last));
+  }
+  // Replay buttons under the card (replays.js); after the replay, the card comes back if the hole hasn't moved on
+  function replayButtonsHere(last, again) {
+    const idx = C.R.holeIdx, n = holeNumAt(idx);
+    X.replayButtons($('ovBox'), last ? null : n, () => { if (C.active && C.R && C.R.holeIdx === idx && C.H && C.H.phase === 'holeEnd') again(); }, last);
   }
   // ---------- Tour Match Play: the end of a hole and of the match ----------
   function showMatchHoleEnd(last) {
@@ -187,8 +195,9 @@ export function installShots(X) {
     el.innerHTML = line + (rec ? `<br><small>${esc(rec)}.</small>` : '');
     $('ovBox').insertBefore(el, $('ovBox').children[1]);
     if (!last && C.net) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
-    if (last && over) SFX.playCup();
+    if (last && over && !C.shown.cupOver) { C.shown.cupOver = true; SFX.playCup(); }
     if (over && !M.fun && !C.shown.roar) { C.shown.roar = true; crowdReact('roar'); }
+    replayButtonsHere(last, () => showMatchHoleEnd(last));
   }
   // C: concede the other player's putt (their ball on the green, their turn)
   function concederId() { if (!C.H) return -1; if (C.net) { const me = myPlayer(); return me ? me.id : -1; } return C.H.hs.length === 2 && C.H.cur >= 0 ? 1 - C.H.cur : -1; }
@@ -257,5 +266,5 @@ export function installShots(X) {
 
 
   Object.assign(X, { showResult, renderBalls, endReplay, onStrike, noteStrike, onShotEnd, funStats, showHoleEnd, showMatchHoleEnd, concederId,
-    canConcede, concedeKey, canConcedeHole, concedeHoleAsk, updateHoleEndWait, mulligansLeft, mullFor, mulligan, unplayable });
+    canConcede, concedeKey, canConcedeHole, concedeHoleAsk, updateHoleEndWait, replayButtonsHere, mulligansLeft, mullFor, mulligan, unplayable });
 }

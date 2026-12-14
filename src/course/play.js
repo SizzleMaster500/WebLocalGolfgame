@@ -31,6 +31,7 @@ import { installEmotes } from './emotes.js';
 import { installNet } from './courseNet.js';
 import { installShots } from './shots.js';
 import { installCtp } from './ctpPlay.js';
+import { installReplays } from './replays.js';
 import { installTourFrame } from './tourFrame.js';
 import { installHud } from './hud.js';
 import { installTurns } from './turns.js';
@@ -71,11 +72,11 @@ export function createCourse(E) {
 
   // ---------- the parts (in this order: a part can use the values of the parts before it) ----------
   const X = { E, C, game, save, clearHostSave, loadHostSave, pubR, loadSaved, clearSave, frame, camera };
-  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installCtp(X); installTourFrame(X); installHud(X); installTurns(X); installInput(X);
+  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installReplays(X); installCtp(X); installTourFrame(X); installHud(X); installTurns(X); installInput(X);
   const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, ctpFrame, chargeOf, commit,
     concedeHoleAsk, crowdFrame, ctlP, curP, drawMap, drunkLevel, emoteFrame, endFlyover, endRound, escape, fixGame, flyCamera, focus, followCamera,
     hints, holdSlack, joinOnline, keydown, keyup, knockOK, knockdown, leaveOnline, lockerAllowed, lodShadows, mine, mousedown, moveState, myTurn,
-    netFrame, obstacles, onShotEnd, onStrike, pendingPresent, personHit, present, quit, ragFrame, rangefinderFrame, refreshInfo, resume, resumeHosting,
+    netFrame, obstacles, onShotEnd, onStrike, pendingPresent, replayFrame, replayCamera, personHit, present, quit, ragFrame, rangefinderFrame, refreshInfo, resume, resumeHosting,
     rfOn, rfPoseFrame, setCrowdLevel, start, startOnline, tourOn, tvFrame, updateSlope, updateTags, walkFrame, watchCamera, watchingShot } = X;
 
   function frame(dt, time) {
@@ -107,7 +108,8 @@ export function createCourse(E) {
       me.beacon.visible = away; if (away) me.beacon.position.set(me.hs.bx, W.height(me.hs.bx, me.hs.bz) + 3.5, me.hs.bz);
     }
     // after a shot: on one computer the pause starts when the replay ends; then show what's next
-    if (!C.net && C.H && C.H.phase === 'shotInFlight' && C.localResolveAt && performance.now() >= C.localResolveAt) {
+    // (on one computer, an automatic replay of a great shot plays before the next turn: nobody else is waiting)
+    if (!C.net && C.H && C.H.phase === 'shotInFlight' && C.localResolveAt && performance.now() >= C.localResolveAt && !C.rv && !C.autoQ) {
       C.localResolveAt = 0; RS.resolveShot(C.H, C.R, C.world, Date.now()); commit();
     }
     if (C.H && pendingPresent()) present();
@@ -119,6 +121,7 @@ export function createCourse(E) {
     emoteFrame(dt);
     if (C.cer) ceremonyFrame(dt);
     ctpFrame(dt);
+    replayFrame(dt); // shot replays (replays.js)
     if (C.heldPid >= 0 && !SHOW.holding(C.replay, C.H, performance.now(), holdSlack())) present(); // a held result whose replay ended or ran out of time
     beerFrame(dt);
     rfPoseFrame(dt);
@@ -129,6 +132,7 @@ export function createCourse(E) {
   function camera(dt, time) {
     const p = curP(), W = C.world;
     if (!C.active || !W) return false;
+    if (C.rv && replayCamera()) return true; // a replay films with its own cameras
     const me = ctlP(), mv = moveState(), other = C.net && !myTurn();
     let follow = null;
     if (game.state === 'flyover' && C.fly) follow = flyCamera();
@@ -164,6 +168,7 @@ export function createCourse(E) {
     // for later: replays of the last shot and the best shots of the round
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
     debug: () => C, debugPresent: () => present(), camPos: () => E.camera.position,
+    debugReplay: list => X.playReplay(list), // tests: play a list of kept shots (any hole)
     // for automated tests: the player whose turn it is on this screen holes out (a short putt), through the normal shot path
     testHoleOut() {
       const p = curP(); if (!p || !mine(p) || !(game.state === 'aim' || game.state === 'address')) return false;
