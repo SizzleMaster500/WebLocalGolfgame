@@ -41,7 +41,7 @@ export function installNet(X) {
     if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
     prepSetup(setup);
     UI.closeOv();
-    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.HOLE_SETS[setup.holes].map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
+    C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.roundHoleNums({ setup }).map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
     C.H = null; C.shown = {};

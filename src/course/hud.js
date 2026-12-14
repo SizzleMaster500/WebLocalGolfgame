@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist, unitLabel, toUnits } from '../units.js';
-import { HOLES } from './holes.js';
+import { setupHoles } from './courses.js';
 import { scoreName, toParText, totals } from './rules.js';
 import * as UI from '../ui.js';
 import * as CU from './ui.js';
@@ -118,7 +118,7 @@ export function installHud(X) {
   function refreshInfo() {
     if (!C.active || !C.world) return;
     const W = C.world, def = W.def, R = shownR();
-    const holes = CU.HOLE_SETS[R.setup.holes].map(n => HOLES[n - 1]);
+    const holes = setupHoles(R.setup);
     const p = curP();
     let body = '';
     if (p && p.hs) {

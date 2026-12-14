@@ -2,7 +2,7 @@
 // Moved out of play.js as it was; play.js wires the parts together. Each part shares the round (C), the
 // engine (E) and the other parts' functions through X.
 import * as THREE from 'three';
-import { HOLES } from './holes.js';
+import { courseOf } from './courses.js';
 import * as RS from './roundState.js';
 import * as CT from './carts.js';
 import { GolfCart } from '../render/golfCart.js';
@@ -99,7 +99,7 @@ export function installPlayers(X) {
     return { circles, boxes };
   }
   const holeNumAt = idx => RS.holeNumAt(C.R, idx);   // sudden death (Tour Match Play) starts again at the first hole
-  const holeDef = () => HOLES[holeNumAt(C.R.holeIdx) - 1];
+  const holeDef = () => courseOf(C.R.setup).holes[holeNumAt(C.R.holeIdx) - 1];
   const tourOn = () => RS.isTour(C.R);                 // Tour Match Play: no carts, no drinks, concede putts with C
 
   // stand a golfer (not playing right now) on the ground, facing heading

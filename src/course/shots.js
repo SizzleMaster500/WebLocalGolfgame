@@ -9,6 +9,7 @@ import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import * as V from './volt.js';
 import * as H2H from './h2h.js';
+import { courseOf } from './courses.js';
 import * as SHOW from './showState.js';
 import { $ } from './playShared.js';
 
@@ -170,7 +171,7 @@ export function installShots(X) {
     let rec = '';
     if (over) {
       const w = R.players[over.w].name, others = R.players.filter((p, i) => i !== over.w).map(p => p.name);
-      if (!C.shown.h2h && !M.fun) { for (const l of others) H2H.addResult(w, l, R.id || ''); C.shown.h2h = true; }
+      if (!C.shown.h2h && !M.fun) { for (const l of others) H2H.addResult(w, l, R.id || '', undefined, courseOf(R.setup).id); C.shown.h2h = true; }
       // one against one: their record; with more players, the winner's record against each of the others
       rec = R.players.length === 2 ? H2H.recordText(R.players[0].name, R.players[1].name) : 'Head-to-head: ' + others.map(l => { const r = H2H.record(w, l); return `${w} ${r.a}-${r.b} ${l}`; }).join(' · ');
     }

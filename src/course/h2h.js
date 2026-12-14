@@ -9,17 +9,21 @@ function load(store) { try { return JSON.parse(store.getItem(KEY) || '{}') || {}
 function saveAll(store, all) { try { store.setItem(KEY, JSON.stringify(all)); } catch (e) { /* ignore */ } }
 const defStore = () => (typeof localStorage !== 'undefined' ? localStorage : null);
 
-// { played, wins: { [name]: n } } for the pair (names as typed, matched without caring about case)
-export function record(a, b, store = defStore()) {
-  const r = store ? load(store)[pairKey(a, b)] : null;
+// { played, a, b }: the pair's matches and each one's wins (names as typed, matched without caring about
+// case). With a course id: only the matches on that course.
+export function record(a, b, store = defStore(), course = null) {
+  let r = store ? load(store)[pairKey(a, b)] : null;
+  if (r && course) r = r.c && r.c[course];
   return { played: (r && r.played) || 0, a: (r && r.w && r.w[norm(a)]) || 0, b: (r && r.w && r.w[norm(b)]) || 0 };
 }
-// a finished match: winner and loser by name. id: the round, so it's only counted once
-export function addResult(winner, loser, id, store = defStore()) {
+// a finished match: winner and loser by name. id: the round, so it's only counted once.
+// course: the course id, kept as a tally of its own beside the overall one
+export function addResult(winner, loser, id, store = defStore(), course = null) {
   if (!store) return null;
   const all = load(store), k = pairKey(winner, loser), r = all[k] || (all[k] = { played: 0, w: {}, ids: [] });
   if (id && r.ids.includes(id)) return record(winner, loser, store);
   r.played++; r.w[norm(winner)] = (r.w[norm(winner)] || 0) + 1;
+  if (course) { const c = (r.c || (r.c = {}))[course] || (r.c[course] = { played: 0, w: {} }); c.played++; c.w[norm(winner)] = (c.w[norm(winner)] || 0) + 1; }
   if (id) { r.ids.push(id); r.ids = r.ids.slice(-20); }
   saveAll(store, all);
   return record(winner, loser, store);

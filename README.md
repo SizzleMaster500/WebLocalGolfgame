@@ -94,6 +94,7 @@ In **Options** you can also set your name and shirt colour, play left-handed (wh
 ## Playing a round
 
 Choose **Play a round** on the title screen. Pick:
+- the course: each card shows its name, number of holes, par and a small map (online, the host's choice goes to everyone and is saved with the round; head-to-head records keep a tally per course too)
 - the holes: the full 18, the front 9 or the back 9
 - 1 to 4 players, each with a name, a colour and right- or left-handed
 - the game type: a **Casual round**, or **Tour Match Play** (below)
@@ -232,6 +233,7 @@ src/audio.js            synthesised sounds
 src/settings.js         saved options
 src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
+src/course/courses.js   the list of courses (id, name, holes, par, tee names, theme, altitude) and the small course map
 src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
 src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
 src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
