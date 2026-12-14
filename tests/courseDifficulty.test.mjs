@@ -39,10 +39,11 @@ async function rounds(course) {
 }
 
 const pct = (a, b) => (b ? (100 * a / b).toFixed(0) : '0').padStart(3) + '%';
+const lines = [], say = t => { lines.push(t); console.log(t); };
 function report(name, R) {
-  console.log(`\n${name}: ${R.avg.toFixed(1)} a round over ${ROUNDS} rounds (par ${R.per.reduce((a, p) => a + p.par, 0)}; best ${Math.min(...R.totals)}, worst ${Math.max(...R.totals)})`);
-  console.log(' hole par  average  trees  sand water   OB   (share of the shots, not counting putts)');
-  for (const p of R.per) console.log(`  ${String(p.n).padStart(2)}   ${p.par}   ${p.avg.toFixed(2).padStart(5)}  ${pct(p.trees, p.shots)}  ${pct(p.sand, p.shots)}  ${pct(p.water, p.shots)}  ${pct(p.ob, p.shots)}`);
+  say(`\n${name}: ${R.avg.toFixed(1)} a round over ${ROUNDS} rounds (par ${R.per.reduce((a, p) => a + p.par, 0)}; best ${Math.min(...R.totals)}, worst ${Math.max(...R.totals)})`);
+  say(' hole par  average  trees  sand water   OB   (share of the shots, not counting putts)');
+  for (const p of R.per) say(`  ${String(p.n).padStart(2)}   ${p.par}   ${p.avg.toFixed(2).padStart(5)}  ${pct(p.trees, p.shots)}  ${pct(p.sand, p.shots)}  ${pct(p.water, p.shots)}  ${pct(p.ob, p.shots)}`);
 }
 
 // a hole from above, 1 pixel = 1 m (north up), with where the robot's shots finished
@@ -64,9 +65,10 @@ function picture(W, ends) {
 test('Le Plateau is a real test: 5 strokes harder than the main course for the robot, no hole unfair', { timeout: 15 * 60 * 1000 }, async () => {
   const [ff, lp] = await Promise.all([rounds('ff'), rounds('lp')]);
   report('Main course', ff); report('Le Plateau', lp);
-  console.log(`\nLe Plateau costs the robot ${(lp.avg - ff.avg).toFixed(1)} strokes a round more.`);
+  say(`\nLe Plateau costs the robot ${(lp.avg - ff.avg).toFixed(1)} strokes a round more.`);
   const out = new URL('./out/plateau/', import.meta.url);
   mkdirSync(out, { recursive: true });
+  writeFileSync(new URL('report.txt', out), lines.join('\n') + '\n');
   PLATEAU.forEach((def, i) => writeFileSync(new URL(`hole${String(def.n).padStart(2, '0')}.png`, out), picture(buildHoleWorld(def, { pin: 0 }), lp.per[i].ends)));
   assert.ok(lp.avg - ff.avg >= 5, `Le Plateau only ${(lp.avg - ff.avg).toFixed(1)} strokes harder`);
   for (const p of lp.per) assert.ok(p.avg <= p.par + 2.5, `hole ${p.n} averages ${p.avg.toFixed(2)} (par ${p.par})`);
