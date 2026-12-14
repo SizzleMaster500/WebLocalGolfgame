@@ -72,12 +72,17 @@ export function shapeDist(s, x, z) {
 }
 
 // ---------- flight ----------
-export function airAccel(vx, vy, vz, t, wind, cl, curve) {
-  const rx = vx - wind.x, ry = vy, rz = vz - wind.z, s = Math.hypot(rx, ry, rz);
-  let ax = -KD * s * rx, ay = -KD * s * ry - G, az = -KD * s * rz;
+// Air density relative to sea level at a height above the sea (m): rho = 1.225 exp(-h / 8400),
+// so about 0.84 at 1,500 m. Drag scales with it in full; lift only partly (air^0.3), because in this
+// simple model scaling lift fully drops the ball out of the sky and it ends up only ~4% longer,
+// where real golf at that height is ~7% (a 7 iron here: +6.9%, a driver +10%, a wedge +5%).
+export const airAt = altitude => (altitude ? Math.exp(-altitude / 8400) : 1);
+export function airAccel(vx, vy, vz, t, wind, cl, curve, air = 1) {
+  const rx = vx - wind.x, ry = vy, rz = vz - wind.z, s = Math.hypot(rx, ry, rz), kd = KD * air;
+  let ax = -kd * s * rx, ay = -kd * s * ry - G, az = -kd * s * rz;
   const hm = Math.hypot(rx, rz);
   if (hm > 0.01) {
-    const Rx = -rz / hm, Rz = rx / hm, decay = Math.exp(-t / 7), kl = KLB * cl * decay * s;
+    const Rx = -rz / hm, Rz = rx / hm, decay = Math.exp(-t / 7), kl = KLB * Math.pow(air, 0.3) * cl * decay * s;
     ax += kl * (-Rz * ry); ay += kl * (Rz * rx - Rx * rz); az += kl * (Rx * ry);
     const ks = K_SIDE * curve * s * s * decay; ax += ks * Rx; az += ks * Rz;
   }
@@ -227,7 +232,7 @@ function landBall(b, H, shot) {
 export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
   b.ev = null;
   if (b.mode === 'air') {
-    const a = airAccel(b.vx, b.vy, b.vz, b.t, wind, shot.cl, shot.curve);
+    const a = airAccel(b.vx, b.vy, b.vz, b.t, wind, shot.cl, shot.curve, shot.air || 1);
     b.vx += a[0] * dt; b.vy += a[1] * dt; b.vz += a[2] * dt;
     if (b.spin > 0) b.spin *= 1 - dt / 14; // spin wears off slowly in the air
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.t += dt;
@@ -331,6 +336,7 @@ export function simulateShot(H, start, club, swing, yaw, lie, wind, rng = Math.r
   const b = { x: start.x, y: start.y, z: start.z, mode: 'rest' };
   const charged = chargeApplies(club, swing);
   const shot = launchBall(b, club, swing.power, acc, yaw, lie, swing.spin || 0, charged ? CHARGE.speed : 1);
+  shot.air = airAt(H.altitude); // the course's height above the sea (Le Plateau: 1,500 m)
   const samples = [[0, b.x, b.y, b.z]], events = [];
   let apex = b.y, n = 0;
   while (b.mode !== 'rest' && n < 240 * 45) {

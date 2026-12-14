@@ -200,3 +200,16 @@ test('without the power-up every shot is exactly as before (same seed, same path
     assert.deepEqual(b, a, c.id);
   }
 });
+
+test('altitude: a full 7 iron carries 6-9% further at 1,500 m; sea level is unchanged', async () => {
+  const { simulateShot, flatWorld, clubById, airAt } = await import('../src/physics.js');
+  const perfect = () => 0.5, sw = { power: 1, raw: 1, acc: 0, tempo: 2 };
+  const c7 = clubById('7i');
+  const sea = simulateShot(flatWorld('fairway'), { x: 0, y: 0, z: 0 }, c7, sw, 0, 'fairway', { x: 0, z: 0 }, perfect).carry;
+  const sea0 = simulateShot(flatWorld('fairway', { altitude: 0 }), { x: 0, y: 0, z: 0 }, c7, sw, 0, 'fairway', { x: 0, z: 0 }, perfect).carry;
+  const high = simulateShot(flatWorld('fairway', { altitude: 1500 }), { x: 0, y: 0, z: 0 }, c7, sw, 0, 'fairway', { x: 0, z: 0 }, perfect).carry;
+  assert.equal(sea, sea0);
+  const gain = high / sea - 1;
+  assert.ok(gain > 0.06 && gain < 0.09, `+${(gain * 100).toFixed(1)}%`);
+  assert.ok(Math.abs(airAt(1500) * 1.225 - 1.03) < 0.02);
+});

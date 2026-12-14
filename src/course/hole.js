@@ -353,7 +353,7 @@ export function buildHoleWorld(def, opts = {}) {
   for (const c of creeks) { const out = []; for (let i = 0; i < c.pts.length - 1; i++) for (let k = 0; k < 6; k++) { const a = c.pts[i], b = c.pts[i + 1], t = k / 6; out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } hazards.push({ kind: 'Creek', pts: out }); }
 
   const world = {
-    kind: 'hole', def, n: def.n, name: def.name, par: def.par, si: def.si, L,
+    kind: 'hole', def, n: def.n, name: def.name, par: def.par, si: def.si, L, altitude: opts.altitude ?? def.altitude ?? 0, // (metres above the sea: thinner air, physics.js)
     height, surf, grad, normal, stripeAngle, greenDist, waterAt, info,
     trees, scenery: { trees, bushes, rocks }, bounds,
     tees, green, pins, ponds, creeks, bunkers, cartPath, cartLine, pathDist: (x, z) => pathDist(x, z), clubhouse, puttingGreen, obStakes, hazards,
