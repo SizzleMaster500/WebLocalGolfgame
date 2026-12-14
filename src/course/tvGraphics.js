@@ -1,12 +1,17 @@
-// course/tvGraphics.js: the "FF TV" broadcast graphics of Tour Match Play (Phase 15 Part E1).
-//  - the score bug (top left, in place of the info panel): the hole, the players, the match;
-//  - the player lower third when someone steps up: shot, distance, lie, club and a stat;
-//  - the hole card on each tee: name, par, length, stroke index and a little picture of the hole;
+// course/tvGraphics.js: the "FF TV" broadcast graphics of Tour Match Play (Phase 15 Part E1), kept out
+// of the player's way (Phase 16 Part A). While you play you see your own HUD; the TV owns the screen
+// only in replays, the hole's flyover (and the opening) and the trophy ceremony ("TV moments"), when
+// the player HUD is hidden (body.tvScreen, style.css).
+//  - the score bug (top left): the hole, the players, the match; in TV moments only;
+//  - the player lower third (shot, distance, lie, club and a stat): in replays, and as a short card at
+//    the top while watching someone else's shot in flight; never while you're at your ball;
+//  - the hole card during the flyover: name, par, length, stroke index and a little picture of the hole;
 //  - the tracer's live box (ball speed, height, how far so far), "Carry" where it lands, "Total" where
-//    it stops, and "Putt 6.2 m" once a putt has been struck (never before);
+//    it stops, and "Putt 6.2 m" once a putt has been struck (never before); gone once you're at your ball;
 //  - the wipe at the start and end of a replay.
-// All of it is HTML over the game. Scores and the match come from shownR() (held back until results
-// show, as everywhere). The option "TV graphics: Minimal" keeps the score bug and the tracer only.
+// Scores and the match come from shownR() (held back until results show, as everywhere). The option
+// "TV graphics": On; Minimal (the score bug and the tracer); Replays only (the score bug and the lower
+// third in replays and the opening, nothing during play).
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist, fmtShort } from '../units.js';
@@ -27,11 +32,13 @@ export function installTvGraphics(X) {
 
   // ---------- the pieces (made once, shown and hidden) ----------
   const el = (id, cls) => { const d = document.createElement('div'); d.id = id; d.className = (cls || '') + ' tvHide'; document.body.appendChild(d); return d; };
-  const lt = el('tvLT', 'tvPanel'), card = el('tvCard', 'tvPanel'), live = el('tvLive'), carryTag = el('tvCarry', 'tvTag'), totalTag = el('tvTotal', 'tvTag'), puttTag = el('tvPutt', 'tvTag');
+  const bug = el('tvBug', 'tvPanel'), lt = el('tvLT', 'tvPanel'), card = el('tvCard', 'tvPanel'), live = el('tvLive'), carryTag = el('tvCarry', 'tvTag'), totalTag = el('tvTotal', 'tvTag'), puttTag = el('tvPutt', 'tvTag');
   const wipe = el('tvWipe');
   const show = (d, on) => d.classList.toggle('tvHide', !on);
   const tvOn = () => !!(C.active && C.world && C.R && tourOn());
-  const full = () => tvOn() && settings.tvGraphics !== 'minimal';
+  const mode = () => settings.tvGraphics || 'on'; // on, minimal or replays
+  // a TV moment: a replay, the flyover (and the opening on the first tee), the trophy ceremony
+  const tvScreen = () => tvOn() && !!(C.rv || game.state === 'flyover' || C.cer);
   const v3 = new THREE.Vector3();
   // a point in the world to the screen (null when behind the camera)
   function toScreen(x, y, z) {
@@ -45,7 +52,7 @@ export function installTvGraphics(X) {
   }
 
   // ---------- the score bug ----------
-  // The info panel's place in Tour Match Play. Returns its HTML (refreshInfo in hud.js puts it in).
+  // Top left in TV moments (the normal info panel is there the rest of the time). Returns its HTML.
   function tvBugHTML() {
     if (!tvOn()) return null;
     const R = shownR(), W = C.world, def = W.def, m = RS.matchNow(R), p = curP();
@@ -56,7 +63,7 @@ export function installTvGraphics(X) {
     }).join('');
     const thru = m.played ? ` &middot; thru ${m.played}` : '';
     let shot = '';
-    if (p && p.hs && !p.hs.done) {
+    if (p && p.hs && !p.hs.done && !C.rv && game.state !== 'flyover') {
       const moving = game.state === 'flight';
       const lie = myTurn() && (game.state === 'aim' || game.state === 'address') ? game.lie : p.hs.teedOff ? p.hs.lie : 'tee';
       const dist = Math.hypot(W.cupX - p.hs.bx, W.cupZ - p.hs.bz);
@@ -106,40 +113,63 @@ export function installTvGraphics(X) {
   }
 
   // ---------- the lower third ----------
-  function showLowerThird(p, ab) {
-    const W = C.world, hs = p.hs, lie = ab.tee ? 'tee' : (mine(p) && myTurn() && game.lie) || hs.lie || 'fairway';
-    const dist = Math.hypot(W.cupX - ab.bx, W.cupZ - ab.bz);
-    const cid = mine(p) && myTurn() ? E.club().id : p.net && p.net.club, club = cid && clubById(cid);
-    const stat = statLine(C.tvStats, p.id, { hole: C.R.holeIdx, lie }, m => fmtDist(m, { round: true }));
-    lt.innerHTML = `<div class="ltName"><span class="ltBar" style="background:${p.color}"></span>${esc(p.name)}</div>
-      <div class="ltLine">Shot ${hs.strokes + 1} &middot; ${fmtDist(dist, { round: true })} to the pin &middot; ${esc(LIE[lie] || lie)}${club ? ` &middot; ${esc(club.name)}` : ''}</div>
-      ${stat ? `<div class="ltStat">${esc(stat)}</div>` : ''}`;
-    show(lt, true); C.tvLTUntil = performance.now() + LT_MS;
+  // name, shot, distance to the pin, lie, club and a stat; top: the short card at the top of the screen
+  function showLowerThird({ pid, name, color, no, dist, lie, club, holeIdx }, top, ms = LT_MS) {
+    const stat = statLine(C.tvStats, pid, { hole: holeIdx, lie }, m => fmtDist(m, { round: true }));
+    lt.innerHTML = `<div class="ltName"><span class="ltBar" style="background:${color}"></span>${esc(name)}</div>
+      <div class="ltLine">Shot ${no} &middot; ${fmtDist(dist, { round: true })} to the pin &middot; ${esc(LIE[lie] || lie)}${club ? ` &middot; ${esc(club.name)}` : ''}</div>
+      ${stat && !top ? `<div class="ltStat">${esc(stat)}</div>` : ''}`;
+    lt.classList.toggle('ltTop', !!top);
+    show(lt, true); C.tvLTUntil = performance.now() + ms;
   }
 
   // ---------- each frame ----------
-  let lastRes = null, landT = null, wasOn = null;
-  function hideAll() { for (const d of [lt, card, live, carryTag, totalTag, puttTag]) show(d, false); }
+  let lastRes = null, landT = null, wasOn = null, bugHTML = '';
+  function hideAll() { for (const d of [bug, lt, card, live, carryTag, totalTag, puttTag]) show(d, false); }
   function tvGraphicsFrame() {
-    const on = tvOn(), fl = full();
+    const on = tvOn(), m = mode(), screen = tvScreen();
     if (on !== wasOn) { wasOn = on; document.body.classList.toggle('tvMode', on); if (!on) { hideAll(); C.tvHole = null; } }
-    document.body.classList.toggle('tvMin', on && !fl);
-    document.body.classList.toggle('tvNoBanner', on && fl && game.state !== 'flyover'); // the hole card says it (the flyover keeps the banner)
-    game.tvGlow = on; // the tracer glows on TV (main.js)
+    document.body.classList.toggle('tvMin', on && m === 'minimal');
+    document.body.classList.toggle('tvScreen', screen); // the player HUD makes way (style.css)
+    game.tvGlow = on && m !== 'replays'; // the tracer glows on TV (main.js)
     if (!on) return;
-    const now = performance.now();
-    if (C.rv || C.cer || !fl) { hideAll(); if (!fl) C.tvHole = C.R.holeIdx; return; } // a replay or the ceremony on screen; or Minimal
-    // a new hole: the card, once the first player is on the tee (after the flyover)
-    const p = curP(), ab = p && p.hs && !p.hs.done ? atBall(p) : null;
-    if (C.tvHole !== C.R.holeIdx && ab && ab.tee && !ab.played) { C.tvHole = C.R.holeIdx; showHoleCard(); }
-    const addr = game.state === 'address' || C.P.some(q => !mine(q) && q.net && q.net.st === 'address');
-    if (!card.classList.contains('tvHide') && (now > C.tvCardUntil || (addr && now > C.tvCardUntil - CARD_MS + 1200))) show(card, false);
-    // the lower third: once per shot, when the player is at their ball (after the hole card)
-    if (ab && !ab.played && card.classList.contains('tvHide')) {
-      const key = `${C.R.holeIdx}:${p.id}:${p.hs.strokes}`;
-      if (C.tvLTKey !== key) { C.tvLTKey = key; showLowerThird(p, ab); }
+    const now = performance.now(), p = curP();
+    // the score bug: TV moments only
+    if (screen) { const h = tvBugHTML() || ''; if (h !== bugHTML) { bugHTML = h; bug.innerHTML = h; } }
+    show(bug, screen);
+    // the hole card: during the flyover (after the opening's captions on the first tee)
+    const fly = game.state === 'flyover' && C.fly, cardTime = fly && (!C.fly.open || C.fly.t > 10.3);
+    if (m === 'on' && cardTime && C.tvHole !== C.R.holeIdx) { C.tvHole = C.R.holeIdx; showHoleCard(); }
+    if (!fly && !card.classList.contains('tvHide')) show(card, false);
+    document.body.classList.toggle('tvCardOn', !card.classList.contains('tvHide'));
+    // the lower third: the shot being replayed; or a short card while someone else's shot is in the air
+    const rv = C.rv;
+    if (rv && rv.rec && m !== 'minimal') {
+      const rec = rv.rec, key = `rv:${rec.id || ''}:${rec.hole}:${rec.pid}:${rec.no}:${rv.i}`;
+      if (C.tvLTKey !== key) {
+        C.tvLTKey = key; const res = rec.res;
+        showLowerThird({ pid: rec.pid, name: rec.name, color: rec.color || '#fff', no: rec.no || 1, dist: rec.cup ? Math.hypot(rec.cup.x - res.start.x, rec.cup.z - res.start.z) : 0,
+          lie: rec.lie || 'tee', club: clubById(res.club), holeIdx: rec.holeIdx ?? C.R.holeIdx }, false, 60000);
+      }
+    } else if (!rv && m === 'on' && game.state === 'flight' && p && p.hs && !mine(p) && game.res && game.res.start) {
+      const key = `fl:${C.R.holeIdx}:${p.id}:${p.hs.strokes}`;
+      if (C.tvLTKey !== key) {
+        C.tvLTKey = key; const W = C.world, r = game.res;
+        showLowerThird({ pid: p.id, name: p.name, color: p.color, no: p.hs.strokes + 1, dist: Math.hypot(W.cupX - r.start.x, W.cupZ - r.start.z), lie: p.hs.lie || 'tee', club: clubById(r.club), holeIdx: C.R.holeIdx }, true, 4000);
+      }
     }
-    if (!lt.classList.contains('tvHide') && (now > C.tvLTUntil || game.state === 'flight' || (ab && ab.played))) show(lt, false);
+    const ltTop = lt.classList.contains('ltTop');
+    if (ltTop && !lt.classList.contains('tvHide')) { // under the carry card (the player's own numbers), never over it
+      const cc = document.getElementById('carryCard'), r = cc && !cc.classList.contains('hidden') ? cc.getBoundingClientRect() : null;
+      const top = r && r.height ? Math.round(r.bottom + 8) : 14;
+      if (lt.dataset.top !== String(top)) { lt.dataset.top = top; lt.style.top = top + 'px'; }
+    }
+    if (!lt.classList.contains('tvHide') && (now > C.tvLTUntil || (ltTop ? game.state !== 'flight' || !!rv : !rv))) show(lt, false);
+    // during play (not in replays, nor with "Replays only"): the tracer's numbers, and none of it once
+    // you're at your own ball
+    const atMyBall = myTurn() && (game.state === 'aim' || game.state === 'address');
+    if (rv || m === 'replays' || atMyBall || screen) { for (const d of [live, carryTag, totalTag, puttTag]) show(d, false); if (rv || screen) return; }
+    if (m === 'replays') return;
     // the shot: live numbers in the air, then carry and total where it came down and stopped
     const r = game.res, flying = game.state === 'flight' && r && r.samples;
     if (flying && r !== lastRes) {
@@ -157,6 +187,7 @@ export function installTvGraphics(X) {
       const f = flightNumbers(r, game.t);
       if (f) { live.innerHTML = `<span>Ball speed <b>${Math.round(f.speed)} m/s</b></span><span>Height <b>${fmtShort(f.height)}</b></span><span>Carry <b>${fmtDist(f.dist, { round: true })}</b></span>`; show(live, true); pin(live, toScreen(f.x, f.y, f.z), 0, -26); }
     } else show(live, false);
+    if (atMyBall) return;
     if (lastRes && !lastRes.tvPutt && landT != null && lastRes.land && (game.res !== lastRes || game.t >= landT)) {
       if (carryTag.classList.contains('tvHide') && !carryTag.dataset.done) { carryTag.innerHTML = `Carry <b>${fmtDist(lastRes.carry, { round: true })}</b>`; show(carryTag, true); carryTag.dataset.done = '1'; C.tvTagUntil = now + TAG_MS; }
     }
@@ -171,7 +202,7 @@ export function installTvGraphics(X) {
     if (!puttTag.classList.contains('tvHide')) pin(puttTag, toScreen(+puttTag.dataset.x, +puttTag.dataset.y + 0.25, +puttTag.dataset.z), 0, -10);
   }
   // a new hole, the end of the round, leaving: clear it all
-  function tvReset() { hideAll(); C.tvHole = null; C.tvLTKey = null; lastRes = null; delete carryTag.dataset.done; delete totalTag.dataset.done; }
+  function tvReset() { hideAll(); C.tvHole = null; C.tvLTKey = null; lastRes = null; bugHTML = ''; delete carryTag.dataset.done; delete totalTag.dataset.done; }
   // a replay starts or ends: a wipe across the screen (TV only)
   function tvWipe() {
     if (!tvOn()) return;
@@ -179,5 +210,5 @@ export function installTvGraphics(X) {
     clearTimeout(C.tvWipeT); C.tvWipeT = setTimeout(() => wipe.classList.add('tvHide'), 700);
   }
 
-  Object.assign(X, { tvBugHTML, tvShotShown, tvGraphicsFrame, tvReset, tvWipe, tvOnScreen: tvOn });
+  Object.assign(X, { tvBugHTML, tvShotShown, tvGraphicsFrame, tvReset, tvWipe, tvOnScreen: tvOn, tvScreen });
 }

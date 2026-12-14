@@ -119,6 +119,8 @@ export function installTourFrame(X) {
   const tvSeed = k => `${C.R.id || ''}:${C.R.holeIdx}:${k}`;
   function sayLine(line, gap = 20000 + Math.random() * 10000) {
     if (!line) return null;
+    // the caddy is talking: the line waits until the bubble has gone (tvFrame), so the two never overlap
+    if (!bubble.classList.contains('hidden')) { C.tvPend = { line, gap, at: performance.now() }; C.tvNext = performance.now() + gap; return line; }
     TV.say(line); C.tvLast = performance.now(); C.tvNext = C.tvLast + gap; return line;
   }
   function comment(kind, seed, vars = {}, force = false) {
@@ -154,6 +156,17 @@ export function installTourFrame(X) {
   }
   function tvFrame() {
     const addr = game.state === 'address'; if (addr && !C.tvAddr) TV.hideBox(); C.tvAddr = addr; // quiet please: nothing said at address
+    const bub = !bubble.classList.contains('hidden');
+    if (bub && TV.boxShowing()) TV.fadeBox(); // the caddy has started talking: the commentary makes way
+    const pend = C.tvPend;
+    if (pend && (performance.now() - pend.at > 15000 || !C.active)) C.tvPend = null; // too late to say it now
+    else if (pend && !bub && !addr && !C.rv) { C.tvPend = null; TV.say(pend.line); C.tvLast = performance.now(); C.tvNext = C.tvLast + pend.gap; }
+    // the box sits centred just above the control hints (they can wrap onto two lines)
+    if (TV.boxShowing()) {
+      const h = $('hints'), r = h && h.offsetParent ? h.getBoundingClientRect() : null;
+      const bottom = r && r.height ? Math.round(innerHeight - r.top + 10) : 66;
+      if (TV.boxEl.dataset.b !== String(bottom)) { TV.boxEl.dataset.b = bottom; TV.boxEl.style.bottom = bottom + 'px'; }
+    }
   }
   function crowdReact(kind, p) {
     if (!C.crowd || !kind || !C.crowd.count) return;

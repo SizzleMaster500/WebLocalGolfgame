@@ -119,9 +119,6 @@ export function installHud(X) {
   function refreshInfo() {
     if (!C.active || !C.world) return;
     const W = C.world, def = W.def, R = shownR();
-    const bug = X.tvBugHTML(); // Tour Match Play: the TV score bug in its place (tvGraphics.js)
-    $('info').classList.toggle('tvBug', !!bug);
-    if (bug) { $('info').innerHTML = bug; renderPlayers(); return; }
     const holes = setupHoles(R.setup);
     const p = curP();
     let body = '';
@@ -144,7 +141,8 @@ export function installHud(X) {
       <div class="ipShot"><b>${shot}</b>${p.hs.done ? '' : moving ? ` &middot; ${game.lie === 'green' ? 'rolling' : 'ball in the air'}&hellip;` : ` &middot; ${fmtDist(pin, { round: true })} to the pin`}</div>
       ${lie ? `<div class="ipLie">Lie: ${UI.esc(SURF_NAMES[lie] || lie)}</div>` : ''}`;
     }
-    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}</div><div class="ih">Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}</div>${body}`;
+    const match = tourOn() && !RS.isCtp(R) ? `<div class="ipMatch">${UI.esc(RS.matchNow(R).text)}</div>` : ''; // Tour Match Play: where the match stands
+    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}</div><div class="ih">Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}</div>${match}${body}`;
     $('info').classList.add('course');
     renderPlayers();
   }

@@ -379,8 +379,8 @@ table.card.tot{margin-top:10px}
 
 /* ---- Phase 15 E1: the FF TV broadcast graphics (course/tvGraphics.js) ---- */
 .tvHide{display:none!important}
-.tvPanel,#info.tvBug{background:linear-gradient(180deg,rgba(18,36,70,.95),rgba(11,24,48,.93));color:#fff;border-left:3px solid #f2c94c;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.35);font-family:system-ui,sans-serif}
-#info.tvBug{min-width:250px;max-width:300px;padding:0 0 6px;overflow:hidden;animation:tvSlideL .3s ease-out}
+.tvPanel{background:linear-gradient(180deg,rgba(18,36,70,.95),rgba(11,24,48,.93));color:#fff;border-left:3px solid #f2c94c;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.35);font-family:system-ui,sans-serif}
+#tvBug{position:fixed;top:14px;left:14px;z-index:7;pointer-events:none;min-width:250px;max-width:300px;padding:0 0 6px;overflow:hidden;animation:tvSlideL .3s ease-out}
 .bugTop{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid #f2c94c;background:rgba(0,0,0,.18)}
 .bugTop .tvLogo{background:#f2c94c;color:#0b1830}
 .bugH{font-weight:900;font-size:15px;letter-spacing:.04em}
@@ -399,7 +399,12 @@ table.card.tot{margin-top:10px}
 .ltLine{font-size:14px;margin-top:3px;opacity:.95}
 .ltStat{display:inline-block;margin-top:6px;background:#f2c94c;color:#0b1830;font-weight:800;font-size:12px;letter-spacing:.04em;padding:3px 8px;border-radius:2px;text-transform:uppercase}
 #tvCard{position:fixed;left:24px;bottom:120px;z-index:7;pointer-events:none;width:270px;animation:tvSlideL .3s ease-out}
-body.tvNoBanner #holeBanner{display:none}
+#tvLT.ltTop{left:50%;bottom:auto;top:14px;transform:translateX(-50%);animation:none;min-width:240px}
+/* Phase 16 A: TV moments (replays, the flyover and opening, the ceremony) own the screen: the player HUD makes way */
+body.tvScreen :is(#info,#topRight,#leftCol,#swingPanel,#hints,#coursePanels,#tags,#beerHud,#carryCard,#dispersion,#rangefinder),
+body.tvScreen :is(#info,#topRight,#leftCol,#swingPanel,#hints,#coursePanels,#tags,#beerHud,#carryCard,#dispersion,#rangefinder) *{visibility:hidden!important}
+body.tvScreen.tvCardOn #holeBanner>:not(.bk){display:none}
+#info .ipMatch{margin-top:3px;font-weight:800;font-size:13px;letter-spacing:.03em;color:#ffd96a}
 .tvCardHd{display:flex;align-items:center;gap:8px;padding:7px 10px;font-weight:900;font-size:16px;letter-spacing:.05em;border-bottom:1px solid #f2c94c}
 .tvCardHd .tvLogo{background:#f2c94c;color:#0b1830}
 .tvCardBody{display:flex;gap:12px;padding:10px}

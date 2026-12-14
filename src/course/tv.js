@@ -39,6 +39,10 @@ export function createTV(parent = document.body) {
     caption(top, main, ms = 3500) { capT = show(cap, `<div class="tvTop">${esc(top)}</div><div class="tvMain">${esc(main)}</div>`, ms, capT); },
     graphic(title, sub) { show(big, `<div class="tvLogo">FF TV</div><div class="tvBigT">${esc(title)}</div>${sub ? `<div class="tvBigS">${esc(sub)}</div>` : ''}`, 0, 0); },
     hideGraphic() { big.classList.add('hidden'); },
+    // the commentary box on screen (for placing it clear of everything else: tourFrame.js)
+    get boxEl() { return box; },
+    boxShowing() { return !box.classList.contains('hidden') && !box.classList.contains('out'); },
+    fadeBox() { if (!box.classList.contains('hidden')) box.classList.add('out'); },
     hideBox() { box.classList.add('hidden'); talk = null; if (typeof speechSynthesis !== 'undefined') try { speechSynthesis.cancel(); } catch (e) { /* */ } },
     clear() {
       talk = null;

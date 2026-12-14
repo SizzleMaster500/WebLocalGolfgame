@@ -2,7 +2,8 @@
 // Starts a small local web server, opens the game in headless Chromium and goes through:
 //   1. the driving range: one full swing;
 //   2. a 2-player round on one computer: a tee shot each, and the turn passing over;
-//   3. a Tour Match Play hole: the opening skipped, one shot.
+//   3. Tour Match Play on each course (the Short Nine, Le Plateau, the main course): the opening skipped,
+//      at address no TV graphic covering the player's HUD (a screenshot of each); one shot on the main course.
 // It fails on any console error or page error, and saves a screenshot of each step in tests/smoke/out/.
 // Needs Playwright: npm install, then once: npx playwright install chromium.
 import http from 'node:http';
@@ -33,6 +34,17 @@ function serve() {
     });
   });
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
+// Every visible TV graphic (score bug, lower third, hole card, tracer boxes, commentary) whose box
+// overlaps the player's club panel, info panel, minimap, players panel or control hints (runs in the page).
+function tvOverlaps() {
+  const vis = e => { if (!e) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) return null; const r = e.getBoundingClientRect(); return r.width && r.height ? r : null; };
+  const tv = [...document.querySelectorAll('#tvBug,#tvLT,#tvCard,#tvLive,.tvTag,.tvBox,.tvCap,.tvBig')].map(e => [e.id || e.className, vis(e)]).filter(x => x[1]);
+  const hud = ['clubbox', 'bagPanel', 'info', 'holeMapPanel', 'playersPanel', 'hints', 'swingPanel'].map(id => [id, vis(document.getElementById(id))]).filter(x => x[1]);
+  const bad = [];
+  for (const [a, r] of tv) for (const [b, q] of hud) if (r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom) bad.push(`${a} over ${b}`);
+  return bad;
 }
 
 const errors = [];
@@ -95,15 +107,25 @@ async function main() {
     await shot('2-round');
     if (second === first) throw new Error('round: the turn did not pass');
 
-    step = 'tour';
-    await fresh();
-    await page.click('#mCourse'); await page.waitForTimeout(T(400));
-    await page.click('#sMode button[data-v="tour"]');
-    await page.fill('.pName[data-i="0"]', 'Ann'); await page.fill('.pName[data-i="1"]', 'Ben');
-    await page.click('#sStart'); await page.waitForTimeout(T(2000));
-    await page.keyboard.press('x'); // skip the opening
-    log('tee shot', JSON.stringify(await swing(0.95)));
-    await shot('3-tour');
+    // Tour Match Play on each course: at address, no TV graphic may cover the player's own HUD
+    for (const course of ['sn', 'lp', 'ff']) {
+      step = 'tour ' + course;
+      await fresh();
+      await page.click('#mCourse'); await page.waitForTimeout(T(400));
+      await page.click(`#sCourse .courseCard[data-v="${course}"]`);
+      await page.click('#sMode button[data-v="tour"]');
+      await page.fill('.pName[data-i="0"]', 'Ann'); await page.fill('.pName[data-i="1"]', 'Ben');
+      await page.click('#sStart'); await page.waitForTimeout(T(2000));
+      await page.keyboard.press('x'); // skip the opening
+      await until(() => ['aim', 'address'].includes(window.__game.state), null, 30000, 'the golfer at the ball');
+      if (await D(() => window.__game.state) !== 'address') { await page.keyboard.press('f'); await until(() => window.__game.state === 'address', null, 10000, 'address'); }
+      await page.waitForTimeout(T(800));
+      await shot(`3-tour-address-${course}`);
+      const bad = await D(tvOverlaps);
+      if (bad.length) errors.push(`${step}: at address, TV graphics over the player's HUD: ${bad.join(', ')}`);
+      else log('at address: nothing of the TV over the HUD');
+      if (course === 'ff') { log('tee shot', JSON.stringify(await swing(0.95))); await shot('3-tour'); }
+    }
   } catch (e) {
     errors.push(e.message);
   }

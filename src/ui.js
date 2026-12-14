@@ -78,7 +78,7 @@ export function showOptions(back) {
   <label><span>Graphics</span>${seg('oQuality', settings.quality, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</label>
   <label><span>Crowd (Tour Match Play)</span>${seg('oCrowd', settings.crowd || 'auto', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['auto', 'Auto']])}</label>
   <label><span>Caddy advice (Tour Match Play)</span>${seg('oCaddy', settings.caddyAdvice, [['off', 'Off'], ['basic', 'Basic'], ['pro', 'Pro']])}</label>
-  <label><span>TV graphics</span>${seg('oTvg', settings.tvGraphics || 'on', [['on', 'On'], ['minimal', 'Minimal']])}</label>
+  <label><span>TV graphics</span>${seg('oTvg', settings.tvGraphics || 'on', [['on', 'On'], ['minimal', 'Minimal'], ['replays', 'Replays only']])}</label>
   <label><span>Auto replays</span>${seg('oReplay', settings.autoReplays || 'auto', [['auto', 'Auto'], ['great', 'Great shots'], ['off', 'Off']])}</label>
   <label><span>Commentary voice (Tour Match Play)</span>${seg('oVoice', !!settings.commentaryVoice, [['false', 'Off'], ['true', 'On']])}</label>
   <label><span>Sound</span>${seg('oSound', settings.sound, [['true', 'On'], ['false', 'Off']])}</label>

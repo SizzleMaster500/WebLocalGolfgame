@@ -34,7 +34,7 @@ export const DEFAULTS = {
   controlHints: 'compact', // the control bar at the bottom: 'full' (everything), 'compact' (up to 5 for the moment), 'off' (H still lists them all)
   crowd: 'auto',            // Tour Match Play spectators: 'off', 'low' (~150), 'medium' (~400), 'high' (~800), 'auto'
   caddyAdvice: 'pro',       // Tour Match Play: your caddy's advice, 'off', 'basic' or 'pro' (the caddy walks with you either way)
-  tvGraphics: 'on',        // Tour Match Play TV graphics: on, or minimal (the score bug and the tracer only)
+  tvGraphics: 'on',        // Tour Match Play TV graphics: on; minimal (the score bug and the tracer); replays (only in replays and the opening)
   autoReplays: 'auto',      // replays of great shots by themselves: auto (on in Tour Match Play, off otherwise), great, off
   commentaryVoice: false,   // Tour Match Play: read the commentary aloud (the browser's own voices)
   drunkFx: 'on',            // drunk screen effects: 'on', 'subtle', 'off' (off keeps the tint but no wobble or sway)         // carts knock golfers over (online, the host's choice counts)      // the middle-finger emote (online, the host's choice counts)
