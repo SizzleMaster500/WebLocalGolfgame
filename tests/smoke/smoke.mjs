@@ -44,13 +44,17 @@ async function main() {
   const { chromium } = await loadPlaywright();
   const server = await serve(), url = `http://127.0.0.1:${server.address().port}/index.html`;
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: slow ? { width: 800, height: 450 } : { width: 1280, height: 720 } });
-  page.on('console', m => { if (m.type() === 'error') errors.push(`${step}: ${m.text()}`); });
-  page.on('pageerror', e => errors.push(`${step}: page error: ${e.message}`));
+  // each step gets a new page (a busy page can take a long time to navigate away from)
+  let page = null;
   const D = (f, a) => page.evaluate(f, a);
   const until = (f, a, ms, what) => page.waitForFunction(f, a, { timeout: T(ms), polling: 250 }).catch(() => { throw new Error(`${step}: timed out waiting for ${what}`); });
   const shot = name => page.screenshot({ path: path.join(OUT, name + '.png'), timeout: T(20000) }).catch(() => log('(no screenshot)'));
   const fresh = async () => {
+    if (page) await page.close().catch(() => {});
+    page = await browser.newPage({ viewport: slow ? { width: 800, height: 450 } : { width: 1280, height: 720 } });
+    page.setDefaultTimeout(T(30000)); page.setDefaultNavigationTimeout(T(30000));
+    page.on('console', m => { if (m.type() === 'error') errors.push(`${step}: ${m.text()}`); });
+    page.on('pageerror', e => errors.push(`${step}: page error: ${e.message}`));
     await page.goto(url); await page.waitForTimeout(T(1500));
     await D(() => { localStorage.clear(); localStorage.setItem('fairway-friends-settings-v2', JSON.stringify({ quality: 'low', sound: false, crowd: 'low' })); });
     await page.reload(); await until(() => !!document.getElementById('mCourse'), null, 20000, 'the menu');

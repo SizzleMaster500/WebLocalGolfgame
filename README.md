@@ -26,14 +26,20 @@ You need Python 3, which you already have. The game must be served by a web serv
 3. Open <http://localhost:8000> in Chrome, Edge, Firefox or Safari.
 4. Press `Ctrl+C` in the terminal to stop the server.
 
-## Run the physics tests
+## Run the tests
 
 You need Node.js 18 or newer (from nodejs.org). In this folder, run:
 ```
-node --test
+npm test
 ```
-(Node finds every `tests/*.test.mjs` file by itself.)
+(It runs every `tests/*.mjs` file.)
 The tests check every club's carry, roll on flat ground, rough and sand penalties, hooks and slices, wind, putt distance, holing a putt (plus lip-outs and misses), the break on a sloping green, water, trees, and that the same random seed always gives the same shot. The rules tests check the par and stroke indexes, stroke play, Stableford and match play scoring, the order of play and honours, gimmes and the double-par limit, the water, out-of-bounds and unplayable drops, and that every hole's tees, green and pins are in the right place.
+
+There is also a browser smoke test that plays a range swing, two tee shots in a 2-player round and one Tour shot in a real (headless) browser, and fails on any error in the page. It needs Playwright (`npm install`, then `npx playwright install chromium` once):
+```
+npm run smoke
+```
+Screenshots go to `tests/smoke/out/`. On a computer without a graphics card, run it with `SMOKE_SLOW=1` (more time for everything).
 
 ## Put it on GitHub Pages
 
@@ -230,7 +236,16 @@ src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees,
 src/course/rules.js     scoring (stroke, Stableford, match), order of play, gimmes, penalty drops
 src/course/collide.js   golfers, carts and tree trunks bumping into each other (ground plane only)
 src/course/roundState.js the rules of a round as state: whose turn, every ball, the phase (the host owns it)
-src/course/play.js      a round: shows the state, walking, carts, fast travel, rangefinder, saving
+src/course/play.js      a round: builds the round's shared state, wires the parts below together, the frame and camera
+src/course/players.js   the golfers, whose turn it is, who controls whom      (the parts of a round,
+src/course/turns.js     starting a round, holes, the flyover, showing the state  each moved out of play.js
+src/course/shots.js     a shot being struck and finishing, the end of a hole    and installed by it)
+src/course/courseNet.js online: hosting, joining, the messages, presence
+src/course/cartsFrame.js walking, the carts and fast travel
+src/course/drinks.js, emotes.js  the beer, the beer cart and VOLT; the emotes
+src/course/tourFrame.js Tour Match Play each frame: crowd, caddies, the TV, the ceremony
+src/course/hud.js, input.js  the HUD and hole map; the keys and the mouse
+src/course/playShared.js constants the parts share (save keys, walking speeds, emotes)
 src/course/showState.js what the screen shows after a shot: the result held back until the ball stops
 src/course/beerCart.js  the beer cart's brain: pottering, stopping for players, calls, waiting (the host runs it)
 src/course/cartDrive.js how a cart moves, and the self-driving: looking ahead, three-point turns, getting unstuck
@@ -256,7 +271,8 @@ src/render/greenRead.js green reading: the rolling balls with tails (shared by t
 src/render/*.js         sky, terrain shader, grass, trees, range props, ball-picker, holes, golf cart, water, ball and tracer, aim lines
 lib/three/              three.js r187 and the addons used (vendored, not loaded from a CDN)
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
-tests/                  physics, rules, swing, collision, beer cart, VOLT, self-driving cart and match play tests
+tests/smoke/            (npm run smoke) the browser smoke test
+tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart and match play tests
 prototype/              the original single-file prototype
 ```
 
