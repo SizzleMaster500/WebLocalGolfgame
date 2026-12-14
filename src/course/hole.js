@@ -56,7 +56,7 @@ function profile(points, s) {
 
 // Rounds off the corners of a centre line (Chaikin's method), keeping the tee and green ends,
 // so doglegs are smooth curves rather than sharp corners.
-function roundCorners(path, iterations = 2) {
+export function roundCorners(path, iterations = 2) {
   let p = path;
   for (let k = 0; k < iterations; k++) {
     const out = [p[0]];
@@ -71,32 +71,69 @@ function roundCorners(path, iterations = 2) {
   return p;
 }
 
+// The alpine course's rise and fall: straight lines between the [s, h] points (so a slope is the grade
+// written down, never 1.5 times it as with the smooth curve above), with the corners rounded off over
+// about 30 m. Returns h(s).
+function gradeProfile(points, s0, s1) {
+  const lin = s => {
+    if (s <= points[0][0]) return points[0][1];
+    for (let i = 0; i < points.length - 1; i++) { const a = points[i], b = points[i + 1]; if (s <= b[0]) return a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0]); }
+    return points[points.length - 1][1];
+  };
+  const n = Math.ceil(s1 - s0) + 1, R = 8;
+  let t = Float64Array.from({ length: n }, (_, i) => lin(s0 + i));
+  for (let pass = 0; pass < 2; pass++) { // two box blurs (about 30 m wide in all)
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let k = -R; k <= R; k++) { const j = Math.min(n - 1, Math.max(0, i + k)); a += t[j]; c++; } out[i] = a / c; }
+    t = out;
+  }
+  return s => { const f = Math.min(n - 1, Math.max(0, s - s0)), i = Math.min(n - 2, Math.floor(f)); return lerp(t[i], t[i + 1], f - i); };
+}
+
 export function buildHoleWorld(def, opts = {}) {
-  const pts = roundCorners(def.path), cum = cumulative(pts), L = cum[cum.length - 1];
+  const pts = roundCorners(def.path, def.round || 2), cum = cumulative(pts), L = cum[cum.length - 1];
   const rnd = mulberry32(1000 + (def.n + (def.seed || 0)) * 7919); // seed: another course's hole 1 gets its own trees
   const p = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
   const fw = def.fw, rough = def.rough ?? DEFAULT_ROUGH;
   const info = (x, z) => polyInfo(pts, cum, x, z);
-  const fwHalf = s => fw / 2 * (1 + 0.09 * Math.sin(s * 0.031 + p[0]) + 0.05 * Math.sin(s * 0.077 + p[1]));
+  const isAlp = def.theme === 'alpine';
+  // the alpine course sets its fairway's width along the hole ([s, width] points: narrower in the landing area)
+  const fwHalf = isAlp && def.fwProfile ? s => profile(def.fwProfile, s) / 2 * (1 + 0.025 * Math.sin(s * 0.043 + p[0]))
+    : s => fw / 2 * (1 + 0.09 * Math.sin(s * 0.031 + p[0]) + 0.05 * Math.sin(s * 0.077 + p[1]));
 
   // ---- the alpine course's extras (plateau.js): which side the valley falls away to, the chapel's
   // knoll behind the green, the cows' field (kept clear of trees). Nothing here on the other courses.
-  const isAlp = def.theme === 'alpine';
   const valley = isAlp ? (def.valley ?? (def.hill ? -Math.sign(def.hill) : (def.n % 2 ? 1 : -1))) : 0; // +1: to the right
   const side2 = (q, o, S) => ({ x: q.x - q.dz * o * S, z: q.z + q.dx * o * S });
   let chapelSpot = null, cowField = null;
-  if (isAlp && def.chapel) { const q = pointOn(pts, cum, L); const nearClub = def.club === 'green', c = side2(q, nearClub ? 82 : 30, -valley), b = nearClub ? 28 : 60; chapelSpot = { x: c.x + q.dx * b, z: c.z + q.dz * b, r: 34, h: 6 }; } // (clear of a clubhouse behind the green)
+  if (isAlp && def.chapel) { const q = pointOn(pts, cum, L); const nearClub = def.club === 'green', c = side2(q, nearClub ? 82 : 30, -valley), b = nearClub ? 28 : 60; chapelSpot = { x: c.x + q.dx * b, z: c.z + q.dz * b, r: 34, h: 3 }; } // (clear of a clubhouse behind the green)
   if (isAlp && def.cows) { const S = def.cows === 'left' ? -1 : 1, d0 = fw / 2 + (def.rough ?? DEFAULT_ROUGH) + (def.ob ? 9 : 24); cowField = { side: S, d0, d1: d0 + 44, s0: 18, s1: L - 12 }; }
 
   // gentle rolling ground, the hole's own rise and fall, and banks rising either side of it
-  const hRoll = (x, z) => 1.4 * Math.sin(x * 0.019 + p[0]) * Math.cos(z * 0.015 + p[1]) + 0.6 * Math.sin((x * 0.7 + z) * 0.03 + p[2]) + 0.3 * Math.sin(x * 0.05 + p[1]) * Math.sin(z * 0.045 + p[3]);
+  const rollK = isAlp ? 0.35 : 1; // the plateau: only a gentle roll
+  const elevAt = isAlp ? gradeProfile(def.elev || [[0, 0]], -def.tees.back - 200, L + 250) : s => profile(def.elev, s);
+  const hRoll0 = (x, z) => 1.4 * Math.sin(x * 0.019 + p[0]) * Math.cos(z * 0.015 + p[1]) + 0.6 * Math.sin((x * 0.7 + z) * 0.03 + p[2]) + 0.3 * Math.sin(x * 0.05 + p[1]) * Math.sin(z * 0.045 + p[3]);
+  const hRoll = rollK === 1 ? hRoll0 : (x, z) => rollK * hRoll0(x, z);
+  // (alpine) how far across from the centre line, carried straight on past the tee and the green (info's d
+  // is the distance to the line's end there, which would ring the tee with banks)
+  const e0 = pts[0], e1 = pts[pts.length - 1], dEnd = (() => { const a = pts[pts.length - 2], l = Math.hypot(e1[0] - a[0], e1[1] - a[1]) || 1; return { x: (e1[0] - a[0]) / l, z: (e1[1] - a[1]) / l }; })();
+  const dStart = { x: (pts[1][0] - e0[0]) / cum[1], z: (pts[1][1] - e0[1]) / cum[1] };
+  const across = (x, z, I) => I.s < 0 ? Math.abs((x - e0[0]) * dStart.z - (z - e0[1]) * dStart.x) : I.s > L ? Math.abs((x - e1[0]) * dEnd.z - (z - e1[1]) * dEnd.x) : I.d;
   function base(x, z, I = info(x, z)) {
-    let h = hRoll(x, z) + profile(def.elev, I.s);
-    h += 5 * smooth(fw / 2 + rough + 15, fw / 2 + rough + 110, I.d) * (0.7 + 0.3 * Math.sin(I.s * 0.02 + p[3]));
+    let h = hRoll(x, z) + elevAt(I.s);
+    const dd = isAlp ? across(x, z, I) : I.d;
+    h += 5 * smooth(fw / 2 + rough + 15, fw / 2 + rough + 110, dd) * (0.7 + 0.3 * Math.sin(I.s * 0.02 + p[3]));
     // a hole along a hillside (alpine): the ground rises to one side, gently across the fairway's edges
     // and more steeply further out (hill: the rise per metre; + to the right of the hole, - to the left)
     if (chapelSpot) h += chapelSpot.h * (1 - smooth(0, chapelSpot.r, Math.hypot(x - chapelSpot.x, z - chapelSpot.z)));
-    if (def.hill) { const out = Math.max(0, I.d - fw * 0.3); h += def.hill * I.side * (Math.min(out, 60) + 0.6 * Math.max(0, Math.min(out, 260) - 60)); }
+    if (def.hill && !isAlp) { const out = Math.max(0, I.d - fw * 0.3); h += def.hill * I.side * (Math.min(out, 60) + 0.6 * Math.max(0, Math.min(out, 260) - 60)); }
+    // the plateau: the fairway itself stays level across; the rough leans at most 4% (hill, capped), and the
+    // ground only steepens towards the mountains or the valley well out behind the trees (over 60 m out)
+    if (isAlp) {
+      const hill = clamp(def.hill || 0, -0.04, 0.04), u = dd - fwHalf(I.s), sgn = I.side * (hill ? Math.sign(hill) : valley > 0 ? -1 : 1);
+      if (hill && u > 0) h += hill * I.side * (u < 8 ? u * u / 16 : u - 4);
+      const w = dd - 62; if (w > 0) h += 0.14 * sgn * (w < 25 ? w * w / 50 : w - 12.5);
+    }
     return h;
   }
 
@@ -127,14 +164,20 @@ export function buildHoleWorld(def, opts = {}) {
     const a = Math.atan2(z - green.z, x - green.x);
     return ellipseDist(green, x, z) - G.r * (0.05 * Math.sin(3 * a + lob[0]) + 0.035 * Math.sin(5 * a + lob[1]));
   };
-  green.y = base(green.x, green.z) + 0.45;
+  green.y = base(green.x, green.z) + (G.raise ?? 0.45);
+  // the approach direction (towards the back of the green), for a false front
+  const apD = (() => { const a = pointOn(pts, cum, Math.max(0, L - 30)), dx = green.x - a.x, dz = green.z - a.z, l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l }; })();
   const gSlope = G.slope || [0, 0];
   function greenH(x, z) {
-    let h = green.y + gSlope[0] * (x - green.x) + gSlope[1] * (z - green.z) + 0.05 * Math.sin(x * 0.33 + p[1]) * Math.cos(z * 0.29 + p[2]);
+    let h = green.y + gSlope[0] * (x - green.x) + gSlope[1] * (z - green.z) + (isAlp ? 0.03 : 0.05) * Math.sin(x * 0.33 + p[1]) * Math.cos(z * 0.29 + p[2]);
     // a gentle step between two tiers, a little behind the middle so no pin sits on the slope
     if (G.tier) { const t = G.tier, k = (x - green.x) * t.dir[0] + (z - green.z) * t.dir[1] - green.rz * 0.22; h += t.h * smooth(-4.5, 4.5, k); }
+    // a false front: the front of the green falls back towards the fairway (a ball a little short rolls off)
+    if (G.falseFront) { const a = (x - green.x) * apD.x + (z - green.z) * apD.z + green.r * 0.3; if (a < 0) h += 0.016 * a; }
     return h;
   }
+  // on a tier's ramp (the step between two levels of the green), for the course tests
+  const greenRamp = (x, z) => { if (!G.tier) return false; const t = G.tier, k = (x - green.x) * t.dir[0] + (z - green.z) * t.dir[1] - green.rz * 0.22; return Math.abs(k) < 4.5; };
   // three hole positions: front left, back right and middle (turned and stretched with the green)
   const pinsLocal = def.pins || [[-0.42, 0.38], [0.4, -0.4], [0.06, -0.02]]; // (a hole can set its own, e.g. all on the top tier)
   const pins = pinsLocal.map(([u, v]) => {
@@ -152,8 +195,14 @@ export function buildHoleWorld(def, opts = {}) {
   const ponds = [], creeks = [];
   for (const w of def.water || []) {
     if (w.creek) {
-      const cc = cumulative(w.creek);
-      creeks.push({ pts: w.creek, cum: cc, w: w.w, levels: w.creek.map(([x, z]) => base(x, z) - 0.9) });
+      // (alpine: a point every 5 m, so the water follows the ground all the way and its banks stay low)
+      const cp = !isAlp ? w.creek : w.creek.flatMap((a, i) => { if (i === 0) return [a]; const b0 = w.creek[i - 1], n = Math.max(1, Math.ceil(Math.hypot(a[0] - b0[0], a[1] - b0[1]) / 5)); return Array.from({ length: n }, (_, k) => [lerp(b0[0], a[0], (k + 1) / n), lerp(b0[1], a[1], (k + 1) / n)]); });
+      const cc = cumulative(cp);
+      creeks.push({ pts: cp, cum: cc, w: w.w, levels: cp.map(([x, z]) => base(x, z) - 0.9) });
+    } else if (isAlp) {
+      let lo = Infinity; const c = Math.cos(w.rot || 0), sn = Math.sin(w.rot || 0), rx = w.rx ?? w.r, rz = w.rz ?? w.r;
+      for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, lx = Math.cos(a) * rx, lz = Math.sin(a) * rz; lo = Math.min(lo, base(w.x + lx * c - lz * sn, w.z + lx * sn + lz * c)); }
+      ponds.push(Object.assign({}, w, { level: lo - 0.45 }));
     } else ponds.push(Object.assign({}, w, { level: base(w.x, w.z) - 0.55 }));
   }
   if (def.island) ponds.push({ x: green.x, z: green.z, r: def.island.r, level: green.y - 1.05, island: true });
@@ -187,11 +236,12 @@ export function buildHoleWorld(def, opts = {}) {
   function height(x, z) {
     const I = info(x, z);
     let h = base(x, z, I);
-    for (const t of teeList) { const d = teeDist(t, x, z); if (d < 5) h = lerp(h, t.y, smooth(5, 0.3, d)); }
+    if (!isAlp) { for (const t of teeList) { const d = teeDist(t, x, z); if (d < 5) h = lerp(h, t.y, smooth(5, 0.3, d)); } }
+    else { let bt = null, bd = 5; for (const t of teeList) { const d = teeDist(t, x, z); if (d < bd) { bd = d; bt = t; } } if (bt) h = lerp(h, bt.y, smooth(5, 0.3, bd)); } // (each pad level: the nearest tee only)
     if (clubPad) { const d = Math.hypot(x - clubPad.x, z - clubPad.z) - clubPad.r; if (d < 10) h = lerp(h, clubhouse.y, smooth(10, 0, d)); }
     if (puttingGreen) { const d = ellipseDist(puttingGreen, x, z); if (d < 6) h = lerp(h, puttingGreen.y + 0.02 * (x - puttingGreen.x), smooth(6, -0.5, d)); }
-    const gd = greenDist(x, z);
-    if (gd < 9) h = lerp(h, greenH(x, z), smooth(9, -0.4, gd));
+    const gd = greenDist(x, z), gb = isAlp ? 11.5 : 9; // (alpine: a longer bank up to the raised green)
+    if (gd < gb) h = lerp(h, greenH(x, z), smooth(gb, -0.4, gd));
     // hazards shape the ground around the green, never the putting surface itself
     const keep = smooth(0, 1.2, gd), hGreen = h;
     for (const b of bunkers) {
@@ -256,12 +306,12 @@ export function buildHoleWorld(def, opts = {}) {
   const normal = (x, z) => { const q = grad(x, z), l = Math.hypot(q[0], 1, q[1]); return [-q[0] / l, 1 / l, -q[1] / l]; };
 
   // ---- cart path: along one side of the hole, then round behind the green ----
-  const cs = def.cart || 1, cartOff = fw / 2 + rough * 0.6 + 5;
+  const cs = def.cart || 1, cartOff = isAlp ? null : fw / 2 + rough * 0.6 + 5; // (alpine: just outside the rough, before the trees)
   const cartPath = [];
   for (let s = -def.tees.back - 12; s <= L + 6; s += 8) {
     const q = s <= 0 ? { x: d0.x * s, z: d0.z * s, dx: d0.x, dz: d0.z } : pointOn(pts, cum, s);
     // the path starts beside the tees (so the carts are parked close by), then moves out along the rough
-    let off = lerp(10, cartOff, smooth(5, 70, s)) + 2 * Math.sin(s * 0.02 + p[2]);
+    let off = lerp(10, cartOff ?? fwHalf(Math.max(s, 0)) + rough + 3, smooth(5, 70, s)) + 2 * Math.sin(s * 0.02 + p[2]);
     // swing wide around the green, the tees and any bunker near the path
     off = Math.max(off, s > L - G.r * 2 ? G.r * 1.6 + 6 : 0);
     let x = q.x - q.dz * off * cs, z = q.z + q.dx * off * cs;
@@ -317,7 +367,7 @@ export function buildHoleWorld(def, opts = {}) {
     const I = info(x, z);
     if (cowField && I.side === cowField.side && I.d > cowField.d0 - 5 && I.d < cowField.d1 + 5 && I.s > cowField.s0 - 5 && I.s < cowField.s1 + 5) return;
     if (chapelSpot && Math.hypot(x - chapelSpot.x, z - chapelSpot.z) < 16) return;
-    if (!force && I.d < fw / 2 + rough * 0.7 && I.s > -10 && I.s < L + 10) return; // keep the rough playable
+    if (!force && I.d < (isAlp ? fwHalf(Math.max(0, I.s)) + rough : fw / 2 + rough * 0.7) && I.s > -10 && I.s < L + 10) return; // keep the rough playable
     if (!force && I.s < 25 && I.s > -def.tees.back - 15 && I.d < fw / 2 + rough + 6) return; // clear around the tees
     const r = rnd(), sc = 0.8 + rnd() * 0.6;
     // the mountains: larches (some turning gold), dark spruces and squat mountain pines; else parkland
@@ -328,13 +378,29 @@ export function buildHoleWorld(def, opts = {}) {
     trees.push(t);
   }
   const dens = def.treeDensity || 1;
+  if (isAlp) {
+    // tree lines: 2-4 rows deep (def.treeRows, 3) just outside the rough, larches, spruces and pines, a few
+    // metres apart with few gaps (on the cart path's side they start beyond the path), so a ball 20 m off
+    // line is in the trees; and a gap now and then on the path's side for the carts
+    const rows = def.treeRows || 3;
+    for (const side of [-1, 1]) {
+      const extra = side === cs ? 8 : 0;
+      for (let r = 0; r < rows; r++) for (let s = -def.tees.back - 20 + r * 2.6; s < L + 25; s += 4.6 + rnd() * 2.2) {
+        if (rnd() < 0.05) continue;
+        if (side === cs && ((s + 400) % 70) < 9) continue; // a way through for the carts
+        const sc = Math.max(0, Math.min(L, s)), q = pointOn(pts, cum, sc), ex = s > L ? s - L : s < 0 ? s : 0;
+        const o = fwHalf(Math.max(0, sc)) + rough + 1.8 + extra + r * 4 + (rnd() - 0.5) * 1.6;
+        addTree(q.x + q.dx * ex - q.dz * o * side, q.z + q.dz * ex + q.dx * o * side);
+      }
+    }
+  }
   for (let s = -def.tees.back - 30; s < L + 60; s += (7 + rnd() * 8) / dens) {
     const q = s <= 0 ? { x: d0.x * s, z: d0.z * s, dx: d0.x, dz: d0.z } : pointOn(pts, cum, Math.min(L, s));
     const ex = s > L ? s - L : 0, qx = q.x + q.dx * ex, qz = q.z + q.dz * ex;
     for (const side of [-1, 1]) {
       if (rnd() < 0.25 / dens) continue;
       const o1 = fw / 2 + rough + 2 + rnd() * 14;
-      addTree(qx - q.dz * o1 * side, qz + q.dx * o1 * side);
+      if (!isAlp) addTree(qx - q.dz * o1 * side, qz + q.dx * o1 * side); // (alpine: the tree lines above)
       for (let k = 0; k < 2; k++) if (rnd() < 0.7) { const o2 = fw / 2 + rough + 16 + rnd() * 55; addTree(qx - q.dz * o2 * side, qz + q.dx * o2 * side); }
     }
   }
@@ -373,7 +439,7 @@ export function buildHoleWorld(def, opts = {}) {
   const world = {
     kind: 'hole', theme: def.theme || 'parkland', def, n: def.n, name: def.name, par: def.par, si: def.si, L, altitude: opts.altitude ?? def.altitude ?? 0, // (metres above the sea: thinner air, physics.js)
     valley, chapelSpot, cowField,
-    height, surf, grad, normal, stripeAngle, greenDist, waterAt, info,
+    height, surf, grad, normal, stripeAngle, greenDist, waterAt, info, fwHalf, greenRamp, rough,
     trees, scenery: { trees, bushes, rocks }, bounds,
     tees, green, pins, ponds, creeks, bunkers, cartPath, cartLine, pathDist: (x, z) => pathDist(x, z), clubhouse, puttingGreen, obStakes, hazards,
     cupX: pins[0].x, cupZ: pins[0].z, pinIdx: 0,

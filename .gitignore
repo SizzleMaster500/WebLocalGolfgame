@@ -3,3 +3,4 @@ node_modules/
 *.log
 .artifact/
 tests/smoke/out/
+tests/out/
