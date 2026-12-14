@@ -78,6 +78,26 @@ export function createWorld(container, qualityName) {
   return world;
 }
 
+// The light of a course: the alpine course (1,500 m up) has a stronger sun, a deeper blue sky, sharper
+// shadows and clearer air close by. Everything else keeps the parkland light it had.
+const THEMES = {
+  parkland: { turbidity: 3.2, rayleigh: 1.25, mie: 0.004, clouds: 0.38, sun: 2.9, hemi: 1.75, fogNear: 180, fogFar: 1500, fog: 0xc4d8e6, shadow: 1, exposure: 0.62 },
+  alpine: { turbidity: 1.6, rayleigh: 0.62, mie: 0.0025, clouds: 0.22, sun: 3.5, hemi: 1.45, fogNear: 600, fogFar: 4200, fog: 0xb9d0e8, shadow: 0.55, exposure: 0.6 },
+};
+export function setSceneTheme(world, theme) {
+  const T = THEMES[theme] || THEMES.parkland;
+  if (world.theme === (THEMES[theme] ? theme : 'parkland')) return;
+  world.theme = THEMES[theme] ? theme : 'parkland';
+  const u = world.sky.material.uniforms;
+  u.turbidity.value = T.turbidity; u.rayleigh.value = T.rayleigh; u.mieCoefficient.value = T.mie;
+  if (u.cloudCoverage) u.cloudCoverage.value = T.clouds;
+  world.sun.intensity = T.sun; world.hemi.intensity = T.hemi;
+  world.scene.fog.near = T.fogNear; world.scene.fog.far = T.fogFar; world.scene.fog.color.setHex(T.fog);
+  world.renderer.toneMappingExposure = T.exposure;
+  world.shadowSharp = T.shadow;
+  applyQuality(world, world.qualityName);
+}
+
 export function applyQuality(world, name) {
   const q = qualityOf(world, name);
   world.quality = q; world.qualityName = name;
@@ -88,7 +108,7 @@ export function applyQuality(world, name) {
     s.mapSize.set(q.shadowSize, q.shadowSize);
     if (s.map) { s.map.dispose(); s.map = null; }
   }
-  s.radius = q.shadowRadius;
+  s.radius = q.shadowRadius * (world.shadowSharp || 1);
   const c = s.camera, r = q.shadowRange;
   c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 1; c.far = 600; c.updateProjectionMatrix();
 }

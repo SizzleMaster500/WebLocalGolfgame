@@ -55,6 +55,7 @@ export function createTerrainMaterial(splat, opts = {}) {
     uCup: { value: new THREE.Vector3(0, 0, 0) },
     uMatColor: { value: new THREE.Color().setRGB(...(opts.matColor || [0.22, 0.50, 0.20])) }, // shader colour (linear)
     uGreenTex: { value: greenPlaceholder() }, uGreenMeanLum: { value: 1 },
+    uDry: { value: opts.dry || 0 }, // 1 on the alpine course: drier, yellower rough
   };
   loadGreenTexture(uniforms);
   mat.userData.uniforms = uniforms;
@@ -74,6 +75,7 @@ uniform vec3 uMatColor;
 uniform float uGreenChecker;
 uniform sampler2D uGreenTex; // the cut-grass photo (assets/textures/green-grass.jpg)
 uniform float uGreenMeanLum;
+uniform float uDry;
 uniform vec3 uCup; // x, z and radius of the hole cut in the green (radius 0: no hole)
 // soft 0/1 bands: a mowing pattern with blurred edges (soft: how wide the blend is, 0..0.5)
 float softBand(float v, float w, float soft) {
@@ -132,6 +134,7 @@ vec3 cFringe = vec3(0.27, 0.47, 0.12) * (0.92 + 0.14 * nF.r) * (1.0 + (gDetail -
 // rough: deep green with dry tan patches
 vec3 cRough = mix(vec3(0.17, 0.38, 0.10), vec3(0.25, 0.47, 0.12), nM.g);
 cRough = mix(cRough, vec3(0.55, 0.52, 0.27), smoothstep(0.58, 0.8, nL.b) * 0.55);
+cRough = mix(cRough, mix(vec3(0.36, 0.44, 0.15), vec3(0.62, 0.56, 0.28), smoothstep(0.3, 0.75, nL.b)), uDry * 0.85);
 cRough *= 0.78 + 0.4 * nF.r;
 vec3 cOb = cRough * vec3(0.92, 0.95, 0.85);
 // sand
@@ -153,13 +156,14 @@ diffuseColor.rgb *= col;
   return mat;
 }
 
-function gridGeometry(world, minX, maxX, minZ, maxZ, step, skip, sink) {
+function gridGeometry(world, minX, maxX, minZ, maxZ, step, skip, sink, lift) {
   const nx = Math.ceil((maxX - minX) / step) + 1, nz = Math.ceil((maxZ - minZ) / step) + 1;
   const pos = new Float32Array(nx * nz * 3);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = minX + i * step, z = minZ + j * step, k = (j * nx + i) * 3;
     let y = world.height(x, z);
     if (sink && sink(x, z)) y -= 0.6;
+    if (lift) y += lift(x, z);
     pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
   }
   const idx = [];
@@ -188,12 +192,12 @@ export function buildTerrain(world, opts = {}) {
   const inner = new THREE.Mesh(innerGeo, mat);
   inner.receiveShadow = true;
   group.add(inner);
-  const R = opts.outer || 1100, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, os = 14;
+  const R = opts.outer || 1100, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, os = opts.outerStep || 14;
   const m = 2 * step;
   const inside = (x, z) => x > b.minX + m && x < b.maxX - m && z > b.minZ + m && z < b.maxZ - m;
   const outerGeo = gridGeometry(world, cx - R, cx + R, cz - R, cz + R, os,
     (x0, z0, x1, z1) => x0 > b.minX + m && x1 < b.maxX - m && z0 > b.minZ + m && z1 < b.maxZ - m,
-    inside);
+    inside, opts.outerLift); // (outerLift: the alpine course's valley and mountainside, alpineProps.js)
   const outer = new THREE.Mesh(outerGeo, mat);
   outer.receiveShadow = true;
   group.add(outer);

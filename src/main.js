@@ -7,11 +7,11 @@ import { setFavicon } from './render/logo.js';
 import { DrunkFx } from './render/drunkFx.js';
 import * as THREE from 'three';
 import { settings, setSetting, onSettingsChange } from './settings.js';
-import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById, CUP_R } from './physics.js';
+import { carryAt, lieFactor, simulateShot, samplePath, mulberry32, SURF, PUTT_MAX, clubById, CUP_R, altitudeCarry } from './physics.js';
 import { getBag } from './bag.js';
 import { fmtDist, fmtShort, toUnits } from './units.js';
 import { buildRangeWorld, bayX, MY_BAY, TARGETS, BOARD_YARDS, BOARD_METRES } from './range.js';
-import { createWorld, applyQuality, updateWorld, buildHorizon, autoQuality } from './render/scene.js';
+import { createWorld, applyQuality, updateWorld, buildHorizon, autoQuality, setSceneTheme } from './render/scene.js';
 import { buildTerrain } from './render/terrainMesh.js';
 import { GrassField } from './render/grass.js';
 import { buildVegetation } from './render/vegetation.js';
@@ -449,7 +449,7 @@ function finishShotIfNeeded() {
 }
 
 // ---------- HUD ----------
-function lieMul(c) { return lieFactor(game.lie, c); }
+function lieMul(c) { return lieFactor(game.lie, c) * altitudeCarry(c, world.altitude || 0); } // (and the thin air on a mountain course)
 function refreshHUD() {
   const c = club();
   UI.renderClub(c, game.lie, lieMul(c));
@@ -462,7 +462,7 @@ function refreshHUD() {
     <span class="dot" style="background:${settings.color}"></span> <b>${UI.esc(settings.name)}</b> &middot; ${game.shots.length ? game.shots.length + ' shot' + (game.shots.length > 1 ? 's' : '') + ' on the map' : 'unlimited balls'}<br>
     ${t ? `Aiming at the <b>${t.t.name.toLowerCase()} flag</b>: <b>${fmtDist(t.dist, { round: true })}</b>` : 'Aim with <b>&larr;</b> <b>&rarr;</b>'}`;
   }
-  $('lieInfo').innerHTML = `Lie: <b>${SURF[game.lie] ? SURF[game.lie].name : game.lie}</b>${lieMul(c) < 1 && !c.putter ? ` (&minus;${Math.round((1 - lieMul(c)) * 100)}% distance)` : ''}${game.teed ? ' &middot; teed up' : ''}`;
+  $('lieInfo').innerHTML = `Lie: <b>${SURF[game.lie] ? SURF[game.lie].name : game.lie}</b>${lieFactor(game.lie, c) < 1 && !c.putter ? ` (&minus;${Math.round((1 - lieFactor(game.lie, c)) * 100)}% distance)` : ''}${game.teed ? ' &middot; teed up' : ''}`;
   UI.setupSwingPanel(game.handed, settings.swingStyle === 'vertical');
   if (game.state === 'aim' || (game.state === 'address' && !swing.swinging)) UI.updateSwingPanel(null, swingIdleText(), { live: false, mode: game.state === 'aim' ? 'behind' : inputMode() });
   $('btnUnits').textContent = settings.units === 'metres' ? 'm' : 'yd';
@@ -673,7 +673,7 @@ function showMenu() {
   }
 }
 // Switch the engine to another world (the range, or a hole), and to the golfer and ball being played
-function setWorld(w) { world = w; }
+function setWorld(w) { world = w; setSceneTheme(W, w && w.theme); } // (the alpine course has its own light)
 function setActor(g, b, handed, color, trail) { golfer = g; ball = b; game.handed = handed; game.color = color; game.trail = trail || color; pathKey = ''; }
 function showRange(on) { if (!on) sg.reset(); rangeRoot.visible = on; grass.setEnabled(on); rangeGolfer.root.visible = on; rangeBall.setVisible(on); $('dispersion').classList.toggle('hidden', !on); }
 

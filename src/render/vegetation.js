@@ -8,6 +8,9 @@ const PALETTE = {
   oak: [0x4c8a37, 0x5b9a3e, 0x3e7832, 0x69a646, 0x4f8f45],
   birch: [0x86b84a, 0x97c65a, 0x7aac42],
   autumn: [0xe0782a, 0xd65a1e, 0xe8a23a, 0xc9452a, 0xf0b440],
+  larch: [0x8fbf5a, 0x9ccb66, 0x82b54e, 0xa6cf72],      // soft, light green
+  larchGold: [0xe0b23a, 0xd99a2b, 0xeac24e, 0xc98a26], // turning in autumn
+  spruce: [0x2b5a3a, 0x325f3c, 0x284f36, 0x366844],    // dark
   bush: [0x3d7a30, 0x4b8a36, 0x356b2c, 0x5a963e],
   rock: [0x8c8f8a, 0x7b7f7c, 0x9a9890, 0x6f746f],
 };
@@ -46,6 +49,20 @@ function treeGeometries() {
         placed(ico, -0.4, 4.2, 1.5, 1.4, 1.2, 1.4, 0.3),
       ]),
     },
+    // the mountains (Le Plateau): a slender soft larch, a tall dark spruce in tiers
+    larch: {
+      trunk: placed(new THREE.CylinderGeometry(0.12, 0.24, 3.2, 6), 0, 1.6, 0),
+      canopy: merge([
+        placed(new THREE.ConeGeometry(2.1, 1, 8, 1), 0, 3.2, 0, 1, 3.0, 1),
+        placed(new THREE.ConeGeometry(1.7, 1, 8, 1), 0, 4.6, 0, 1, 2.8, 1, 0.3),
+        placed(new THREE.ConeGeometry(1.15, 1, 8, 1), 0, 6.1, 0, 1, 2.6, 1, 0.7),
+        placed(new THREE.ConeGeometry(0.6, 1, 6, 1), 0, 7.4, 0, 1, 1.8, 1, 1.1),
+      ]),
+    },
+    spruce: {
+      trunk: placed(new THREE.CylinderGeometry(0.14, 0.26, 2.0, 6), 0, 1.0, 0),
+      canopy: merge([0, 1, 2, 3, 4].map(k => placed(cone(2.2 - k * 0.38), 0, 2.2 + k * 1.35, 0, 1, 2.4, 1, k * 0.5))),
+    },
     birch: {
       trunk: placed(new THREE.CylinderGeometry(0.1, 0.17, 5.6, 6), 0, 2.8, 0),
       canopy: merge([
@@ -79,13 +96,13 @@ export function buildVegetation(scene, scenery, world) {
     p.set(t.x, t.y - 0.1, t.z); s.set(t.s, t.s * (0.92 + t.shade * 0.2), t.s);
     m.compose(p, q, s);
   };
-  for (const type of ['pine', 'oak', 'birch']) {
+  for (const type of ['pine', 'oak', 'birch', 'larch', 'spruce']) {
     const list = scenery.trees.filter(t => t.type === type);
     if (!list.length) continue;
     const pal = PALETTE[type];
     group.add(instanced(G[type].trunk, trunkMat, list, treeMatrix, (t, c) => c.setHex(type === 'birch' ? 0xe9e5da : (t.shade < 0.5 ? 0x7d5634 : 0x6a482c))));
     group.add(instanced(G[type].canopy, canopyMat, list, treeMatrix, (t, c) => {
-      const usePal = (t.autumn && type !== 'pine') ? PALETTE.autumn : pal;
+      const usePal = type === 'larch' ? (t.autumn ? PALETTE.larchGold : pal) : type === 'spruce' ? pal : (t.autumn && type !== 'pine') ? PALETTE.autumn : pal;
       c.setHex(usePal[Math.floor(t.shade * 997) % usePal.length]);
       c.multiplyScalar(0.92 + (t.shade * 7 % 1) * 0.16);
     }));
@@ -103,7 +120,7 @@ export function buildVegetation(scene, scenery, world) {
   // fallen leaves under the broadleaf trees
   const rnd = mulberry32(55), leaves = [];
   for (const t of scenery.trees) {
-    if (t.type === 'pine') continue;
+    if (t.type === 'pine' || t.type === 'spruce' || t.type === 'larch') continue; // (needles: no fallen leaves)
     const n = t.autumn ? 40 : 10;
     for (let i = 0; i < n; i++) {
       const a = rnd() * 6.28, r = rnd() * 4.5 * t.s, x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r;

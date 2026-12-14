@@ -4,7 +4,7 @@ import { openLocker } from '../lockerRoom.js';
 import { settings, setSetting } from '../settings.js';
 import { fmtDist, toUnits, unitLabel, fmtCtp } from '../units.js';
 import { $, ov, esc, SHIRT_COLORS } from '../ui.js';
-import { COURSES, courseById, holeSets, holeSetChoices, holeNums, setupHoles, courseMapSVG, DEFAULT_COURSE, ctpHoleSets } from './courses.js';
+import { COURSES, courseById, holeSets, holeSetChoices, holeNums, setupHoles, courseMapSVG, DEFAULT_COURSE, ctpHoleSets, altitudeNote } from './courses.js';
 import { totals, toParText, matchStatus, stablefordPoints } from './rules.js';
 import { carryAt, lieFactor } from '../physics.js';
 import { VOLT_CHOICES, voltSetting } from './volt.js';
@@ -73,7 +73,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     ov(`<h2>${opts.online ? 'Host an online round' : 'Play a round'}</h2>
     <p class="small">${esc(course.name)} &middot; ${ctp ? `closest to the pin on hole${ctpNums.length > 1 ? 's' : ''} ${list(ctpNums)}` : `par ${parOf(S.holes)} &middot; ${fmtDist(lenOf(S.holes, tee), { round: true })} from the ${course.teeNames[tee].toLowerCase()} tees`}</p>
     <h3>Course</h3>
-    <div class="courseList" id="sCourse">${COURSES.map(c => `<button type="button" class="courseCard ${c.id === S.course ? 'on' : ''}" data-v="${c.id}">${courseMapSVG(c)}<b>${esc(c.name)}</b><span class="small">${c.holes.length} holes &middot; par ${c.par}</span></button>`).join('')}</div>
+    <div class="courseList" id="sCourse">${COURSES.map(c => `<button type="button" class="courseCard ${c.id === S.course ? 'on' : ''}" data-v="${c.id}">${courseMapSVG(c)}<b>${esc(c.name)}</b><span class="small">${c.holes.length} holes &middot; par ${c.par}</span>${c.altitude ? `<span class="small altNote">${esc(altitudeNote(c))}</span>` : ''}</button>`).join('')}</div>
     <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play'], ['ctp', 'Closest to the pin']])}
     ${ctp ? `<p class="small"><b>Closest to the pin challenge</b>: tee shots only, no putting. Each ball is measured where it stops; a ball off the green counts after every ball on it, and water or out of bounds is no score. A leaderboard after each hole; the winner has the smallest total of their best distances, or the most holes won. 1 to 6 players${opts.online ? ' (friends join from the link)' : ''}.</p>` : ''}
     ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the ${tee === 'championship' ? 'black championship' : 'back'} tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}

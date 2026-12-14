@@ -4,6 +4,8 @@
 // saved round, the head-to-head records and anything else that belongs to one course.
 import { HOLES, COURSE_NAME, TEE_NAMES } from './holes.js';
 import { SHORT_NINE, SHORT_NINE_NAME, SHORT_NINE_TEES, SHORT_NINE_CTP } from './shortNine.js';
+import { PLATEAU, PLATEAU_NAME, PLATEAU_TEES, PLATEAU_ALTITUDE } from './plateau.js';
+import { altitudeCarry, clubById } from '../physics.js';
 
 // tourTee: the tees Tour Match Play uses; walkOnly: no carts; crowdScale: the Tour crowd's size;
 // ctpHoles: the closest-to-the-pin holes (the side contest, and the holes of the challenge)
@@ -12,6 +14,8 @@ export const COURSES = [
     ctpHoles: HOLES.filter(h => h.par === 3).map(h => h.n) },
   { id: 'sn', name: SHORT_NINE_NAME, holes: SHORT_NINE, par: 27, theme: 'parkland', altitude: 0, teeNames: SHORT_NINE_TEES, tourTee: 'back',
     walkOnly: true, crowdScale: 0.5, ctpHoles: SHORT_NINE_CTP },
+  { id: 'lp', name: PLATEAU_NAME, holes: PLATEAU, par: 71, theme: 'alpine', altitude: PLATEAU_ALTITUDE, teeNames: PLATEAU_TEES, tourTee: 'championship',
+    ctpHoles: PLATEAU.filter(h => h.par === 3).map(h => h.n) },
 ];
 export const DEFAULT_COURSE = 'ff';
 
@@ -19,6 +23,11 @@ export const DEFAULT_COURSE = 'ff';
 export function courseById(id) { return COURSES.find(c => c.id === id) || COURSES[0]; }
 // the course a round's setup is played on
 export const courseOf = setup => courseById(setup && setup.course);
+// "Altitude 1,500 m: the ball flies about 7% further" (the 7 iron's gain, from the flight model), or ''
+export function altitudeNote(course) {
+  const a = course && course.altitude; if (!a) return '';
+  return `Altitude ${a.toLocaleString('en-GB')} m: the ball flies about ${Math.round((altitudeCarry(clubById('7i'), a) - 1) * 100)}% further`;
+}
 
 // Which holes a choice in the setup means. A nine-hole course only has 'full' (all of them).
 export function holeSets(course) {

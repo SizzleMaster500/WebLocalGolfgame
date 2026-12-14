@@ -14,7 +14,7 @@ import * as SFX from '../audio.js';
 import { createTourScene } from '../render/tourScene.js';
 import { openingLines, SPEAKERS, EVENT } from './commentary.js';
 import { freeSpot } from './collide.js';
-import { courseOf } from './courses.js';
+import { courseOf, altitudeNote } from './courses.js';
 import { NEAR_BALL, ORD, $ } from './playShared.js';
 
 export function installTurns(X) {
@@ -151,7 +151,7 @@ export function installTurns(X) {
     renderBalls();
     E.refreshHUD();
     const n = C.R.holeIdx + 1, total = RS.holeCount(C.R), sd = RS.isSuddenDeath(C.R);
-    const banner = `<div class="bn">Hole ${def.n}<small>${sd ? 'Sudden death' : `${n} of ${total}`}</small></div>${tourOn() ? `<div class="bs tourSt">${UI.esc(RS.matchNow(C.R).text)}</div>` : ''}<div class="bt">${def.name}</div><div class="bs">${RS.isCtp(C.R) ? '' : `Par ${def.par} &middot; `}${fmtDist(world.length(C.R.setup.tee), { round: true })}${RS.isCtp(C.R) ? '' : ` &middot; Stroke index ${def.si}`}</div>${ctpBannerLine() ? `<div class="bs ctpLine">${ctpBannerLine()}</div>` : ''}`;
+    const banner = `<div class="bn">Hole ${def.n}<small>${sd ? 'Sudden death' : `${n} of ${total}`}</small></div>${tourOn() ? `<div class="bs tourSt">${UI.esc(RS.matchNow(C.R).text)}</div>` : ''}<div class="bt">${def.name}</div><div class="bs">${RS.isCtp(C.R) ? '' : `Par ${def.par} &middot; `}${fmtDist(world.length(C.R.setup.tee), { round: true })}${RS.isCtp(C.R) ? '' : ` &middot; Stroke index ${def.si}`}</div>${ctpBannerLine() ? `<div class="bs ctpLine">${ctpBannerLine()}</div>` : ''}${C.R.holeIdx === 0 && altitudeNote(courseOf(C.R.setup)) ? `<div class="bs altLine">${altitudeNote(courseOf(C.R.setup))}</div>` : ''}`;
     if (H) CU.showBanner(banner, 2500);
     else if (tourOn() && C.R.holeIdx === 0 && C.tvOpenedFor !== (C.R.id || 'x')) { C.tvOpenedFor = C.R.id || 'x'; startOpening(banner); } // the TV opening, once a match on each screen
     else { CU.showBanner(banner + '<div class="bk">Click or press any key to skip the flyover</div>'); startFlyover(); }

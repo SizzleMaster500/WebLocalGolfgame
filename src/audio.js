@@ -131,6 +131,19 @@ export function playCup() {
   const t = ctx.currentTime + 0.005;
   tone('sine', 1300, 1100, t, 0.001, 0.3, 0.08); tone('sine', 900, 800, t + 0.09, 0.001, 0.25, 0.1); tone('sine', 700, 650, t + 0.16, 0.001, 0.2, 0.12);
 }
+// a cowbell in the next field (the alpine course): a hollow, slightly out-of-tune clank; gain falls
+// off with distance (alpineProps.js), and one or two knocks as the cow swings its head
+export function playCowbell(gain = 1) {
+  if (gain < 0.02 || !canPlay('cowbell', 0.8)) return;
+  const g = Math.min(1, gain) * 0.05, t0 = ctx.currentTime + 0.01, n = Math.random() < 0.5 ? 1 : 2;
+  for (let k = 0; k < n; k++) {
+    const t = t0 + k * (0.22 + Math.random() * 0.12), f = 560 + Math.random() * 30;
+    tone('triangle', f, f * 0.995, t, 0.002, g, 0.55, ambOut || master);
+    tone('sine', f * 2.37, f * 2.35, t, 0.002, g * 0.55, 0.35, ambOut || master);
+    tone('sine', f * 3.91, f * 3.9, t, 0.001, g * 0.3, 0.18, ambOut || master);
+    burst('bandpass', 2400, 1.5, t, 0.001, g * 0.6, 0.04, ambOut || master);
+  }
+}
 export function playClick() { if (!canPlay('click', 0.05)) return; tone('sine', 1500, 1500, ctx.currentTime, 0.001, 0.05, 0.03); }
 
 // ---------- ambience: gusting wind and birdsong ----------

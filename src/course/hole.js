@@ -79,11 +79,24 @@ export function buildHoleWorld(def, opts = {}) {
   const info = (x, z) => polyInfo(pts, cum, x, z);
   const fwHalf = s => fw / 2 * (1 + 0.09 * Math.sin(s * 0.031 + p[0]) + 0.05 * Math.sin(s * 0.077 + p[1]));
 
+  // ---- the alpine course's extras (plateau.js): which side the valley falls away to, the chapel's
+  // knoll behind the green, the cows' field (kept clear of trees). Nothing here on the other courses.
+  const isAlp = def.theme === 'alpine';
+  const valley = isAlp ? (def.valley ?? (def.hill ? -Math.sign(def.hill) : (def.n % 2 ? 1 : -1))) : 0; // +1: to the right
+  const side2 = (q, o, S) => ({ x: q.x - q.dz * o * S, z: q.z + q.dx * o * S });
+  let chapelSpot = null, cowField = null;
+  if (isAlp && def.chapel) { const q = pointOn(pts, cum, L); const nearClub = def.club === 'green', c = side2(q, nearClub ? 82 : 30, -valley), b = nearClub ? 28 : 60; chapelSpot = { x: c.x + q.dx * b, z: c.z + q.dz * b, r: 34, h: 6 }; } // (clear of a clubhouse behind the green)
+  if (isAlp && def.cows) { const S = def.cows === 'left' ? -1 : 1, d0 = fw / 2 + (def.rough ?? DEFAULT_ROUGH) + (def.ob ? 9 : 24); cowField = { side: S, d0, d1: d0 + 44, s0: 18, s1: L - 12 }; }
+
   // gentle rolling ground, the hole's own rise and fall, and banks rising either side of it
   const hRoll = (x, z) => 1.4 * Math.sin(x * 0.019 + p[0]) * Math.cos(z * 0.015 + p[1]) + 0.6 * Math.sin((x * 0.7 + z) * 0.03 + p[2]) + 0.3 * Math.sin(x * 0.05 + p[1]) * Math.sin(z * 0.045 + p[3]);
   function base(x, z, I = info(x, z)) {
     let h = hRoll(x, z) + profile(def.elev, I.s);
     h += 5 * smooth(fw / 2 + rough + 15, fw / 2 + rough + 110, I.d) * (0.7 + 0.3 * Math.sin(I.s * 0.02 + p[3]));
+    // a hole along a hillside (alpine): the ground rises to one side, gently across the fairway's edges
+    // and more steeply further out (hill: the rise per metre; + to the right of the hole, - to the left)
+    if (chapelSpot) h += chapelSpot.h * (1 - smooth(0, chapelSpot.r, Math.hypot(x - chapelSpot.x, z - chapelSpot.z)));
+    if (def.hill) { const out = Math.max(0, I.d - fw * 0.3); h += def.hill * I.side * (Math.min(out, 60) + 0.6 * Math.max(0, Math.min(out, 260) - 60)); }
     return h;
   }
 
@@ -292,7 +305,7 @@ export function buildHoleWorld(def, opts = {}) {
   };
 
   // ---- trees, bushes, rocks ----
-  const trees = [], bushes = [], rocks = [];
+  const trees = [], bushes = [], rocks = [], alpine = def.theme === 'alpine';
   const nearCartPath = (x, z) => cartPath.some(c => Math.abs(c.x - x) < 5 && Math.abs(c.z - z) < 5);
   function addTree(x, z, force) {
     if (x < bounds.minX + 2 || x > bounds.maxX - 2 || z < bounds.minZ + 2 || z > bounds.maxZ - 2) return;
@@ -302,11 +315,16 @@ export function buildHoleWorld(def, opts = {}) {
     if (clubPad && Math.hypot(x - clubPad.x, z - clubPad.z) < clubPad.r + 4) return;
     if (puttingGreen && ellipseDist(puttingGreen, x, z) < 6) return;
     const I = info(x, z);
+    if (cowField && I.side === cowField.side && I.d > cowField.d0 - 5 && I.d < cowField.d1 + 5 && I.s > cowField.s0 - 5 && I.s < cowField.s1 + 5) return;
+    if (chapelSpot && Math.hypot(x - chapelSpot.x, z - chapelSpot.z) < 16) return;
     if (!force && I.d < fw / 2 + rough * 0.7 && I.s > -10 && I.s < L + 10) return; // keep the rough playable
     if (!force && I.s < 25 && I.s > -def.tees.back - 15 && I.d < fw / 2 + rough + 6) return; // clear around the tees
-    const r = rnd(), type = r < 0.42 ? 'pine' : r < 0.82 ? 'oak' : 'birch', sc = 0.8 + rnd() * 0.6;
-    const t = { x, z, y: height(x, z), type, s: sc, autumn: rnd() < 0.14, shade: rnd() };
-    if (type === 'pine') { t.cy = 5.5 * sc; t.cr = 2.6 * sc; } else if (type === 'oak') { t.cy = 5.2 * sc; t.cr = 3.4 * sc; } else { t.cy = 5.8 * sc; t.cr = 2.0 * sc; }
+    const r = rnd(), sc = 0.8 + rnd() * 0.6;
+    // the mountains: larches (some turning gold), dark spruces and squat mountain pines; else parkland
+    const type = alpine ? (r < 0.45 ? 'larch' : r < 0.8 ? 'spruce' : 'pine') : r < 0.42 ? 'pine' : r < 0.82 ? 'oak' : 'birch';
+    const t = { x, z, y: height(x, z), type, s: sc, autumn: rnd() < (alpine ? 0.22 : 0.14), shade: rnd() };
+    if (type === 'pine') { t.cy = 5.5 * sc; t.cr = 2.6 * sc; } else if (type === 'oak') { t.cy = 5.2 * sc; t.cr = 3.4 * sc; }
+    else if (type === 'larch') { t.cy = 6.2 * sc; t.cr = 2.3 * sc; } else if (type === 'spruce') { t.cy = 7.0 * sc; t.cr = 2.2 * sc; } else { t.cy = 5.8 * sc; t.cr = 2.0 * sc; }
     trees.push(t);
   }
   const dens = def.treeDensity || 1;
@@ -331,7 +349,7 @@ export function buildHoleWorld(def, opts = {}) {
     const s = -20 + rnd() * (L + 40), q = pointOn(pts, cum, Math.max(0, Math.min(L, s))), side = rnd() < 0.5 ? -1 : 1, o = fw / 2 + rough + 1 + rnd() * 30;
     const x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
     const sf = surf(x, z); if (sf !== 'rough' || nearCartPath(x, z)) continue;
-    (rnd() < 0.72 ? bushes : rocks).push({ x, z, y: height(x, z), s: 0.5 + rnd() * 0.9, r: rnd() * 6.28, autumn: rnd() < 0.1 });
+    (rnd() < (alpine ? 0.4 : 0.72) ? bushes : rocks).push({ x, z, y: height(x, z), s: (alpine ? 0.6 : 0.5) + rnd() * (alpine ? 1.5 : 0.9), r: rnd() * 6.28, autumn: rnd() < 0.1 });
   }
 
   { // now the championship tee: clear the scenery off it and add it to the surface map
@@ -353,7 +371,8 @@ export function buildHoleWorld(def, opts = {}) {
   for (const c of creeks) { const out = []; for (let i = 0; i < c.pts.length - 1; i++) for (let k = 0; k < 6; k++) { const a = c.pts[i], b = c.pts[i + 1], t = k / 6; out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } hazards.push({ kind: 'Creek', pts: out }); }
 
   const world = {
-    kind: 'hole', def, n: def.n, name: def.name, par: def.par, si: def.si, L, altitude: opts.altitude ?? def.altitude ?? 0, // (metres above the sea: thinner air, physics.js)
+    kind: 'hole', theme: def.theme || 'parkland', def, n: def.n, name: def.name, par: def.par, si: def.si, L, altitude: opts.altitude ?? def.altitude ?? 0, // (metres above the sea: thinner air, physics.js)
+    valley, chapelSpot, cowField,
     height, surf, grad, normal, stripeAngle, greenDist, waterAt, info,
     trees, scenery: { trees, bushes, rocks }, bounds,
     tees, green, pins, ponds, creeks, bunkers, cartPath, cartLine, pathDist: (x, z) => pathDist(x, z), clubhouse, puttingGreen, obStakes, hazards,

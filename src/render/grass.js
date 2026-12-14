@@ -100,7 +100,10 @@ gl_Position = projectionMatrix * mvPosition;
       p.set(x, w.height(x, z) - 0.02, z);
       m.compose(p, q, s); mats.push(m.clone());
       // mostly greens, some dry tan blades
-      if (r4 < 0.16) c.setRGB(0.70 + r1 * 0.12, 0.62 + r2 * 0.1, 0.33 + r3 * 0.08);
+      if (w.theme === 'alpine') { // alpine meadow: more straw-coloured blades
+        if (r4 < 0.42) c.setRGB(0.74 + r1 * 0.12, 0.64 + r2 * 0.1, 0.32 + r3 * 0.08);
+        else c.setRGB(0.36 + r1 * 0.12, 0.50 + r2 * 0.14, 0.14 + r3 * 0.06);
+      } else if (r4 < 0.16) c.setRGB(0.70 + r1 * 0.12, 0.62 + r2 * 0.1, 0.33 + r3 * 0.08);
       else c.setRGB(0.24 + r1 * 0.12, 0.48 + r2 * 0.16, 0.12 + r3 * 0.06);
       cols.push(c.clone());
     }

@@ -275,13 +275,13 @@ function aimWords(a, ball, T, wind, what, fmt) {
   return `Aim about ${fmt(Math.abs(off))} ${off < 0 ? 'left' : 'right'} of ${what}, ${why}.`;
 }
 // the flat, calm carry of a swing (the number the club is known by, from this lie)
-function flatCarry(a, lie) {
-  return simulateShot(flatWorld('fairway'), { x: 0, y: lie === 'tee' ? 0.025 : 0, z: 0 }, a.club, swingAt(a.p), 0, lie, { x: 0, z: 0 }, PERFECT).carry;
+function flatCarry(a, lie, altitude = 0) { // (at this course's height: the thin air is not "playing longer", the clubs just go further up here)
+  return simulateShot(flatWorld('fairway', { altitude }), { x: 0, y: lie === 'tee' ? 0.025 : 0, z: 0 }, a.club, swingAt(a.p), 0, lie, { x: 0, z: 0 }, PERFECT).carry;
 }
 // "149 to the pin, playing about 160: into the wind and a little uphill."
 function distWords(a, ball, T, wind, W, fmt, toWhat) {
   const dist = Math.hypot(T.x - ball.x, T.z - ball.z), u = { x: (T.x - ball.x) / dist, z: (T.z - ball.z) / dist };
-  const flat = flatCarry(a, ball.lie), plays = a.r.carry > 1 ? dist * flat / a.r.carry : dist;
+  const flat = flatCarry(a, ball.lie, W.altitude || 0), plays = a.r.carry > 1 ? dist * flat / a.r.carry : dist;
   const why = [windWords(wind, u), slopeWords(W.height(T.x, T.z) - W.height(ball.x, ball.z))].filter(Boolean).join(' and ');
   if (Math.abs(plays - dist) >= 3) return `${fmt(dist)} ${toWhat}, playing about ${fmt(plays)}${why ? ': ' + why : ''}.`;
   return `${fmt(dist)} ${toWhat}${why ? ', ' + why : ''}.`;

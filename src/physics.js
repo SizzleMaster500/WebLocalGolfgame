@@ -370,6 +370,19 @@ export function samplePath(res, t) {
   return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
 }
 
+// How much further a club's full shot carries at an altitude than at sea level (1.07 = 7% further), from
+// the flight model itself; for the carries shown in the bag on a mountain course. Cached per club.
+const altCache = new Map();
+export function altitudeCarry(club, altitude) {
+  if (!altitude || club.putter) return 1;
+  const key = club.id + '@' + altitude;
+  if (!altCache.has(key)) {
+    const sw = { power: 1, raw: 1, acc: 0, tempo: 2 }, at = alt => simulateShot(flatWorld('fairway', { altitude: alt }), { x: 0, y: 0, z: 0 }, club, sw, 0, 'fairway', { x: 0, z: 0 }, () => 0.5).carry;
+    altCache.set(key, at(altitude) / Math.max(1, at(0)));
+  }
+  return altCache.get(key);
+}
+
 // A simple flat test world, used by the tests and by the club calibration readout.
 export function flatWorld(surf = 'fairway', extra = {}) {
   return Object.assign({
