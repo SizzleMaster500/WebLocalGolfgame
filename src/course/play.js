@@ -171,6 +171,7 @@ export function createCourse(E) {
     get lastShot() { return C.shots[C.shots.length - 1] || null; }, get bestShots() { return C.best; },
     debug: () => C, debugPresent: () => present(), camPos: () => E.camera.position,
     debugReplay: list => X.playReplay(list), // tests: play a list of kept shots (any hole)
+    debugHoleEnd: last => X.showHoleEnd(!!last), // tests: show the end-of-hole card now
     debugHole: i => { if (C.net) return false; C.R.holeIdx = i; X.startHole(false); return true; }, // tests (one computer): go to a hole
     // for automated tests: the player whose turn it is on this screen holes out (a short putt), through the normal shot path
     testHoleOut() {

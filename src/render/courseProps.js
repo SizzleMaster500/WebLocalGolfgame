@@ -192,14 +192,26 @@ export class HoleFlag {
   setPulled(on) { this.pulled = on; this.flag.group.visible = !on; }
 }
 
+// Tee markers: small blocks (about 25 cm) with a gold FF on each side, standing beside the hitting area and a little
+// ahead of the ball, so the camera behind the ball never has one in its face. Any marker within 2 m of the camera
+// fades out (see fadeTeeMarkers, called every frame).
+const TEE_FG = { championship: '#f2c94c', back: '#f2c94c', middle: '#0b1830', forward: '#ffffff' };
+function teeMarkerMats(name) {
+  const col = '#' + TEE_COLORS[name].toString(16).padStart(6, '0');
+  const tex = signTexture(['FF'], { w: 64, h: 64, bg: col, fg: TEE_FG[name] || '#f2c94c', borderColor: TEE_FG[name] || '#f2c94c', size: 34 });
+  const side = new THREE.MeshLambertMaterial({ map: tex, transparent: true });
+  const plain = new THREE.MeshLambertMaterial({ color: TEE_COLORS[name], transparent: true });
+  return [side, side, plain, plain, side, side]; // +x -x top bottom +z -z
+}
 function buildTees(group, world) {
-  const marker = new THREE.SphereGeometry(0.09, 10, 8);
+  const marker = new THREE.BoxGeometry(0.24, 0.2, 0.24), markers = [];
   for (const t of Object.values(world.tees)) {
     if (t.name === 'championship' && world.def.noChamp) continue; // a course without championship tees
-    const m = lam(TEE_COLORS[t.name]), c = Math.cos(t.yaw), s = Math.sin(t.yaw);
+    const mats = teeMarkerMats(t.name), c = Math.cos(t.yaw), s = Math.sin(t.yaw);
     for (const side of [-1, 1]) {
-      const x = t.x + c * 2.8 * side + s * 1.5, z = t.z + s * 2.8 * side - c * 1.5;
-      const o = new THREE.Mesh(marker, m); o.position.set(x, world.height(x, z) + 0.12, z); o.castShadow = true; group.add(o);
+      const x = t.x + c * 3.2 * side + s * 0.8, z = t.z + s * 3.2 * side - c * 0.8;
+      const o = new THREE.Mesh(marker, mats); o.position.set(x, world.height(x, z) + 0.1, z); o.rotation.y = -t.yaw;
+      o.castShadow = true; group.add(o); markers.push(o);
     }
   }
   // hole sign and a bench beside the middle tee
@@ -217,6 +229,18 @@ function buildTees(group, world) {
   bench.add(box(1.6, 0.07, 0.45, wood, 0, 0.45, 0)); bench.add(box(1.6, 0.35, 0.06, wood, 0, 0.72, 0.2));
   for (const x of [-0.7, 0.7]) bench.add(box(0.07, 0.45, 0.4, lam(0x2b2f33), x, 0.22, 0));
   group.add(bench);
+  return markers;
+}
+
+// hide a marker the camera is right next to (fully gone within 1 m, fading from 2 m)
+function fadeTeeMarkers(markers, camera) {
+  if (!camera) return;
+  const p = camera.position;
+  for (const o of markers) {
+    const d = Math.hypot(o.position.x - p.x, o.position.y - p.y, o.position.z - p.z), a = Math.min(1, Math.max(0, d - 1));
+    o.visible = a > 0.02;
+    for (const m of o.material) m.opacity = a;
+  }
 }
 
 function buildStakes(group, world) {
@@ -238,7 +262,7 @@ export function buildCourseProps(scene, world) {
   const flags = [];
   const waterMat = buildWater(group, world);
   buildCartPath(group, world);
-  buildTees(group, world);
+  const teeMarkers = buildTees(group, world);
   buildStakes(group, world);
   const clubFlag = buildClubhouse(group, world); if (clubFlag) flags.push(clubFlag);
   buildPuttingGreenFlags(group, world, flags);
@@ -246,8 +270,9 @@ export function buildCourseProps(scene, world) {
   scene.add(group);
   return {
     group, hole, flags,
-    update(dt, time, wind) {
+    update(dt, time, wind, camera) {
       hole.flag.update(time, wind);
+      fadeTeeMarkers(teeMarkers, camera);
       for (const f of flags) f.update(time, wind);
       if (waterMat.normalMap) waterMat.normalMap.offset.set(time * 0.004, time * 0.0025);
     },

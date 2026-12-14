@@ -98,7 +98,7 @@ Choose **Play a round** on the title screen. Pick:
 - the holes: the full 18, the front 9 or the back 9 (the Short Nine has nine)
 - 1 to 4 players, each with a name, a colour and right- or left-handed
 - the game type: a **Casual round**, **Tour Match Play** or the **Closest to the pin** challenge (both below)
-- the tees: forward, middle, back or championship (black markers, 10-25 m behind the back tee; the Short Nine has no championship tees)
+- the tees: forward, middle, back or championship (black markers, 10-25 m behind the back tee; the Short Nine has no championship tees). Tee markers are small blocks (about 25 cm) in the tee's colour with a gold or navy FF, set beside the hitting area a little ahead of the ball; one the camera comes within 2 m of fades out
 - **Closest to the pin** (a side contest in a casual round): on by default on the Short Nine (holes 2, 5 and 8), and can be switched on for the big course's par 3s (3, 6, 11 and 15). The closest tee shot that finishes on the green leads; a small white sign on a stake with the leader's name in their colour stands where their ball stopped, and moves when someone beats it (a mulligan taken instead of the shot doesn't count). The winners are listed next to the scorecard at the end of the round
 - the scoring: stroke play, Stableford, or match play for 2 players
 - whether gimmes, wind and the double-par pick-up are on, and the units
@@ -198,7 +198,8 @@ The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one 
   - a **hole card** during the flyover (name, par, length, stroke index and a little picture of the hole);
   - the **TV tracer**: the trail glows in the player's colour and stays a few seconds; while the ball flies a small box beside it shows ball speed, height and carry so far; "Carry 152 m" appears where it lands and "Total 158 m" where it stops (gone again once you're at your own ball). Putts show their distance ("Putt 6.2 m") only once they've been struck, with the trail as a thin line on the green;
   - the **commentary box** sits centred just above the control hints; it never shows at address, and when your caddy is talking it waits until the speech bubble has gone;
-  - the hole-end and final cards, and replays ("FF TV · REPLAY" with a wipe in and out), in the same look. Outside Tour Match Play there are no TV graphics, and replays have a plain "REPLAY" label.
+  - the hole-end and final cards: navy all the way through (the result in navy on a gold band, a dark scorecard with the current hole in gold, a gold main button and solid blue buttons for the rest, Replay included, each lighting up under the mouse). The TV colours live in `src/course/tvTheme.js`, and a test checks every text colour against its background (at least 4.5 : 1) and that the stylesheet uses the same colours.
+  - replays ("FF TV · REPLAY" with a wipe in and out), in the same look. Outside Tour Match Play there are no TV graphics, and replays have a plain "REPLAY" label.
   - **Options → TV graphics: On / Minimal / Replays only.** Minimal keeps the score bug and the tracer; Replays only shows the TV graphics only in replays and the opening (not even the tracer numbers).
 - **The TV crew** walks with the match, by the walking scorer's rules (rough or paths only, never on a fairway, green, tee or bunker, never in the line of play, and still while anyone plays): a camera operator with a shoulder camera 10-15 m to the side of the player, a sound operator with a boom just behind them, a second camera operator waiting ahead beside the landing area or the green, and an on-course reporter, **Rosie Greenside**, beside the green, who lifts her microphone and turns to the camera when she has a line (she calls the shots onto and round the green). The cameras point at the player during the swing and then turn to follow the ball, and the cameras on the TV towers turn with the ball too. Cables run from the towers towards the green, and on holes by the clubhouse there's a TV compound: white FF TV trucks with satellite dishes.
 - **The trophy:** when the match is won, a TV graphic ("Reed wins 3 & 2"), a roar and confetti; on the green the winner lifts the Fairway Friends cup while the others applaud, then they turn and shake hands, and the commentators sign off. It lasts about 8 seconds (any key skips it), then the scorecard shows the result, the head-to-head record and Rematch / Back to the menu.
@@ -302,6 +303,7 @@ src/course/makeRoom.js  Tour Match Play: the gallery making room (the ring and l
 src/course/caddy.js     Tour Match Play: what your caddy says, from simulated shots (club, swing %, aim, lay-ups, putts in cups)
 src/course/caddySpot.js Tour Match Play: where a caddy stands (at address, on the tee, on the green, out of the line)
 src/course/commentary.js Tour Match Play: the commentary lines and who says them
+src/course/tvTheme.js   the TV colours and the contrast check (tests/tvTheme.test.mjs)
 src/course/tv.js        Tour Match Play: the TV graphics (commentary box, opening captions, winner's graphic) and the voice
 src/course/tvGraphics.js Tour Match Play: the FF TV score bug, lower third, hole card, tracer numbers, replay wipe
 src/course/tvStats.js   the lower third's stats and the tracer's live numbers (pure, tested)

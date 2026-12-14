@@ -26,7 +26,7 @@ export function buildHoleView(scene, world, quality, qualityName) {
   const scenery = alpine ? buildAlpineScenery(root, world) : null;
   return {
     root, props, grass, terrain, scenery,
-    update(dt, time, wind, camera) { props.update(dt, time, wind); grass.update(camera, time); if (scenery) scenery.update(dt, time, camera); },
+    update(dt, time, wind, camera) { props.update(dt, time, wind, camera); grass.update(camera, time); if (scenery) scenery.update(dt, time, camera); },
     dispose() {
       grass.dispose();
       scene.remove(root);

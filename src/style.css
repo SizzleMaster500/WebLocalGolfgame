@@ -425,12 +425,34 @@ body.tvScreen.tvCardOn #holeBanner>:not(.bk){display:none}
 body.tvMode #replayTag .rpLabel{background:#0b1830;border-left:3px solid #f2c94c;border-radius:2px;animation:none;display:flex;align-items:center;gap:8px}
 body.tvMode #replayTag .rpLogo{display:inline-block;background:#f2c94c;color:#0b1830;letter-spacing:.04em}
 body.tvMode #replayTag #replayCap{background:rgba(11,24,48,.86)}
-/* the hole-end and final cards on TV */
-#ovBox.tvCardOv{background:linear-gradient(180deg,#14284d,#0b1830);color:#fff;border-top:3px solid #f2c94c;border-radius:6px}
-#ovBox.tvCardOv h2{color:#fff;display:flex;align-items:center;gap:10px}
-#ovBox.tvCardOv h2 .tvLogo{background:#f2c94c;color:#0b1830;font-size:13px;padding:4px 6px}
-#ovBox.tvCardOv .winner{color:#fff}
-#ovBox.tvCardOv .winner b{color:#f2c94c}
-#ovBox.tvCardOv .small,#ovBox.tvCardOv small{color:#c9d3e6}
-#ovBox.tvCardOv table.card{color:#11261b}
+/* the hole-end and final cards on TV: one navy look throughout (colours: course/tvTheme.js, checked for contrast) */
+:root{--tv-navy:#0b1830;--tv-navy2:#14284d;--tv-row:#0f2140;--tv-btn:#22406f;--tv-btnHover:#2d528c;--tv-gold:#f2c94c;--tv-white:#ffffff;--tv-muted:#c9d3e6;--tv-good:#7fe0a0;--tv-bad:#ff9a8f;--tv-half:#5b6472}
+#ovBox.tvCardOv{background:linear-gradient(180deg,var(--tv-navy2),var(--tv-navy));color:var(--tv-white);border-top:3px solid var(--tv-gold);border-radius:6px}
+#ovBox.tvCardOv h2{color:var(--tv-white);display:flex;align-items:center;gap:10px}
+#ovBox.tvCardOv h2 .tvLogo{background:var(--tv-gold);color:var(--tv-navy);font-size:13px;padding:4px 6px}
+#ovBox.tvCardOv .winner{background:var(--tv-gold);color:var(--tv-navy);border-radius:4px}
+#ovBox.tvCardOv .winner b{color:var(--tv-navy)}
+#ovBox.tvCardOv .winner small{color:var(--tv-navy);opacity:1}
+#ovBox.tvCardOv .small,#ovBox.tvCardOv p>small,#ovBox.tvCardOv .matchLine{color:var(--tv-muted)}
+#ovBox.tvCardOv .matchLine b{color:var(--tv-gold)}
+/* buttons: gold primary, solid navy-blue secondary (the replay buttons too), faded only when they can't be used */
+#ovBox.tvCardOv button{background:var(--tv-btn);color:var(--tv-white);border:1px solid rgba(242,201,76,.45);opacity:1;font-size:15px}
+#ovBox.tvCardOv button:hover:not(:disabled){background:var(--tv-btnHover);border-color:var(--tv-gold)}
+#ovBox.tvCardOv button.primary{background:var(--tv-gold);color:var(--tv-navy);border-color:var(--tv-gold)}
+#ovBox.tvCardOv button.primary:hover:not(:disabled){background:#f7d76f}
+#ovBox.tvCardOv button:disabled{opacity:.45}
+.replayBtns button.small{font-size:14px}
+/* the scorecard on the TV card: dark rows, white text, the current hole in gold */
+#ovBox.tvCardOv table.card{background:var(--tv-row);color:var(--tv-white)}
+#ovBox.tvCardOv table.card th,#ovBox.tvCardOv table.card td{border-color:rgba(255,255,255,.12)}
+#ovBox.tvCardOv table.card tr.hd th{background:var(--tv-navy2);color:var(--tv-white)}
+#ovBox.tvCardOv table.card tr.hd th.cur{background:var(--tv-gold);color:var(--tv-navy)}
+#ovBox.tvCardOv table.card th{color:var(--tv-white)}
+#ovBox.tvCardOv table.card tr.par td,#ovBox.tvCardOv table.card tr.si td,#ovBox.tvCardOv table.card tr.len td,#ovBox.tvCardOv table.card tr.pts td{color:var(--tv-muted)}
+#ovBox.tvCardOv table.card td.live{color:var(--tv-bad)}
+#ovBox.tvCardOv table.card tr.match th{color:var(--tv-gold)}
+#ovBox.tvCardOv .sc.birdie,#ovBox.tvCardOv .sc.eagle{border-color:var(--tv-good)}
+#ovBox.tvCardOv .sc.bogey,#ovBox.tvCardOv .sc.dbl{border-color:var(--tv-bad)}
+#ovBox.tvCardOv .card .mr.half{background:var(--tv-half)}
+#ovBox.tvCardOv .card .mr.fun,#ovBox.tvCardOv .legend{color:var(--tv-muted)}
 .tvWho .tvOn{font-weight:600;opacity:.7;text-transform:none;letter-spacing:0}

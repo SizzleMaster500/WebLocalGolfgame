@@ -135,7 +135,7 @@ export function installShots(X) {
         : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } },
           ...(host ? [{ label: 'Start next hole now', onClick: () => { UI.closeOv(); nextHole(); } }] : []), leave];
       CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
-      if (last && !host) $('scB0').disabled = true;
+      if (last && !host) { $('scB0').disabled = true; $('scB0').title = 'Only the host can start the next round'; }
       if (!last) { const w = document.createElement('p'); w.className = 'small'; w.id = 'heWait'; $('ovBox').appendChild(w); C.shown.ready = false; updateHoleEndWait(); }
     }
     if (last) { const w = document.createElement('p'); w.className = 'winner'; w.innerHTML = CU.winnerText(R) + funStats(R); $('ovBox').insertBefore(w, $('ovBox').children[1]); SFX.playCup();
@@ -184,7 +184,7 @@ export function installShots(X) {
     CU.showScorecard(R, last ? null : n, null, title, btns);
     $('ovBox').classList.add('tvCardOv'); // the TV look (style.css)
     { const h = $('ovBox').querySelector('h1,h2'); if (h && !h.querySelector('.tvLogo')) h.insertAdjacentHTML('afterbegin', '<span class="tvLogo">FF TV</span> '); }
-    if (last && !host) $('scB0').disabled = true;
+    if (last && !host) { $('scB0').disabled = true; $('scB0').title = 'Only the host can start the next round'; }
     // the head-to-head record (kept on this computer), counted once when the match is decided
     let rec = '';
     if (over) {
