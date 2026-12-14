@@ -130,8 +130,15 @@ export function installTurns(X) {
       const e = teeWaitSpot(i);
       p.x = hs ? hs.x : e.x; p.z = hs ? hs.z : e.z;
       p.heading = hs ? hs.heading : tee.yaw;
+      // a resumed round: positions are saved only when the round's state changes, so someone may have walked
+      // on since. A player whose ball is in play and who isn't near it comes back beside their ball
+      if (hs && p.hs.teedOff && !p.hs.done && Math.hypot(p.x - p.hs.bx, p.z - p.hs.bz) > 15) {
+        const toCup = Math.atan2(world.cupX - p.hs.bx, -(world.cupZ - p.hs.bz)), avoid = C.P.filter(q => q.hs && !q.hs.done && q !== p).map(q => ({ x: q.hs.bx, z: q.hs.bz }));
+        const spot = freeSpot(p.hs.bx, p.hs.bz, obstacles(p, false), { minR: 2.5, avoid, avoidR: 2, prefer: toCup + Math.PI * 0.75, ok: (x, z) => world.surf(x, z) !== 'water' });
+        p.x = spot.x; p.z = spot.z; p.heading = toCup;
+      }
       standGolfer(p);
-      if (p.caddy) { const c = p.caddy; c.x = p.x - Math.sin(tee.yaw) * 2.2 + Math.cos(tee.yaw) * 1.2; c.z = p.z + Math.cos(tee.yaw) * 2.2 + Math.sin(tee.yaw) * 1.2; c.heading = tee.yaw; c.lodT = 0; c.moving = null; placeCaddy(c, 0, 0); }
+      if (p.caddy) { const c = p.caddy; c.x = p.x - Math.sin(tee.yaw) * 3.2 + Math.cos(tee.yaw) * 1.4; c.z = p.z + Math.cos(tee.yaw) * 3.2 + Math.sin(tee.yaw) * 1.4; c.heading = tee.yaw; c.lodT = 0; c.moving = null; placeCaddy(c, 0, 0); }
     });
     C.caddyLine = null; C.caddyJob = null; hideCaddyBubble();
     applySeats();

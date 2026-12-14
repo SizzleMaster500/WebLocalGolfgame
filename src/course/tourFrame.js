@@ -305,9 +305,9 @@ export function installTourFrame(X) {
       let tx, tz, face = null, stop = 0.4;
       if (ab) { // their player is over the ball: across from them, a little back, still and quiet
         const sp = ab.played ? (c.spot && c.spotTurn === `${C.H.holeIdx}:${C.H.turnNo}` ? c.spot : { x: c.x, z: c.z, face: c.heading }) : caddyStandSpot(p, c, ab); tx = sp.x; tz = sp.z; face = sp.face;
-      } else { // following at 2-3 m
+      } else { // following a few metres back: stays put 2.6-5 m away, steps back if the player comes closer
         const dx = pp.x - c.x, dz = pp.z - c.z, d = Math.hypot(dx, dz) || 1;
-        if (d < 3.2 && !c.speed) { tx = c.x; tz = c.z; } else { tx = pp.x - dx / d * 2.4; tz = pp.z - dz / d * 2.4; }
+        if (d >= 2.6 && d < 5 && !c.speed) { tx = c.x; tz = c.z; } else { tx = pp.x - dx / d * 3.6; tz = pp.z - dz / d * 3.6; }
         face = Math.atan2(dx, -dz); stop = 0.3;
         // not on a green, a bunker or in water: wait at the edge instead
         if (walkBlocked(W, tx, tz, null)) { const ok = !walkBlocked(W, c.x, c.z, null) && Math.hypot(pp.x - c.x, pp.z - c.z) < 25; if (ok) { tx = c.x; tz = c.z; } else { const g = greenSpot({ W, ball: { x: pp.x, z: pp.z }, cup: { x: W.cupX, z: W.cupZ }, lefty: p.handed === 'left', blocked: caddyBlocked }); tx = g.x; tz = g.z; } }

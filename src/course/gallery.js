@@ -4,6 +4,15 @@
 // it (at least 8 m from the green), plus a grandstand behind the greens of holes 9, 17 and 18.
 // Never on water, sand, paths, tees, the fairway or a green, and not inside a tree.
 import { mulberry32 } from '../physics.js';
+import { ellipseDist } from './hole.js';
+
+// clear of the clubhouse (its pad, 20 m round it) and the putting green beside it, by m metres
+export function clearOfClub(W, x, z, m = 2) {
+  const c = W.clubhouse, g = W.puttingGreen;
+  if (c && Math.hypot(x - c.x, z - c.z) < 20 + m) return false;
+  if (g && ellipseDist(g, x, z) < m) return false;
+  return true;
+}
 
 export const CROWD_LEVELS = { off: 0, low: 150, medium: 400, high: 800 };
 const ROW = 1.15;             // m between rows
@@ -24,6 +33,7 @@ export function crowdSpots(W, teeName = 'championship', max = CROWD_LEVELS.high)
     for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (W.waterAt(x + dx, z + dz)) return false;
     if (W.greenDist(x, z) < 8) return false;
     if (W.pathDist(x, z) < 2.2) return false;
+    if (!clearOfClub(W, x, z, 2)) return false;
     if (!opts.tee && others.some(q => Math.hypot(q.x - x, q.z - z) < 9)) return false;
     const I = W.info(x, z);
     if (!opts.tee && I.s > W.def.fwStart - 5 && I.s < W.L && I.d < fwHalf + 15) return false; // 15 m from the fairway
@@ -125,7 +135,7 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
   const g = W.green, ap = W.pointOn(Math.max(0, W.L - 40)), front = Math.atan2(ap.x - g.x, ap.z - g.z);
   const dry = (x, z, m = 1.5) => !W.waterAt(x, z) && [[m, 0], [-m, 0], [0, m], [0, -m]].every(([a, b]) => !W.waterAt(x + a, z + b));
   const land = (x, z, o = {}) => dry(x, z, o.m || 1.5) && W.surf(x, z) === 'rough' && W.greenDist(x, z) > (o.green ?? 5) && W.pathDist(x, z) > (o.path ?? 1.5)
-    && !W.trees.some(q => Math.hypot(q.x - x, q.z - z) < (o.tree ?? 1.5));
+    && clearOfClub(W, x, z, o.club ?? 3) && !W.trees.some(q => Math.hypot(q.x - x, q.z - z) < (o.tree ?? 1.5));
   const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
   const plan = { marshals: [], keepers: [], mower: null, tent: null, sponsors: [], boards: [], walkerStart: null };
   // marshals: either side of the tee, one in the landing zone, one by the green
@@ -179,10 +189,12 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
   // fairway and behind the 18th green
   plan.booth = null; plan.towers = [];
   if (W.n === 1 || W.n === 10) {
-    const side = -(W.def.cart || 1);
-    for (const [o, a] of [[24, 2], [26, -6], [22, 8], [30, 0]]) {
+    // away from the cart path's side first; the other side if the clubhouse is in the way
+    const s0 = -(W.def.cart || 1), tries = [];
+    for (const side of [s0, -s0]) for (const [o, a] of [[24, 2], [26, -6], [22, 8], [30, 0], [20, 14], [28, 12], [34, 4]]) tries.push([side, o, a]);
+    for (const [side, o, a] of tries) {
       const x = t.x + r.x * side * o + f.x * a, z = t.z + r.z * side * o + f.z * a;
-      if ([[0, 0], [2, 2], [-2, 2], [2, -2], [-2, -2]].every(([u, v]) => land(x + u, z + v, { tree: 2.5, path: 2 }))) { plan.booth = { x, z, yaw: face(x, z, t.x + f.x * 10, t.z + f.z * 10) }; break; }
+      if ([[0, 0], [2, 2], [-2, 2], [2, -2], [-2, -2]].every(([u, v]) => land(x + u, z + v, { tree: 2.5, path: 2, club: 5 }))) { plan.booth = { x, z, yaw: face(x, z, t.x + f.x * 10, t.z + f.z * 10) }; break; }
     }
   }
   if (W.n === 1) for (const side of [-(W.def.cart || 1), W.def.cart || 1]) {

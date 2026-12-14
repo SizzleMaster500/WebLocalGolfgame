@@ -358,6 +358,38 @@ function shout(parts, len, gain, cons) {
   if (cons.f) burst('highpass', 1400, 0.7, t, 0.01, 0.05 * gain / 0.3, pre || 0.1);           // "f"
   if (cons.ch) burst('bandpass', 3200, 1.5, t + len - 0.02, 0.005, 0.06 * gain / 0.3, 0.09); // "ch"
 }
+// A commentator murmuring along to a line of commentary ("hmm-mm, hm-hmm..."): a soft, closed-mouth voice,
+// one hum a syllable (counted from the text, at most 16), a pause at each comma, the pitch falling at the
+// end. who: 0 the lower voice, 1 the higher. One source for the whole line.
+export function playMurmur(who, text, gain = 1) {
+  if (!ensure() || muted || gain < 0.02 || !canPlay('murmur', 0.5)) return;
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const syl = [];
+  for (const w of words) { const n = Math.max(1, Math.min(3, (w.toLowerCase().match(/[aeiouy]+/g) || []).length)); for (let k = 0; k < n; k++) syl.push(k === n - 1 && /[,;:]$/.test(w) ? 'comma' : ''); if (/[.!?]$/.test(w)) syl[syl.length - 1] = 'stop'; }
+  const list = syl.slice(0, 16), f0 = (who === 1 ? 138 : 104) * (0.97 + Math.random() * 0.06);
+  let len = 0; for (const s of list) len += 0.15 + (s ? 0.18 : 0.03);
+  if (!list.length || !slot(len + 0.2)) return;
+  const t = ctx.currentTime + 0.02, o = ctx.createOscillator(), g = ctx.createGain(), mix = ctx.createGain();
+  o.type = 'sawtooth'; g.gain.setValueAtTime(0.0001, t);
+  let u = t, prev = f0;
+  list.forEach((s, i) => {
+    const p = f0 * (1 + 0.12 * Math.sin(i * 1.7) + (Math.random() - 0.5) * 0.08) * (i >= list.length - 3 ? 1 - 0.07 * (i - list.length + 4) : 1);
+    o.frequency.setValueAtTime(prev, u); o.frequency.linearRampToValueAtTime(p, u + 0.04); prev = p;
+    const pk = 0.04 * gain * (0.75 + Math.random() * 0.3);
+    g.gain.setTargetAtTime(pk, u, 0.02); g.gain.setTargetAtTime(pk * 0.25, u + 0.11, 0.025);
+    u += 0.15 + (s ? 0.18 : 0.03);
+    if (s) g.gain.setTargetAtTime(0.0001, u - 0.18, 0.03);
+  });
+  g.gain.setTargetAtTime(0.0001, u, 0.04);
+  // a hum: mostly the nasal "m" (a low resonance, the rest damped), a little of an "uh" vowel through it
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.5;
+  const nasal = ctx.createBiquadFilter(); nasal.type = 'peaking'; nasal.frequency.value = 270; nasal.Q.value = 2; nasal.gain.value = 9;
+  o.connect(nasal); nasal.connect(lp); lp.connect(mix);
+  const v = VOWELS.uh[0], bp = ctx.createBiquadFilter(), vg = ctx.createGain(); bp.type = 'bandpass'; bp.frequency.value = v[0]; bp.Q.value = v[1] * 1.3; vg.gain.value = 0.25;
+  o.connect(bp); bp.connect(vg); vg.connect(mix);
+  mix.connect(g); g.connect(master);
+  o.start(t); o.stop(u + 0.3);
+}
 // "FORE!": a shout from the player, loud and a bit drawn out
 export function playFore(gain = 1) {
   if (!ensure() || gain < 0.02 || !canPlay('fore', 1) || !slot(1)) return;

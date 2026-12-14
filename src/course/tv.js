@@ -4,6 +4,7 @@
 //  - the big graphic when the match is won ("Reed wins 3 & 2").
 import { settings } from '../settings.js';
 import { SPEAKERS } from './commentary.js';
+import { playMurmur } from '../audio.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -30,7 +31,7 @@ export function createTV(parent = document.body) {
       const caddy = !SPEAKERS.includes(line.speaker);
       boxT = show(box, `<div class="tvWho${caddy ? ' caddy' : ''}"><span class="tvLogo">FF TV</span>${esc(line.speaker)}</div><div class="tvLine">${esc(line.text)}</div>`, ms, boxT);
       talk = caddy ? null : { i: SPEAKERS.indexOf(line.speaker), until: ms ? performance.now() + ms : Infinity };
-      if (!caddy) speak(line);
+      if (!caddy) { if (settings.commentaryVoice && typeof speechSynthesis !== 'undefined') speak(line); else if (settings.commentaryMurmur !== false && settings.sound) playMurmur(SPEAKERS.indexOf(line.speaker), line.text); }
     },
     // the commentator (0 or 1) whose line is showing, or -1
     speaker() { return talk && performance.now() < talk.until ? talk.i : -1; },
