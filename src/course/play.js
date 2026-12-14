@@ -33,6 +33,7 @@ import { installShots } from './shots.js';
 import { installCtp } from './ctpPlay.js';
 import { installReplays } from './replays.js';
 import { installTourFrame } from './tourFrame.js';
+import { installTvGraphics } from './tvGraphics.js';
 import { installHud } from './hud.js';
 import { installTurns } from './turns.js';
 import { installInput } from './input.js';
@@ -72,7 +73,7 @@ export function createCourse(E) {
 
   // ---------- the parts (in this order: a part can use the values of the parts before it) ----------
   const X = { E, C, game, save, clearHostSave, loadHostSave, pubR, loadSaved, clearSave, frame, camera };
-  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installReplays(X); installCtp(X); installTourFrame(X); installHud(X); installTurns(X); installInput(X);
+  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installReplays(X); installCtp(X); installTourFrame(X); installTvGraphics(X); installHud(X); installTurns(X); installInput(X);
   const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, ctpFrame, chargeOf, commit,
     concedeHoleAsk, crowdFrame, ctlP, curP, drawMap, drunkLevel, emoteFrame, endFlyover, endRound, escape, fixGame, flyCamera, focus, followCamera,
     hints, holdSlack, joinOnline, keydown, keyup, knockOK, knockdown, leaveOnline, lockerAllowed, lodShadows, mine, mousedown, moveState, myTurn,
@@ -99,7 +100,7 @@ export function createCourse(E) {
     }
     for (const k of C.carts) if (k.auto) k.update(dt, { avoid: autoAvoid(k) });
     beerCartFrame(dt);
-    crowdFrame(dt, time); if (tourOn()) tvFrame();
+    crowdFrame(dt, time); if (tourOn()) tvFrame(); X.tvGraphicsFrame();
     caddyFrame(dt, time);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
     // the beacon over your own ball while you're away from it
@@ -133,6 +134,7 @@ export function createCourse(E) {
     const p = curP(), W = C.world;
     if (!C.active || !W) return false;
     if (C.rv && replayCamera()) return true; // a replay films with its own cameras
+    if (C.debugCam) { const d = C.debugCam; E.camera.position.set(d[0], d[1], d[2]); E.camera.lookAt(d[3], d[4], d[5]); return true; } // (tests: a fixed camera)
     const me = ctlP(), mv = moveState(), other = C.net && !myTurn();
     let follow = null;
     if (game.state === 'flyover' && C.fly) follow = flyCamera();

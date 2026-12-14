@@ -38,6 +38,7 @@ export function installReplays(X) {
     if (!rec || rec.shown) return;
     rec.shown = true; rec.ace = !!H.shot.ace; rec.no = H.shot.no;
     const hs = H.hs[p.id];
+    X.tvShotShown(H, p, rec); // the TV stats (tvGraphics.js)
     rec.great = RP.greatShot(rec, { strokes: hs && hs.done && hs.holed ? hs.strokes : 0 });
     if (rec.great && RP.autoMode(settings.autoReplays, tourOn()) === 'great') C.autoQ = { rec, at: performance.now() + 1600, until: performance.now() + 25000 };
   }
@@ -61,7 +62,7 @@ export function installReplays(X) {
     list = list.filter(r => r && r.res && r.res.samples);
     if (!list.length) return false;
     C.rv = { list, i: -1, opts, t: 0, hid: new Set(), startMine: myTurnToSwing() };
-    $('replayTag').classList.remove('hidden');
+    $('replayTag').classList.remove('hidden'); X.tvWipe(); // (on TV: a wipe in)
     E.clearTracers(); // the live trails would mix with the replay's
     UI.hideCarryCard(); // (the replay shows its own distances at the end)
     nextInList();
@@ -105,7 +106,7 @@ export function installReplays(X) {
     const rv = C.rv; if (!rv) return;
     clearShot(); hideOtherHole();
     C.rv = null;
-    $('replayTag').classList.add('hidden');
+    $('replayTag').classList.add('hidden'); if (!quiet) X.tvWipe();
     for (const q of rv.hid) q.golfer.root.visible = true; // only the ones the replay hid
     X.renderBalls();
     if (!quiet && rv.opts.onEnd) rv.opts.onEnd();

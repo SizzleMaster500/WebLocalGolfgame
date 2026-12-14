@@ -135,3 +135,36 @@ test('the walking scoreboard stands off the fairway, green, tee and sand, and ne
   }
   assert.ok(found > 120, `${found} spots found`);
 });
+
+test('the TV crew stand on rough or paths, out of the line of play, apart from each other', async () => {
+  const { crewSpots, reporterSpot, inFront } = await import('../src/course/gallery.js');
+  let n = 0, found = 0, aheads = 0;
+  for (const def of HOLES) {
+    const W = buildHoleWorld(def, { pin: 0 }), t = W.tees.championship, cup = { x: W.cupX, z: W.cupZ };
+    const balls = [{ ball: { x: t.x, z: t.z }, lie: 'tee' }];
+    const P = def.path, mid = P[Math.floor(P.length / 2)];
+    balls.push({ ball: { x: mid[0], z: mid[1] }, lie: 'fairway' });
+    balls.push({ ball: { x: W.green.x + 2, z: W.green.z }, lie: 'green' });
+    for (const c of balls) {
+      const s = crewSpots(W, { ball: c.ball, lie: c.lie, tee: 'championship', side: 1 });
+      const list = [s.follow, s.sound, s.ahead].filter(Boolean); aheads += !!s.ahead;
+      for (const p of list) {
+        n++;
+        assert.ok(['rough', 'path'].includes(W.surf(p.x, p.z)), `hole ${def.n} ${c.lie}: on ${W.surf(p.x, p.z)}`);
+        if (p !== s.ahead) assert.ok(!inFront(c.ball, cup, p.x, p.z), `hole ${def.n} ${c.lie}: in front of the ball`);
+        else { // far ahead: well to the side of the line of play
+          const lx = cup.x - c.ball.x, lz = cup.z - c.ball.z, l = Math.hypot(lx, lz), px = p.x - c.ball.x, pz = p.z - c.ball.z;
+          if ((px * lx + pz * lz) / l > 0) assert.ok(Math.abs(px * lz - pz * lx) / l >= 10, `hole ${def.n} ${c.lie}: ahead camera in the line of play`);
+        }
+        assert.ok(W.greenDist(p.x, p.z) >= 5, `hole ${def.n}: too near the green`);
+      }
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) assert.ok(Math.hypot(list[i].x - list[j].x, list[i].z - list[j].z) > 1.4, `hole ${def.n}: crew on top of each other`);
+      if (s.follow) { found++; const d = Math.hypot(s.follow.x - c.ball.x, s.follow.z - c.ball.z); assert.ok(d >= 7 && d < 45, `hole ${def.n} ${c.lie}: follow camera ${d.toFixed(1)} m away`); }
+    }
+    const rep = reporterSpot(W);
+    if (rep) { assert.equal(W.surf(rep.x, rep.z) === 'rough' || W.surf(rep.x, rep.z) === 'path', true); assert.ok(W.greenDist(rep.x, rep.z) >= 5); }
+  }
+  assert.ok(found >= HOLES.length * 3 * 0.85, `a follow camera spot on most turns (${found})`);
+  assert.ok(aheads >= HOLES.length * 3 * 0.8, `a camera ahead on most turns (${aheads})`);
+  assert.ok(n > 100);
+});

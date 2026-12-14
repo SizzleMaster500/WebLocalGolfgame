@@ -29,3 +29,12 @@ test('which line a shot gets', () => {
   assert.equal(shotLine({ kind: 'ok', big: { lie: 'tee', surf: 'fairway', carry: 262, endCup: 150, startCup: 400 } }), 'longDrive');
   assert.equal(shotLine({ kind: 'ok', big: { lie: 'fairway', surf: 'green', carry: 140, endCup: 2, startCup: 140 } }), 'close');
 });
+
+test('the on-course reporter says the lines about shots round the green', async () => {
+  const { REPORTER, ON_COURSE } = await import('../src/course/commentary.js');
+  for (const kind of ON_COURSE) for (let i = 0; i < 20; i++) {
+    const l = pickLine(kind, i, { name: 'A' });
+    if (!/\b(Linda|Gordon)\b/.test(l.text)) assert.equal(l.speaker, REPORTER, kind);
+  }
+  for (let i = 0; i < 20; i++) assert.ok(SPEAKERS.includes(pickLine('longDrive', i, { name: 'A' }).speaker), 'the booth has the rest');
+});

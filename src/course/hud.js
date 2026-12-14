@@ -119,6 +119,9 @@ export function installHud(X) {
   function refreshInfo() {
     if (!C.active || !C.world) return;
     const W = C.world, def = W.def, R = shownR();
+    const bug = X.tvBugHTML(); // Tour Match Play: the TV score bug in its place (tvGraphics.js)
+    $('info').classList.toggle('tvBug', !!bug);
+    if (bug) { $('info').innerHTML = bug; renderPlayers(); return; }
     const holes = setupHoles(R.setup);
     const p = curP();
     let body = '';

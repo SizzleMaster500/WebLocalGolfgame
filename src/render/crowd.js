@@ -83,9 +83,9 @@ const VERT_HEAD = /* glsl */`
 attribute float ff;
 attribute vec3 aShirt;
 attribute vec3 aPants;
-attribute vec4 aInfo; // seed, what they hold (0 nothing, 1 phone, 2 marshal's paddle, 3 rake, 4 a sign pole), skin, lift
+attribute vec4 aInfo; // seed, what they hold (0 nothing, 1 phone, 2 marshal's paddle, 3 rake, 4 a sign pole, 5 a shoulder camera, 6 a boom, 7 a reporter's mic), skin, lift
 attribute vec4 aOff;  // making room (makeRoom.js): where they've moved to (x, y, z, in metres) and how far they duck (w, 0..1)
-uniform float uTime, uMood, uMoodT, uQuiet, uFar;
+uniform float uTime, uMood, uMoodT, uQuiet, uFar, uTalk;
 varying vec3 vFF;
 mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -112,6 +112,11 @@ const VERT_POSE = /* glsl */`
   float clap = sin(uTime * 17.0 + seed * 9.0);
   aL = mix(aL, 2.8, marshal * still); bL = mix(bL, 0.12, marshal * still);   // QUIET PLEASE: the paddle goes up
   if (hold > 2.5) { aR = hold > 3.5 ? 1.15 : 0.3; bR = 0.06; }               // the rake; the sign pole
+  // the TV crew (the things they hold are drawn by the caller, tourScene.js): a camera on the right shoulder,
+  // a boom held up with both hands, a microphone that comes up to the mouth when the reporter speaks
+  if (hold > 4.5 && hold < 5.5) { aR = 1.85; bR = -0.15; aL = 1.45; bL = -0.4; }
+  else if (hold > 5.5 && hold < 6.5) { aR = 2.35; bR = -0.08; aL = 2.35; bL = -0.08; }
+  else if (hold > 6.5) { aR = mix(0.9, 1.9, uTalk); bR = mix(0.05, -0.35, uTalk); }
   if (uMood > 0.5 && uMood < 2.5) { // applause
     float ca = 1.2 + (uMood > 1.5 ? 0.35 * step(0.7, fract(seed * 3.7)) : 0.0);
     aL = mix(aL, ca, k); aR = mix(aR, ca, k); bL = mix(bL, -0.28 + 0.14 * clap, k); bR = mix(bR, -0.28 + 0.14 * clap, k);
@@ -141,7 +146,7 @@ const VERT_COLOUR = /* glsl */`
 
 function crowdMaterial(map) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, map: map || null });
-  m.userData.uniforms = { uTime: { value: 0 }, uMood: { value: 0 }, uMoodT: { value: 99 }, uQuiet: { value: 0 }, uFar: { value: FAR } };
+  m.userData.uniforms = { uTime: { value: 0 }, uMood: { value: 0 }, uMoodT: { value: 99 }, uQuiet: { value: 0 }, uFar: { value: FAR }, uTalk: { value: 0 } };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = VERT_HEAD + sh.vertexShader
@@ -157,7 +162,7 @@ function crowdMaterial(map) {
     sh.vertexShader = moved(sh.vertexShader);
     sh.fragmentShader = 'varying vec3 vFF;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vFF;');
   };
-  m.customProgramCacheKey = () => 'ff-crowd-4' + (map ? 'm' : '');
+  m.customProgramCacheKey = () => 'ff-crowd-5' + (map ? 'm' : '');
   return m;
 }
 
@@ -300,6 +305,8 @@ export function createCrowd(scene, W, opts = {}) {
     // move a staff member (the walking scoreboard)
     place(i, x, z, yaw, bob = 0) { const y = ground(x, z) + bob; q.setFromAxisAngle(up, yaw); v.set(x, y, z); sc.set(1, 1, 1); m4.compose(v, q, sc); figs.setMatrixAt(i, m4); figs.instanceMatrix.needsUpdate = true; spots[i].x = x; spots[i].z = z; return y; },
     // the shared mood: 'polite', 'big', 'roar', 'ooh', 'aww'
+    // the reporter's microphone: 0 (held at the chest) to 1 (up to the mouth)
+    setTalk(v) { U.uTalk.value = v; },
     react(kind) { const m = MOODS[kind]; if (!m) return; U.uMood.value = m; U.uMoodT.value = 0; },
     mood() { return U.uMoodT.value < MOOD_LEN[U.uMood.value] ? U.uMood.value : 0; },
     // quiet: 0 (chatting) to 1 (still, at address); it fades over about a second

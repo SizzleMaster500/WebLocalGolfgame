@@ -5,6 +5,9 @@
 import { mulberry32 } from '../physics.js';
 
 export const SPEAKERS = ['Gordon Fairweather', 'Linda Birdie'];
+// the on-course reporter (Phase 15 E2): beside the green with a microphone, says the lines about shots onto and round it
+export const REPORTER = 'Rosie Greenside';
+export const ON_COURSE = new Set(['close', 'nearGreen', 'lipOut', 'missedShort']);
 export const EVENT = 'Fairway Friends Match Play Championship';
 
 export const LINES = {
@@ -178,7 +181,8 @@ export function pickLine(kind, seed, vars = {}) {
   const list = LINES[kind]; if (!list) return null;
   const rnd = mulberry32(hash(`${kind}:${seed}`));
   const text = capFirst(fill(list[Math.floor(rnd() * list.length)], Object.assign({ event: EVENT }, vars)));
-  return { kind, text, speaker: SPEAKERS[speakerFor(text, Math.floor(rnd() * SPEAKERS.length))] };
+  const booth = SPEAKERS[speakerFor(text, Math.floor(rnd() * SPEAKERS.length))];
+  return { kind, text, speaker: ON_COURSE.has(kind) && !/\b(Linda|Gordon)\b/.test(text) ? REPORTER : booth };
 }
 // 2 or 3 different opening lines
 export function openingLines(seed, vars) {

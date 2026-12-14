@@ -332,15 +332,15 @@ table.card.tot{margin-top:10px}
 .tvBox,.tvCap,.tvBig{position:fixed;z-index:30;pointer-events:none;transition:opacity .45s,transform .45s}
 .tvBox.hidden,.tvCap.hidden,.tvBig.hidden{display:none}
 .tvBox.out,.tvCap.out{opacity:0;transform:translate(-50%,8px)}
-.tvBox{left:50%;bottom:66px;transform:translateX(-50%);width:min(620px,86vw);background:rgba(10,28,20,.9);color:#fff;border-left:5px solid #f2c94c;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.3);overflow:hidden}
+.tvBox{left:50%;bottom:66px;transform:translateX(-50%);width:min(620px,86vw);background:rgba(11,24,48,.92);color:#fff;border-left:5px solid #f2c94c;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.3);overflow:hidden}
 .tvWho{display:flex;align-items:center;gap:8px;background:#f2c94c;color:#13261b;font:800 12px/1 system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:5px 10px}
 .tvWho.caddy{background:#e8eef2}
-.tvLogo{background:#13261b;color:#f2c94c;font:900 11px/1 system-ui,sans-serif;padding:3px 5px;border-radius:3px;letter-spacing:.04em}
+.tvLogo{background:#0b1830;color:#f2c94c;font:900 11px/1 system-ui,sans-serif;padding:3px 5px;border-radius:3px;letter-spacing:.04em}
 .tvLine{font:500 15px/1.35 system-ui,sans-serif;padding:8px 12px 10px}
 .tvCap{left:50%;bottom:170px;transform:translateX(-50%);text-align:center;color:#fff;min-width:340px}
 .tvTop{display:inline-block;background:#f2c94c;color:#13261b;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px;border-radius:4px 4px 0 0}
-.tvMain{background:rgba(10,28,20,.92);font:800 26px/1.2 system-ui,sans-serif;padding:10px 26px;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
-.tvBig{left:50%;top:3%;transform:translateX(-50%);text-align:center;color:#fff;background:linear-gradient(180deg,rgba(19,38,27,.95),rgba(10,28,20,.92));border:3px solid #f2c94c;border-radius:10px;padding:14px 40px 18px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:tvIn .6s ease-out}
+.tvMain{background:rgba(11,24,48,.93);border-bottom:2px solid #f2c94c;font:800 26px/1.2 system-ui,sans-serif;padding:10px 26px;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.tvBig{left:50%;top:3%;transform:translateX(-50%);text-align:center;color:#fff;background:linear-gradient(180deg,rgba(18,36,70,.96),rgba(11,24,48,.93));border:3px solid #f2c94c;border-radius:10px;padding:14px 40px 18px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:tvIn .6s ease-out}
 .tvBig .tvLogo{display:inline-block;margin-bottom:6px}
 .tvBigT{font:900 38px/1.1 system-ui,sans-serif;color:#f2c94c;text-shadow:0 2px 0 rgba(0,0,0,.3)}
 .tvBigS{font:600 17px/1.3 system-ui,sans-serif;margin-top:4px}
@@ -375,3 +375,56 @@ table.card.tot{margin-top:10px}
 @keyframes rpBlink{50%{opacity:.6}}
 .replayBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .replayBtns button{padding:6px 12px;font-size:14px}
+
+/* ---- Phase 15 E1: the FF TV broadcast graphics (course/tvGraphics.js) ---- */
+.tvHide{display:none!important}
+.tvPanel,#info.tvBug{background:linear-gradient(180deg,rgba(18,36,70,.95),rgba(11,24,48,.93));color:#fff;border-left:3px solid #f2c94c;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.35);font-family:system-ui,sans-serif}
+#info.tvBug{min-width:250px;max-width:300px;padding:0 0 6px;overflow:hidden;animation:tvSlideL .3s ease-out}
+.bugTop{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid #f2c94c;background:rgba(0,0,0,.18)}
+.bugTop .tvLogo{background:#f2c94c;color:#0b1830}
+.bugH{font-weight:900;font-size:15px;letter-spacing:.04em}
+.bugM{font-size:12px;opacity:.85;margin-left:auto;letter-spacing:.03em}
+.bugP{display:flex;align-items:center;gap:8px;padding:4px 10px 3px;font-size:14px;font-weight:700}
+.bugP.cur{background:rgba(242,201,76,.16)}
+.bugP.cur .bugN::before{content:'\25B8 ';color:#f2c94c}
+.bugC{width:4px;height:16px;border-radius:1px;flex:none}
+.bugN{flex:1;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bugS{font-size:12px;font-weight:600;opacity:.8}
+.bugMatch{margin:4px 10px 0;padding-top:5px;border-top:1px solid rgba(255,255,255,.16);font-weight:800;font-size:13px;color:#f2c94c;letter-spacing:.04em}
+.bugShot{margin:3px 10px 0;font-size:12.5px;opacity:.9}
+#tvLT{position:fixed;left:24px;bottom:120px;z-index:7;pointer-events:none;padding:8px 14px 9px 12px;min-width:280px;max-width:min(460px,80vw);animation:tvSlideL .3s ease-out}
+.ltName{font-weight:900;font-size:22px;letter-spacing:.02em;display:flex;align-items:center;gap:9px}
+.ltBar{width:6px;height:22px;border-radius:1px}
+.ltLine{font-size:14px;margin-top:3px;opacity:.95}
+.ltStat{display:inline-block;margin-top:6px;background:#f2c94c;color:#0b1830;font-weight:800;font-size:12px;letter-spacing:.04em;padding:3px 8px;border-radius:2px;text-transform:uppercase}
+#tvCard{position:fixed;left:24px;bottom:120px;z-index:7;pointer-events:none;width:270px;animation:tvSlideL .3s ease-out}
+body.tvNoBanner #holeBanner{display:none}
+.tvCardHd{display:flex;align-items:center;gap:8px;padding:7px 10px;font-weight:900;font-size:16px;letter-spacing:.05em;border-bottom:1px solid #f2c94c}
+.tvCardHd .tvLogo{background:#f2c94c;color:#0b1830}
+.tvCardBody{display:flex;gap:12px;padding:10px}
+.tvPic{width:72px;height:auto;image-rendering:auto;border:1px solid rgba(255,255,255,.35);border-radius:2px;display:block}
+.tvCardName{font-weight:900;font-size:19px;line-height:1.1;margin-bottom:6px}
+.tvCardRow{font-size:14px;opacity:.95;margin-top:2px}
+.tvCardRow b{color:#f2c94c}
+#tvLive{position:fixed;left:0;top:0;z-index:6;pointer-events:none;display:flex;gap:10px;background:rgba(11,24,48,.86);color:#fff;border-bottom:2px solid #f2c94c;font:600 12px/1 system-ui,sans-serif;padding:5px 8px;border-radius:3px;white-space:nowrap}
+#tvLive b{color:#f2c94c;font-weight:800}
+.tvTag{position:fixed;left:0;top:0;z-index:6;pointer-events:none;background:rgba(11,24,48,.9);color:#fff;border-left:3px solid #f2c94c;font:600 14px/1 system-ui,sans-serif;padding:5px 9px;border-radius:2px;white-space:nowrap}
+.tvTag b{color:#f2c94c;font-weight:900}
+#tvWipe{position:fixed;inset:0;z-index:9;pointer-events:none;background:linear-gradient(100deg,transparent 0 38%,#0b1830 38% 58%,#f2c94c 58% 61%,transparent 61%);background-size:260% 100%;background-position:100% 0}
+#tvWipe.go{animation:tvWipe .6s ease-in-out forwards}
+@keyframes tvWipe{from{background-position:100% 0}to{background-position:-60% 0}}
+@keyframes tvSlideL{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@keyframes tvSlideR{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+.rpLogo{display:none}
+body.tvMode #replayTag .rpLabel{background:#0b1830;border-left:3px solid #f2c94c;border-radius:2px;animation:none;display:flex;align-items:center;gap:8px}
+body.tvMode #replayTag .rpLogo{display:inline-block;background:#f2c94c;color:#0b1830;letter-spacing:.04em}
+body.tvMode #replayTag #replayCap{background:rgba(11,24,48,.86)}
+/* the hole-end and final cards on TV */
+#ovBox.tvCardOv{background:linear-gradient(180deg,#14284d,#0b1830);color:#fff;border-top:3px solid #f2c94c;border-radius:6px}
+#ovBox.tvCardOv h2{color:#fff;display:flex;align-items:center;gap:10px}
+#ovBox.tvCardOv h2 .tvLogo{background:#f2c94c;color:#0b1830;font-size:13px;padding:4px 6px}
+#ovBox.tvCardOv .winner{color:#fff}
+#ovBox.tvCardOv .winner b{color:#f2c94c}
+#ovBox.tvCardOv .small,#ovBox.tvCardOv small{color:#c9d3e6}
+#ovBox.tvCardOv table.card{color:#11261b}
+.tvWho .tvOn{font-weight:600;opacity:.7;text-transform:none;letter-spacing:0}

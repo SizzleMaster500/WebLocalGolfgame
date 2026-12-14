@@ -60,6 +60,7 @@ export function installTurns(X) {
   }
   function teardownHole() {
     X.stopReplay(true); C.autoQ = null; // a replay (or one waiting) ends with its hole
+    X.tvReset();
     E.exitAddress();
     if (C.view) { C.view.dispose(); C.view = null; }
     if (C.slope) { C.slope.dispose(); C.slope = null; }

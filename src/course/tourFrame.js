@@ -1,6 +1,7 @@
 // course/tourFrame.js: Tour Match Play: the gallery, the trophy ceremony, the commentary, making room, the caddies and their advice.
 // Moved out of play.js as it was; play.js wires the parts together. Each part shares the round (C), the
 // engine (E) and the other parts' functions through X.
+import { flightNumbers } from './tvStats.js';
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist } from '../units.js';
@@ -170,6 +171,7 @@ export function installTourFrame(X) {
     const sh = H && H.cur >= 0 && C.P[H.cur] ? C.P[H.cur].hs : null; // the shown ball: never one still in the air
     C.crowd.update(dt, time, { quiet, ball: sh ? (sh.teedOff ? { x: sh.bx, z: sh.bz } : W0tee()) : null, lie: sh ? (sh.teedOff ? sh.lie : 'tee') : null,
       turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position, speaker: TV.speaker(),
+      flight: game.state === 'flight' && game.res && !C.rv ? flightNumbers(game.res, game.t) : null, talk: TV.reporterTalking(),
       board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over) });
     roomFrame(H);
     // the murmur: silent from address to the strike, fading out with the distance to the nearest spectators

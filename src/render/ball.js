@@ -109,24 +109,27 @@ const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.V
 
 // Shot tracer: draws the flight path as it happens, then lingers and fades.
 export class Tracer {
-  constructor(scene, color) {
+  // opts.glow: a soft wider glow round the line (Tour Match Play's TV tracer)
+  constructor(scene, color, opts = {}) {
     this.scene = scene;
     this.ribbon = new Ribbon(scene, color, 1400, { width: 0.025, widthPerM: 0.0024 });
+    this.glow = opts.glow ? new Ribbon(scene, color, 1400, { width: 0.09, widthPerM: 0.009, additive: true, renderOrder: 4 }) : null;
     this.pts = []; this.fade = 1; this.done = false; this.age = 0;
   }
-  setColor(c) { this.ribbon.setColor(c); }
-  reset() { this.pts = []; this.fade = 1; this.done = false; this.age = 0; this.ribbon.clear(); }
+  setColor(c) { this.ribbon.setColor(c); if (this.glow) this.glow.setColor(c); }
+  reset() { this.pts = []; this.fade = 1; this.done = false; this.age = 0; this.ribbon.clear(); if (this.glow) this.glow.clear(); }
   push(x, y, z) { const l = this.pts[this.pts.length - 1]; if (!l || Math.hypot(l.x - x, l.y - y, l.z - z) > 0.4) this.pts.push(new THREE.Vector3(x, y + 0.03, z)); }
   finish() { this.done = true; this.age = 0; }
   update(dt, camera) {
     if (this.done) { this.age += dt; this.fade = Math.max(0, 1 - Math.max(0, this.age - 5) / 2); }
-    if (!this.pts.length || this.fade <= 0) { this.ribbon.clear(); return this.fade > 0; }
+    if (!this.pts.length || this.fade <= 0) { this.ribbon.clear(); if (this.glow) this.glow.clear(); return this.fade > 0; }
     const f = this.fade;
     // the tail (where the ball started) fades out; the head is solid
     this.ribbon.draw(this.pts, camera, (i, n) => f * (0.15 + 0.85 * Math.min(1, (i / n) * 2.2)) * 0.9);
+    if (this.glow) this.glow.draw(this.pts, camera, (i, n) => f * (0.1 + 0.9 * Math.min(1, (i / n) * 2.2)) * 0.35);
     return true;
   }
-  dispose() { this.ribbon.dispose(this.scene); }
+  dispose() { this.ribbon.dispose(this.scene); if (this.glow) this.glow.dispose(this.scene); }
 }
 
 const PUFF_COL = { fairway: 0xb9a77a, rough: 0x8a7a55, green: 0xd2c9a0, fringe: 0xc4b48c, sand: 0xf2e3b8, tee: 0xb9a77a, mat: 0xcfcfc4, ob: 0x8a7a55, water: 0xffffff };

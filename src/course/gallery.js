@@ -288,3 +288,73 @@ export function walkerSpot(W, o) {
   for (const out of [6, 8, 10, 12, 15, 18, 22, 26, 30, 35]) for (const back of [0, 3, 6, 10]) for (const sd of [1, -1]) c.push({ x: b.x + r.x * sd * out - f.x * back, z: b.z + r.z * sd * out - f.z * back, rank: out / 3 + back / 6 });
   return pick(c);
 }
+
+// ---------- the TV crew (Phase 15 E2) ----------
+// Where the crew stand for a new turn, by the walking scoreboard's rules (walkerSpotOk: rough or path
+// only, clear of the fairway, the green, tees, bunkers, water and trees) and never in the line of play.
+// o: { ball: {x, z} of the player about to play, lie, tee, side: the side (+1/-1 of the line to the
+// cup) to prefer for the camera that follows the player, avoid: [{x, z}] spots taken, free(x, z): not in
+// the gallery (optional) }. Returns { follow, sound, ahead }: each { x, z, fx, fz } (where to look) or null.
+export function crewSpots(W, o) {
+  const cup = { x: W.cupX, z: W.cupZ }, b = o.ball, taken = (o.avoid || []).slice();
+  const lx = cup.x - b.x, lz = cup.z - b.z, l = Math.hypot(lx, lz) || 1, f = { x: lx / l, z: lz / l }, r = { x: -f.z, z: f.x };
+  const clear = (x, z, gap = 3) => walkerSpotOk(W, x, z) && (!o.free || o.free(x, z)) && taken.every(a => Math.hypot(a.x - x, a.z - z) > gap);
+  // out of the line of play: not in front of the ball, and well to the side of the line beyond it
+  // (near the player: never in front of the ball at all; far ahead, well to the side of the line, as the
+  // gallery stands along a fairway)
+  const offLine = (x, z, far) => { const px = x - b.x, pz = z - b.z, along = px * f.x + pz * f.z, lat = Math.abs(px * r.x + pz * r.z); return (far || !inFront(b, cup, x, z)) && (along <= 0 || lat >= Math.max(10, Math.min(25, along * 0.15))); };
+  const best = (cands, gap, far) => { let g = null; for (const c of cands) if ((!g || c.rank < g.rank) && offLine(c.x, c.z, far) && clear(c.x, c.z, gap)) g = c; return g; };
+  const look = (s, x, z) => s && Object.assign(s, { fx: x, fz: z });
+  const side = o.side || 1;
+  // the camera following the player: 10-15 m to the side (beside the tee box on the tee)
+  let c = [];
+  if (o.lie === 'tee') {
+    const t = W.tees[o.tee || 'championship'], tf = { x: Math.sin(t.yaw), z: -Math.cos(t.yaw) }, tr = { x: -tf.z, z: tf.x };
+    for (const out of [8, 10, 12, 14, 17]) for (const back of [2, 0, -3, 5]) for (const sd of [1, -1]) c.push({ x: t.x + tr.x * sd * (t.hw + out) + tf.x * back, z: t.z + tr.z * sd * (t.hw + out) + tf.z * back, rank: Math.abs(out - 10) / 2 + Math.abs(back) / 2 + (sd === side ? 0 : 4) });
+  } else {
+    for (const out of [10, 12, 14, 16, 19, 23, 28, 34]) for (const back of [0, 2, 4, 7]) for (const sd of [1, -1]) c.push({ x: b.x + r.x * sd * out - f.x * back, z: b.z + r.z * sd * out - f.z * back, rank: Math.abs(out - 12) / 2 + back / 3 + (sd === side ? 0 : 4) });
+  }
+  const follow = look(best(c), b.x, b.z);
+  if (follow) taken.push(follow);
+  // the sound operator: a couple of metres behind the camera, the boom held out towards the player
+  let sound = null;
+  if (follow) {
+    const dx = follow.x - b.x, dz = follow.z - b.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+    c = [];
+    for (const k of [2.2, 3, 4]) for (const s of [0, 1.6, -1.6, 3]) c.push({ x: follow.x + ux * k - uz * s, z: follow.z + uz * k + ux * s, rank: k + Math.abs(s) });
+    sound = look(best(c, 1.5), b.x, b.z);
+    if (sound) taken.push(sound);
+  }
+  // the other camera: ahead, beside the landing area on a long hole, else beside the green
+  const g = W.green, R = Math.max(g.rx || g.r, g.rz || g.r);
+  let ahead = null;
+  if (l > 150) { // (the landing area follows the hole's bends: the point on its line about that far on)
+    c = [];
+    const s = Math.min(l - 50, 230), at = W.pointOn ? W.pointOn(Math.min(W.L, W.info(b.x, b.z).s + s)) : null;
+    const px = at ? at.x : b.x + f.x * s, pz = at ? at.z : b.z + f.z * s, fl = at ? { x: at.dx, z: at.dz } : f, rl = { x: -fl.z, z: fl.x };
+    for (const out of [20, 24, 28, 33, 40, 48, 56]) for (const a of [0, -12, 12]) for (const sd of [1, -1]) c.push({ x: px + rl.x * sd * out + fl.x * a, z: pz + rl.z * sd * out + fl.z * a, rank: out / 6 + Math.abs(a) / 12 + (sd === side ? 2 : 0) });
+    ahead = best(c, 3, true);
+  }
+  if (!ahead) { // beside the green
+    c = [];
+    for (let k = 0; k < 24; k++) for (const extra of [7, 9, 11]) { const a = k / 24 * Math.PI * 2, x = g.x + Math.sin(a) * (R + extra), z = g.z + Math.cos(a) * (R + extra); c.push({ x, z, rank: extra / 4 + Math.abs(((x - b.x) * r.x + (z - b.z) * r.z) * side - 20) / 10 }); }
+    ahead = best(c, 3, Math.hypot(g.x - b.x, g.z - b.z) > 60);
+  }
+  ahead = look(ahead, b.x, b.z);
+  return { follow, sound, ahead };
+}
+// The on-course reporter: by the green for the whole hole, to its side as seen from the tee.
+export function reporterSpot(W, o = {}) {
+  const t = W.tees[o.tee || 'championship'], g = W.green, R = Math.max(g.rx || g.r, g.rz || g.r);
+  const fx = g.x - t.x, fz = g.z - t.z, l = Math.hypot(fx, fz) || 1, ax = fx / l, az = fz / l;
+  let best = null;
+  for (let k = 0; k < 36; k++) for (const extra of [7, 9, 11, 13]) {
+    const a = k / 36 * Math.PI * 2, x = g.x + Math.sin(a) * (R + extra), z = g.z + Math.cos(a) * (R + extra);
+    const dx = x - g.x, dz = z - g.z, along = (dx * ax + dz * az) / (R + extra); // -1 short of the green, +1 behind it
+    if (along > 0.35 || along < -0.6) continue; // not behind the green (long shots), not out in front of it
+    if (!walkerSpotOk(W, x, z) || (o.free && !o.free(x, z))) continue;
+    const rank = Math.abs(along + 0.1) * 4 + extra / 6;
+    if (!best || rank < best.rank) best = { x, z, rank, fx: g.x, fz: g.z };
+  }
+  return best;
+}

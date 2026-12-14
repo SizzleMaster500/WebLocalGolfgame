@@ -317,7 +317,7 @@ function startFlight(res) {
   if (!c.putter) game.lastFull = c.id;
   SFX.playStrike(c.kind, r.power);
   // tracer for this shot, in the player's colour
-  const tc = game.trail || game.color, tr = new Tracer(scene, tc === '#ffffff' ? '#ffe066' : tc); // the trail: the player's colour, or one picked in the Locker room
+  const tc = game.trail || game.color, tr = new Tracer(scene, tc === '#ffffff' ? '#ffe066' : tc, { glow: game.mode === 'course' && !!game.tvGlow && !c.putter }); // the trail: the player's colour, or one picked in the Locker room
   tracers.push(tr); while (tracers.length > 3) tracers.shift().dispose();
   game.tracer = tr;
   aim.hide();

@@ -110,11 +110,12 @@ export function booth(B, x, y, z, yaw) {
 }
 // a TV camera tower: scaffolding, a railing, a camera on a tripod
 export const TOWER_FLOOR = 5;
-export function cameraTower(B, x, y, z, yaw) {
+// cam: false leaves out the camera on top (Tour Match Play draws it turning: render/tvCrew.js)
+export function cameraTower(B, x, y, z, yaw, cam = true) {
   const h = TOWER_FLOOR; B.at(x, y, z, yaw);
   scaffold(B, 2.2, 2.2, h);
   for (const [w, d, u, v] of [[2.4, 0.05, 0, -1.15], [2.4, 0.05, 0, 1.15], [0.05, 2.4, -1.15, 0], [0.05, 2.4, 1.15, 0]]) B.box(w, 0.05, d, u, h + 1.0, v, 0xf2c230);
-  B.box(0.35, 0.35, 0.7, 0.3, h + 1.45, 0.4, 0x1b1b1b).cyl(0.09, 0.09, 0.15, 0.3, h + 1.45, 0.82, 0x333333, 8); // the camera
+  if (cam) B.box(0.35, 0.35, 0.7, 0.3, h + 1.45, 0.4, 0x1b1b1b).cyl(0.09, 0.09, 0.15, 0.3, h + 1.45, 0.82, 0x333333, 8); // the camera
   B.cyl(0.03, 0.03, 1.2, 0.3, h + 0.65, 0.4, 0x333333, 5);
   B.print(1.0, 0.5, 0, h + 0.75, 1.18, 'fftv');
 }

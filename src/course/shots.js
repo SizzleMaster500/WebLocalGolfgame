@@ -182,6 +182,8 @@ export function installShots(X) {
     }
     if (C.shown.tvEnd !== R.holeIdx) { C.shown.tvEnd = R.holeIdx; holeEndComment(over, res, m, !last && RS.isSuddenDeath(R, R.holeIdx + 1) && !RS.isSuddenDeath(R)); }
     CU.showScorecard(R, last ? null : n, null, title, btns);
+    $('ovBox').classList.add('tvCardOv'); // the TV look (style.css)
+    { const h = $('ovBox').querySelector('h1,h2'); if (h && !h.querySelector('.tvLogo')) h.insertAdjacentHTML('afterbegin', '<span class="tvLogo">FF TV</span> '); }
     if (last && !host) $('scB0').disabled = true;
     // the head-to-head record (kept on this computer), counted once when the match is decided
     let rec = '';
