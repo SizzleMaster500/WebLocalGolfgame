@@ -150,6 +150,8 @@ A round in progress is saved in the browser: after a refresh, choose **Resume ro
 
 **The Short Nine** is the second course: nine par 3s (par 27, 55 to 165 m from the middle tees; the forward tees about 15% shorter, the back tees about 10% longer). Everyone walks (no carts); beer and VOLT are as usual, and Tour Match Play works there too, with a smaller crowd at the tees and greens. The holes: 1 Easy Does It (95 m, a bunker in front), 2 Pond Crossing (130 m over a pond to a wide, shallow green), 3 The Ring (70 m downhill to a small green ringed by bunkers), 4 Long Stakes (155 m uphill, out of bounds left), 5 Upstairs (110 m to a two-tier green, the pin on the top tier), 6 The Postage Stamp (60 m, a tiny green and pot bunkers), 7 Little Lily (140 m to an island green), 8 The Old Oak (120 m, a big oak on the right), 9 Below the Terrace (165 m to a green below the clubhouse terrace).
 
+**Le Plateau Golf Club** is the third course: 18 holes, par 71, on a sunny plateau 1,500 m up in the mountains. The air is thinner up there, so the ball flies about 7% further (a 7 iron about 7%, a driver a little more): the course card and the first tee say so, the bag shows the longer carries, and the caddy allows for it. Snow-capped peaks stand all round, with one sharp peak and a glacier; on one side the valley falls away to a lake far below, on the other the mountainside climbs past chalets and a cable car. Larches (some turning gold), spruces and mountain pines line the holes; the rough is drier and yellower, with wildflowers and boulders, and dry-stone walls run along out of bounds. The bisse, an old narrow water channel, crosses three holes as a water hazard. The holes: 1 Le Départ (par 4), 2 Le Mélèze (a dogleg round the larches), 3 La Bisse (par 5, the bisse where you lay up), 4 Le Lac (par 3, 30 m down to a green by the pond), 5 La Corniche (short and steep, the green on a ledge), 6 Les Mayens (cows in the field on the left), 7 Le Belvédère (the signature hole: the tee on a rock, the peaks straight ahead, a long carry over the ravine), 8 Les Vaches (par 3 past the cows' field; listen for the cowbells), 9 La Chapelle (uphill, the chapel on its knoll), 10 Le Grand Pré (par 5), 11 Le Torrent (a mountain stream across the fairway), 12 L'Arolle, 13 Le Glacier (par 3), 14 Le Chalet, 15 Les Marmottes, 16 La Combe (par 5, a big drop off the tee), 17 Le Clocher (par 3 under the bell tower), 18 Le Retour (downhill home to a big green with a stream in front, the clubhouse behind; the Tour grandstand is here). Closest to the pin uses its par 3s (4, 8, 13 and 17).
+
 **The holes (the Fairway Friends course):**
 - **Front nine:** 1 First Light, 2 Bending Birches, 3 Duck Pond, 4 The Climb, 5 Temptation, 6 Lookout, 7 Willow Bend, 8 Mill Creek, 9 Homeward.
 - **Back nine:** 10 The Avenue, 11 Lily Pad, 12 Snake, 13 Headwind Hill, 14 Lakeside, 15 Sahara, 16 The Corner, 17 Peninsula, 18 Clubhouse Return.
@@ -259,7 +261,7 @@ During the round:
 index.html              page, HUD markup, import map for three.js
 src/style.css           HUD and menu styles
 src/main.js             starts the game, the shared shot engine (aim, address, swing, flight) and the range
-src/physics.js          ball flight, bounce, roll, cup, trees, clubs (no rendering code; tested in Node)
+src/physics.js          ball flight (thinner air up a mountain too), bounce, roll, cup, trees, clubs (no rendering code; tested in Node)
 src/range.js            driving range layout, height and surface functions
 src/golfer.js           low-poly golfer, clubs and the swing pose
 src/swing.js            mouse swing: live club with pointer lock, practice swings, click-to-swing
@@ -271,6 +273,7 @@ src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
 src/course/courses.js   the list of courses (id, name, holes, par, tee names, theme, altitude) and the small course map
 src/course/shortNine.js the Short Nine: nine par 3s as data
+src/course/plateau.js   Le Plateau, the alpine course: 18 holes as data (altitude, hillsides, the bisse, cows, chapel)
 src/course/ctp.js       closest to the pin: measuring balls, the leaderboard, the standings, the records (pure, tested)
 src/course/ctpPlay.js   closest to the pin on screen: the sign and balls, results, leaderboards, the ace celebration
 src/course/hole.js      turns a hole into heights, surfaces, trees, water, tees, pins and cart paths
@@ -301,6 +304,7 @@ src/course/commentary.js Tour Match Play: the commentary lines and who says them
 src/course/tv.js        Tour Match Play: the TV graphics (commentary box, opening captions, winner's graphic) and the voice
 src/course/tvGraphics.js Tour Match Play: the FF TV score bug, lower third, hole card, tracer numbers, replay wipe
 src/course/tvStats.js   the lower third's stats and the tracer's live numbers (pure, tested)
+src/render/alpineProps.js the alpine course's scenery: peaks, valley and lake, cable car, chalets, chapel, cows, walls, flowers
 src/render/tvCrew.js    the TV crew (cameras, boom, reporter's mic, turning tower cameras), cables and TV trucks
 src/render/crowd.js     the crowd: every spectator and staff member in one instanced mesh, posed in the shader
 src/render/tourScene.js, tourProps.js, tourAtlas.js  the tour's props (boards, tent, booth, towers) and their shared texture

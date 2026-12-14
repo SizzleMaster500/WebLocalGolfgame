@@ -343,7 +343,7 @@ export function buildAlpineScenery(root, world) {
       lists[k < 0.4 ? 0 : k < 0.72 ? 1 : 2].push([x, world.height(x, z), z, s, r]);
     }
     const P = new Parts(), oct = new THREE.OctahedronGeometry(0.07, 0);
-    for (let j = 0; j < 6; j++) { const a = j * 1.05, d = 0.08 + (j % 3) * 0.1; P.add(oct, 0xffffff, Math.cos(a) * d, 0.16 + (j % 2) * 0.1, Math.sin(a) * d); }
+    for (let j = 0; j < 4; j++) { const a = j * 1.57, d = 0.08 + (j % 3) * 0.1; P.add(oct, 0xffffff, Math.cos(a) * d, 0.16 + (j % 2) * 0.1, Math.sin(a) * d); }
     const geo = P.mesh(false).geometry;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     [0x4a66d6, 0xf0c92a, 0xf5f3ea].forEach((col, j) => {
