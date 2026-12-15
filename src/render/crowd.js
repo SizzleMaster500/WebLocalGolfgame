@@ -25,7 +25,7 @@ const MOOD_LEN = [0, 2.6, 4.2, 5.0, 1.6, 2.4]; // s
 
 // ---------- the figure ----------
 // Each vertex carries `ff`: part * 8 + colour. Parts: 0 body, 1 head, 2 left arm, 3 right arm,
-// 4 phone (right hand), 5 marshal's paddle (left hand), 6 rake (right hand).
+// 4 phone (right hand), 5 marshal's paddle (left hand), 6 rake (right hand), 7 sunglasses (on the coast).
 // Colours: 0 shirt, 1 trousers, 2 skin, 3 hair or cap, 4 dark, 5 shoes, 6 printed (the atlas), 7 wood.
 function figureGeometry() {
   const pos = [], nor = [], ff = [], uv = [];
@@ -60,6 +60,7 @@ function figureGeometry() {
   box(0.1, 0.08, 0.1, 0, 1.47, 0, 0, 2);                                                   // neck
   ico(0.13, 0, 1.62, 0, 1, 2, 1.12);                                                       // head
   box(0.27, 0.08, 0.27, 0, 1.73, -0.01, 1, 3); box(0.2, 0.025, 0.12, 0, 1.70, 0.17, 1, 3); // hair / cap and brim
+  box(0.21, 0.045, 0.03, 0, 1.645, 0.122, 7, 4);                                           // sunglasses (the coast only)
   for (const [side, part] of [[1, 2], [-1, 3]]) {
     box(0.11, 0.3, 0.12, side * 0.26, 1.27, 0, part, 0);   // sleeve
     box(0.09, 0.3, 0.1, side * 0.26, 0.98, 0, part, 2);    // forearm and hand
@@ -87,7 +88,7 @@ attribute vec3 aShirt;
 attribute vec3 aPants;
 attribute vec4 aInfo; // seed, what they hold (0 nothing, 1 phone, 2 marshal's paddle, 3 rake, 4 a sign pole, 5 a shoulder camera, 6 a boom, 7 a reporter's mic), skin, lift
 attribute vec4 aOff;  // making room (makeRoom.js): where they've moved to (x, y, z, in metres) and how far they duck (w, 0..1)
-uniform float uTime, uMood, uMoodT, uQuiet, uFar, uTalk;
+uniform float uTime, uMood, uMoodT, uQuiet, uFar, uTalk, uShades;
 varying vec3 vFF;
 mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -137,7 +138,7 @@ const VERT_POSE = /* glsl */`
   float head = (1.0 - still) * 0.7 * pow(sin(uTime * 0.21 + seed * 40.0), 3.0) * (1.0 - duck) + 0.5 * duck;
   mat3 R = mat3(1.0);
   vec3 pivot = vec3(0.0);
-  if (partF > 0.5 && partF < 1.5) { R = duck > 0.0 ? rotX(head) : rotY(head); pivot = vec3(0.0, 1.5, 0.0); }
+  if ((partF > 0.5 && partF < 1.5) || partF > 6.5) { R = duck > 0.0 ? rotX(head) : rotY(head); pivot = vec3(0.0, 1.5, 0.0); }
   else if ((partF > 1.5 && partF < 2.5) || (partF > 4.5 && partF < 5.5)) { R = rotX(-aL) * rotZ(bL); pivot = vec3(0.26, 1.42, 0.0); }
   else if (partF > 2.5) { R = rotX(-aR) * rotZ(-bR); pivot = vec3(-0.26, 1.42, 0.0); }
 `;
@@ -148,14 +149,15 @@ const VERT_COLOUR = /* glsl */`
 
 function crowdMaterial(map) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, map: map || null });
-  m.userData.uniforms = { uTime: { value: 0 }, uMood: { value: 0 }, uMoodT: { value: 99 }, uQuiet: { value: 0 }, uFar: { value: FAR }, uTalk: { value: 0 } };
+  m.userData.uniforms = { uTime: { value: 0 }, uMood: { value: 0 }, uMoodT: { value: 99 }, uQuiet: { value: 0 }, uFar: { value: FAR }, uTalk: { value: 0 }, uShades: { value: 0 } };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = VERT_HEAD + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `${VERT_POSE}\n  vec3 objectNormal = R * vec3(normal);\n  #ifdef USE_TANGENT\n  vec3 objectTangent = vec3(tangent.xyz);\n  #endif`)
       .replace('#include <begin_vertex>', `vec3 transformed = pivot + R * (position - pivot);
   transformed.y = transformed.y * (1.0 - 0.3 * duck) + hop + aInfo.w;
-  if ((partF > 3.5 && partF < 4.5 && abs(hold - 1.0) > 0.5) || (partF > 4.5 && partF < 5.5 && abs(hold - 2.0) > 0.5) || (partF > 5.5 && abs(hold - 3.0) > 0.5)) transformed = vec3(0.0); // only holders have the thing
+  if ((partF > 3.5 && partF < 4.5 && abs(hold - 1.0) > 0.5) || (partF > 4.5 && partF < 5.5 && abs(hold - 2.0) > 0.5) || (partF > 5.5 && partF < 6.5 && abs(hold - 3.0) > 0.5)
+    || (partF > 6.5 && (uShades < 0.5 || hold > 1.5 || fract(seed * 13.7) > 0.45))) transformed = vec3(0.0); // only holders have the thing (and about half the summer crowd sunglasses)
   ${VERT_COLOUR}
   { vec4 o = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); o.xyz += aOff.xyz;
     vec4 cp = projectionMatrix * viewMatrix * o;
@@ -164,7 +166,7 @@ function crowdMaterial(map) {
     sh.vertexShader = moved(sh.vertexShader);
     sh.fragmentShader = 'varying vec3 vFF;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vFF;');
   };
-  m.customProgramCacheKey = () => 'ff-crowd-5' + (map ? 'm' : '');
+  m.customProgramCacheKey = () => 'ff-crowd-6' + (map ? 'm' : '');
   return m;
 }
 
@@ -230,6 +232,7 @@ export function createCrowd(scene, W, opts = {}) {
   const geo = figureGeometry();
   const shirt = new Float32Array(n * 3), pants = new Float32Array(n * 3), info = new Float32Array(n * 4), c = new THREE.Color();
   const mat = crowdMaterial(opts.atlas && opts.atlas.texture);
+  mat.userData.uniforms.uShades.value = W.theme === 'coastal' ? 1 : 0;
   const figs = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
   const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   blobMat.onBeforeCompile = sh => { sh.vertexShader = 'attribute vec4 aOff;\n' + moved(sh.vertexShader); };

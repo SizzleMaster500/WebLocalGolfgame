@@ -161,7 +161,23 @@ function buildClubhouse(group, world) {
   const pole = box(0.12, 9, 0.12, trim, -13, 4.5, -9); g.add(pole);
   const flag = new Flag(0x1f7a3a, 9); flag.group.position.set(-13, 0, -9); g.add(flag.group);
   group.add(g);
-  return flag;
+  if (!coast) return flag;
+  // on the coast a second pole beside ours: the national flag (red, a white crescent and star)
+  g.add(box(0.12, 9, 0.12, trim, -16, 4.5, -9));
+  const nat = new Flag(0xffffff, 9, { size: 1.6, map: nationalFlag() }); nat.group.position.set(-16, 0, -9); g.add(nat.group);
+  return [flag, nat];
+}
+let natTex = null;
+function nationalFlag() {
+  if (natTex) return natTex;
+  const c = document.createElement('canvas'); c.width = 150; c.height = 100; const x = c.getContext('2d');
+  x.fillStyle = '#e30a17'; x.fillRect(0, 0, 150, 100);
+  x.fillStyle = '#ffffff'; x.beginPath(); x.arc(56, 50, 25, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#e30a17'; x.beginPath(); x.arc(62.5, 50, 20, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#ffffff'; x.beginPath();
+  for (let i = 0; i < 10; i++) { const a = Math.PI + i * Math.PI / 5, r = i % 2 ? 5 : 12.5; x.lineTo(84 + Math.cos(a) * r, 50 + Math.sin(a) * r); }
+  x.fill();
+  natTex = new THREE.CanvasTexture(c); natTex.colorSpace = THREE.SRGBColorSpace; return natTex;
 }
 
 // ---------- the hole's flag, the cup and the tee area ----------
@@ -278,7 +294,7 @@ export function buildCourseProps(scene, world) {
   buildCartPath(group, world);
   const teeMarkers = buildTees(group, world);
   buildStakes(group, world);
-  const clubFlag = buildClubhouse(group, world); if (clubFlag) flags.push(clubFlag);
+  const clubFlag = buildClubhouse(group, world); if (clubFlag) flags.push(...[].concat(clubFlag));
   buildPuttingGreenFlags(group, world, flags);
   const hole = new HoleFlag(group); hole.place(world);
   scene.add(group);
