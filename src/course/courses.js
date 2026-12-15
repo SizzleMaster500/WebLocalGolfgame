@@ -73,3 +73,14 @@ export function courseMapSVG(course, w = 150, h = 64) {
   });
   return `<svg class="courseMap" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><rect width="${w}" height="${h}" rx="6" fill="#1f3d22"/>${out}</svg>`;
 }
+
+// The course rating and slope for the holes a round plays from a tee (handicap.js). course.ratings[tee] holds
+// the 18-hole { rating, slope } (worked out from the robot golfer, see README); a nine is half the rating on
+// its own par share. Without one: par and 113 (an average course).
+export function courseRate(setup) {
+  const c = courseOf(setup), holes = setupHoles(setup), par = holes.reduce((a, h) => a + h.par, 0);
+  const r = c.ratings && c.ratings[setup.tee];
+  if (!r) return { rating: par, slope: 113, par };
+  const full = c.holes.reduce((a, h) => a + h.par, 0), k = par / full;
+  return { rating: Math.round(r.rating * k * 10) / 10, slope: r.slope, par };
+}

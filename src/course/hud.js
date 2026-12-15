@@ -9,6 +9,7 @@ import { scoreName, toParText, totals } from './rules.js';
 import * as UI from '../ui.js';
 import * as RS from './roundState.js';
 import * as CU from './ui.js';
+import * as TM from './teams.js';
 import { GreenReader } from '../render/greenRead.js';
 import * as SHOW from './showState.js';
 import { NEAR_CART, $ } from './playShared.js';
@@ -139,10 +140,11 @@ export function installHud(X) {
         <div class="ipBadge"><span class="badge ${cls}">${badge}</span>${sub ? `<small>${sub}</small>` : ''}</div>
       </div>
       <div class="ipShot"><b>${shot}</b>${p.hs.done ? '' : moving ? ` &middot; ${game.lie === 'green' ? 'rolling' : 'ball in the air'}&hellip;` : ` &middot; ${fmtDist(pin, { round: true })} to the pin`}</div>
-      ${lie ? `<div class="ipLie">Lie: ${UI.esc(SURF_NAMES[lie] || lie)}</div>` : ''}`;
+      ${lie ? `<div class="ipLie">Lie: ${UI.esc(SURF_NAMES[lie] || lie)}</div>` : ''}${X.teamInfo(p)}`;
     }
     const match = tourOn() && !RS.isCtp(R) ? `<div class="ipMatch">${UI.esc(RS.matchNow(R).text)}</div>` : ''; // Tour Match Play: where the match stands
-    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}</div><div class="ih">Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}</div>${match}${body}`;
+    const sk = TM.isSkins(R.setup) ? TM.skinsWorth(CU.skinsOf(R)) : 0; // skins: what this hole is worth
+    $('info').innerHTML = `<div class="t">Hole ${def.n} &middot; ${def.name}${sk ? ` &middot; worth ${sk} skin${sk > 1 ? 's' : ''}` : ''}</div><div class="ih">Par ${def.par} &middot; ${fmtDist(W.length(R.setup.tee), { round: true })} &middot; SI ${def.si}${R.hcp && R.hcp.player[p ? p.id : -1] && R.hcp.player[p.id][def.n] ? ` &middot; <span title="Handicap strokes on this hole">${'\u2022'.repeat(R.hcp.player[p.id][def.n])} stroke${R.hcp.player[p.id][def.n] > 1 ? 's' : ''}</span>` : ''}</div>${match}${body}`;
     $('info').classList.add('course');
     renderPlayers();
   }
@@ -183,7 +185,7 @@ export function installHud(X) {
     const yaw = atBall ? game.yaw : ball ? Math.atan2(C.world.cupX - ball.x, -(C.world.cupZ - ball.z)) : 0;
     const st = { ball, yaw, club: atBall ? E.club() : null, lie: game.lie, color: p ? p.color : '#fff',
       me: p && (game.state === 'walk' || game.state === 'cart') ? { x: p.x, z: p.z } : null,
-      others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color })),
+      others: C.P.filter(q => q !== p && q.hs && q.hs.teedOff && !q.hs.done).map(q => ({ x: q.hs.bx, z: q.hs.bz, color: q.color, ring: X.teamTagColor(q.id) })),
       mine: me && me.hs && !me.hs.done ? { x: me.hs.bx, z: me.hs.bz } : null,
       carts: C.H && C.H.carts && !noCarts() ? C.carts.map((k, i) => ({ x: k.x, z: k.z, yaw: k.yaw, colors: C.H.carts[i].bags.map(pid => C.P[pid] && C.P[pid].color).filter(Boolean) })) : [], slope: C.slope && C.slope.visible ? slopePoints() : null,
       beer: C.beerCart ? { x: C.beerCart.cart.x, z: C.beerCart.cart.z, yaw: C.beerCart.cart.yaw, coming: me && C.beerCart.etaFor(me.id) != null } : null };

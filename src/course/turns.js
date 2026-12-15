@@ -14,7 +14,8 @@ import * as SFX from '../audio.js';
 import { createTourScene } from '../render/tourScene.js';
 import { openingLines, SPEAKERS, EVENT } from './commentary.js';
 import { freeSpot } from './collide.js';
-import { courseOf, altitudeNote } from './courses.js';
+import { courseOf, altitudeNote, courseRate, setupHoles } from './courses.js';
+import * as TM from './teams.js';
 import { NEAR_BALL, ORD, $ } from './playShared.js';
 import { tipsRoundStarted } from '../tutorial.js';
 
@@ -27,7 +28,16 @@ export function installTurns(X) {
   // Tour Match Play needs exactly two players; its rules are fixed (ui.js tourSetup)
   function prepSetup(setup) {
     if (setup.mode === 'tour' && (setup.players.length < 2 || setup.players.length > 5)) setup.mode = 'casual';
+    if (setup.mode !== 'casual') setup.format = 'individual';
+    // team formats: the teams must work out (equal teams of 2 or 3), or it's an individual round
+    if (TM.isTeamFormat(setup) && !TM.teamsValid(setup.teams, setup.players.length)) { setup.format = 'individual'; setup.teams = null; UI.toast('The teams need equal sides of 2 or 3: playing individually', 3000); }
+    if (TM.isTeamFormat(setup)) setup.scoring = 'stroke'; else { setup.teams = null; if (!setup.format) setup.format = 'individual'; }
     return CU.tourSetup(setup);
+  }
+  // handicap strokes for the round, worked out once (the setup's players carry their handicap index)
+  function roundExtras(R) {
+    if (R.setup.handicaps) R.hcp = TM.roundStrokes(R.setup, R.setup.players, setupHoles(R.setup), courseRate(R.setup));
+    return R;
   }
   function start(setup) {
     UI.closeOv(); prepSetup(setup);
@@ -35,6 +45,7 @@ export function installTurns(X) {
     C.R = { v: 1, setup, holeIdx: 0, pins: CU.roundHoleNums({ setup }).map(() => Math.floor(rnd() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
+    roundExtras(C.R);
     C.H = null; C.shown = {};
     tipsRoundStarted(); // (the beginner tips are for the first rounds)
     begin();
@@ -421,6 +432,6 @@ export function installTurns(X) {
   }
 
 
-  Object.assign(X, { prepSetup, start, resume, begin, teardownHole, quit, startHole, nearestIdx, startFlyover, endFlyover, startOpening, openingCamera,
+  Object.assign(X, { prepSetup, roundExtras, start, resume, begin, teardownHole, quit, startHole, nearestIdx, startFlyover, endFlyover, startOpening, openingCamera,
     flyCamera, beginTurn, goToBall, fastTravel, travelNearBall, stepAside, watched, watchingShot, watchCamera, toggleWatch, focus });
 }

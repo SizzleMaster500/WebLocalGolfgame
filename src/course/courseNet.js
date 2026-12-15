@@ -40,12 +40,13 @@ export function installNet(X) {
   // Host: start the round for everyone in the lobby (players carry their computer's id as owner)
   function startOnline(setup, net) {
     attachNet(net);
-    if (setup.scoring === 'match' && setup.players.length !== 2) setup.scoring = 'stroke';
+    if (setup.scoring === 'match' && setup.players.length !== 2 && !setup.teams) setup.scoring = 'stroke';
     prepSetup(setup);
     UI.closeOv();
     C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.roundHoleNums({ setup }).map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
+    X.roundExtras(C.R);
     C.H = null; C.shown = {};
     send('start', { R: pubR() });
     tipsRoundStarted();
@@ -112,6 +113,7 @@ export function installNet(X) {
       if (m.a === 'cart') { if (applySeatOp(m)) { C.H.seq++; commit(); applySeats(); } return; }
       if (m.a === 'concede') { if (RS.concedePutt(C.H, C.R, C.world, m.pid, now)) commit(); return; }
       if (m.a === 'concedeHole') { if (RS.concedeHole(C.H, C.R, C.world, m.pid, now)) commit(); return; }
+      if (X.teamReq(m, now)) { hostTick(); return; } // scramble picks, picking up (teamPlay.js)
       if (m.a === 'hidden') { if (RS.setHidden(C.R, m.pid, !!m.hidden, now)) { C.H.seq++; commit(); } return; }
       if ((m.a === 'ready' && RS.markReady(C.H, m.pid)) || (m.a === 'mulligan' && RS.applyMulligan(C.H, C.R, C.world, m.pid, now)) || (m.a === 'unplayable' && RS.applyUnplayable(C.H, C.R, C.world, m.pid, now))) commit();
       hostTick();
@@ -293,6 +295,7 @@ export function installNet(X) {
       C.shown.endKey = H.holeIdx; endReplay(); showHoleEnd(H.phase === 'roundEnd'); did = true;
     }
     if (H.phase === 'holeEnd' && C.shown.endKey === H.holeIdx && fresh) updateHoleEndWait();
+    if (fresh || C.shown.pickPhase !== H.phase) { C.shown.pickPhase = H.phase; X.showPick(); } // the scramble pick panel (teamPlay.js)
     if (did) { renderPlayers(); E.refreshHUD(); }
   }
   // is there something new in the state this screen hasn't shown yet?

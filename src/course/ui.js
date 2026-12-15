@@ -10,6 +10,7 @@ import { carryAt, lieFactor } from '../physics.js';
 import { VOLT_CHOICES, voltSetting } from './volt.js';
 import { isTour, matchNow } from './roundState.js';
 import { standings, bestBall } from './ctp.js';
+import * as TM from './teams.js';
 
 // The fixed rules of a mode. Tour Match Play: match play from the course's tour tees (the championship
 // tees; the back tees on the Short Nine), no carts, drinks or mulligans. Closest to the pin: tee shots
@@ -30,7 +31,7 @@ const DEFAULT_NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5
 
 export function loadSetup() {
   let s = null; try { s = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); } catch (e) { /* ignore */ }
-  const d = { course: DEFAULT_COURSE, ctpN: 3, ctpBalls: 1, ctpWin: 'total', ctpSideBy: {}, mode: 'casual', holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
+  const d = { format: 'individual', teamFormat: 'scramble', teamScoring: 'stroke', teamAssign: [0, 1, 0, 1, 0, 1], nTeams: 2, minDrives: 0, handicaps: false, course: DEFAULT_COURSE, ctpN: 3, ctpBalls: 1, ctpWin: 'total', ctpSideBy: {}, mode: 'casual', holes: 'front', count: 1, players: [], tee: 'middle', scoring: 'stroke', gimmes: true, wind: true, maxDouble: true, autoTravel: false, mulligans: 'nine', beer: true, volt: '2', autoNext: 'off' };
   s = Object.assign(d, s || {});
   for (let i = 0; i < CTP_MAX_PLAYERS; i++) s.players[i] = Object.assign({ name: i === 0 ? settings.name : DEFAULT_NAMES[i], color: i === 0 ? settings.color : SHIRT_COLORS[(i * 2 + 1) % SHIRT_COLORS.length], handed: i === 0 ? settings.handed : 'right' }, s.players[i] || {});
   return s;
@@ -61,6 +62,8 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     const ctpSets = ctpHoleSets(course); if (!ctpSets[S.ctpN]) S.ctpN = +Object.keys(ctpSets)[0];
     if (S.mode === 'tour' && !opts.online) S.count = Math.max(2, S.count); // match play: 2 to 4 players here
     if (S.mode !== 'ctp') S.count = Math.min(S.count, LOCAL_MAX_PLAYERS);
+    const teams = S.mode === 'casual' && S.format === 'teams';
+    if (teams && !opts.online) { S.count = 4; S.nTeams = 2; } // on one computer: 2 v 2
     const sideOn = S.ctpSideBy[course.id] ?? sideDefault(course);
     const rows = S.players.slice(0, S.count).map((p, i) => `
       <div class="pRow">
@@ -69,6 +72,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
         <span class="swatches small">${SHIRT_COLORS.map(c => `<button type="button" class="swatch ${c === p.color ? 'on' : ''}" data-i="${i}" data-c="${c}" style="background:${c}" aria-label="colour"></button>`).join('')}</span>
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
         <button type="button" class="secondary lookBtn" data-i="${i}" title="Choose this player's clothes, clubs, bag, cart and ball">Look</button>
+        ${S.mode === 'casual' && S.format === 'teams' && !opts.online ? `<button type="button" class="teamChip" data-i="${i}" style="background:${TM.TEAM_COLORS[S.teamAssign[i] % 2].color}" title="Click to change team">${TM.TEAM_COLORS[S.teamAssign[i] % 2].name}</button>` : ''}
       </div>`).join('');
     const tour = S.mode === 'tour', ctp = S.mode === 'ctp', tee = tour ? course.tourTee : S.tee;
     const ctpNums = ctpSets[S.ctpN], list = ns => ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : String(ns[0]);
@@ -77,11 +81,16 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     <h3>Course</h3>
     <div class="courseList" id="sCourse">${COURSES.map(c => `<button type="button" class="courseCard ${c.id === S.course ? 'on' : ''}" data-v="${c.id}">${courseMapSVG(c)}<b>${esc(c.name)}</b><span class="small">${c.holes.length} holes &middot; par ${c.par}</span>${c.altitude ? `<span class="small altNote">${esc(altitudeNote(c))}</span>` : ''}</button>`).join('')}</div>
     <h3>Game type</h3>${seg('sMode', S.mode || 'casual', [['casual', 'Casual round'], ['tour', 'Tour Match Play'], ['ctp', 'Closest to the pin']])}
+    ${S.mode === 'casual' ? `<div class="setupOpts fmtOpts"><label><span>Format</span>${seg('sFormat', S.format, [['individual', 'Individual'], ['teams', 'Teams']])}</label>
+      ${teams ? `<label><span>Team format</span>${seg('sTFormat', S.teamFormat, Object.entries(TM.FORMATS).map(([k, f]) => [k, f.name]))}</label>
+      <label><span>Team scoring</span>${seg('sTScore', S.teamScoring, [['stroke', 'Stroke play'], ['match', 'Match play']])}</label>
+      ${S.teamFormat === 'scramble' ? `<label><span>Minimum drives per player (18 holes; half on 9)</span>${seg('sMinDr', S.minDrives, [[0, 'Off'], [2, '2'], [3, '3'], [4, '4']])}</label>` : ''}` : ''}</div>
+    ${teams ? `<p class="small"><b>${TM.FORMATS[S.teamFormat].name}</b>: ${TM.FORMATS[S.teamFormat].text} ${opts.online ? 'Teams need <b>4 players</b> (2 v 2) or <b>6</b> (3 v 3, or three teams of 2): you set them in the lobby once your friends have joined.' : 'Four players on this computer, two teams of two: click a player\'s team to change it, or <button type="button" class="secondary small" id="sRandTeams">Random teams</button>'}</p>` : ''}` : ''}
     ${ctp ? `<p class="small"><b>Closest to the pin challenge</b>: tee shots only, no putting. Each ball is measured where it stops; a ball off the green counts after every ball on it, and water or out of bounds is no score. A leaderboard after each hole; the winner has the smallest total of their best distances, or the most holes won. 1 to 6 players${opts.online ? ' (friends join from the link)' : ''}.</p>` : ''}
     ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the ${tee === 'championship' ? 'black championship' : 'back'} tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
     <h3>Holes</h3>${ctp ? seg('sCtpN', S.ctpN, Object.keys(ctpSets).map(k => [k, `${k} hole${k > 1 ? 's' : ''}`])) : seg('sHoles', S.holes, holeSetChoices(course))}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
-    ${opts.online ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']], ctp ? [[5, '5'], [6, '6']] : []))}
+    ${opts.online || teams ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']], ctp ? [[5, '5'], [6, '6']] : []))}
     <div class="pRows">${rows}</div>
     <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
@@ -90,7 +99,8 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       ${ctp ? `<label><span>Balls per player per hole</span>${seg('sCtpBalls', S.ctpBalls, [[1, '1'], [3, '3']])}</label>
       <label><span>The winner</span>${seg('sCtpWin', S.ctpWin, [['total', 'Smallest total'], ['wins', 'Most holes won']])}</label>` : ''}
       ${tour || ctp ? '' : `<label><span>Closest to the pin (hole${course.ctpHoles.length > 1 ? 's' : ''} ${list(course.ctpHoles)})</span>${seg('sCtpSide', sideOn, [['true', 'On'], ['false', 'Off']])}</label>
-      <label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match']])}</label>
+      ${teams ? '' : `<label><span>Scoring</span>${seg('sScore', S.scoring, [['stroke', 'Stroke'], ['stableford', 'Stableford'], ['match', 'Match'], ['skins', 'Skins']])}</label>`}
+      <label><span>Use handicaps</span>${seg('sHcp', !!S.handicaps, [['false', 'Off'], ['true', 'On']])}</label>
       <label><span>Gimmes (4 ft)</span>${seg('sGimme', S.gimmes, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>`}
@@ -113,6 +123,13 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sCount', v => { S.count = +v; render(); });
     bindSeg('sTee', v => { S.tee = v; render(); });
     bindSeg('sScore', v => { S.scoring = v; render(); });
+    bindSeg('sFormat', v => { S.format = v; render(); });
+    bindSeg('sTFormat', v => { S.teamFormat = v; render(); });
+    bindSeg('sTScore', v => { S.teamScoring = v; });
+    bindSeg('sMinDr', v => { S.minDrives = +v; });
+    bindSeg('sHcp', v => { S.handicaps = v === 'true'; });
+    document.querySelectorAll('.teamChip').forEach(b => b.onclick = () => { const i = +b.dataset.i; S.teamAssign[i] = (S.teamAssign[i] + 1) % 2; render(); });
+    if ($('sRandTeams')) $('sRandTeams').onclick = () => { const a = TM.randomAssign(4, 2); a.forEach((t, i) => { S.teamAssign[i] = t; }); render(); };
     bindSeg('sGimme', v => { S.gimmes = v === 'true'; });
     bindSeg('sBeer', v => { S.beer = v === 'true'; });
     bindSeg('sVolt', v => { S.volt = v; delete S.power; });
@@ -137,9 +154,12 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       if (!S.players[0].look) S.players[0].look = settings.look; // your own look
       // the course and its hole numbers go with the setup (sent to friends online and saved with the round)
       const nums = ctp ? ctpNums : holeNums({ course: S.course, holes: S.holes });
-      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: nums, players: S.players.slice(0, S.count), scoring: !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring,
-        ctpSide: !ctp && !tour && sideOn, ctpHoles: course.ctpHoles.slice() })));
-      delete out.ctpSideBy; delete out.ctpN;
+      const tf = teams ? S.teamFormat : 'individual';
+      if (teams && !opts.online && !TM.teamsValid(TM.makeTeams(S.teamAssign.slice(0, 4), 2), 4)) { $('sNote').innerHTML = '<b style="color:#b3261e">The teams must be two players each.</b> Click a team to change it, or use Random teams.'; return; }
+      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: nums, players: S.players.slice(0, S.count), scoring: teams ? 'stroke' : !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring,
+        ctpSide: !ctp && !tour && sideOn, ctpHoles: course.ctpHoles.slice(), format: tour || ctp ? 'individual' : tf,
+        teams: teams && !opts.online ? TM.makeTeams(S.teamAssign.slice(0, 4), 2) : null, handicaps: !tour && !ctp && !!S.handicaps })));
+      delete out.ctpSideBy; delete out.ctpN; delete out.teamAssign; delete out.teamFormat;
       onStart(tourSetup(out)); // (the saved setup keeps the casual choices for next time)
     };
     $('sBack').onclick = onBack;
@@ -174,26 +194,41 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
     html += `<tr class="par"><th>Par</th>${half.map(h => `<td>${h.par}</td>`).join('')}<td>${half.reduce((a, h) => a + h.par, 0)}</td></tr>`;
     html += `<tr class="si"><th>SI</th>${half.map(h => `<td>${h.si}</td>`).join('')}<td></td></tr>`;
     html += `<tr class="len"><th>${unitLabel()}</th>${half.map(h => `<td>${Math.round(toUnits(holeLen(h.n, R.setup.tee, R.setup.course)))}</td>`).join('')}<td></td></tr>`;
-    for (const p of R.players) {
-      const sum = tour ? '' : half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0);
-      html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}${p.bolts && p.bolts[h.n] ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>` : cell(p.card[h.n], h.par, p.picked[h.n], p.bolts && p.bolts[h.n])).join('')}<td><b>${sum || ''}</b></td></tr>`;
+    const one = TM.oneScore(R.setup), dots = (k, n) => { const v = k && k[n]; return v > 0 ? `<i class="hsDots" title="${v} handicap stroke${v > 1 ? 's' : ''}">${'\u2022'.repeat(Math.min(3, v))}</i>` : ''; };
+    const withDots = (td, k, n) => (k ? td.replace('</td>', `${dots(k, n)}</td>`) : td);
+    // one ball per team (scramble, alternate shot): a row for each team instead of each player
+    if (one) R.setup.teams.forEach((T, t) => {
+      const tc = (R.teamCards && R.teamCards[t]) || {}, sum = half.reduce((a, h) => a + (tc[h.n] ?? 0), 0), k = R.hcp && R.hcp.team[t];
+      const live = h => h.n === current && tc[h.n] == null && liveStrokes[R.players[T.members[0]].name];
+      html += `<tr class="teamRow"><th><span class="dot" style="background:${T.color}"></span>${esc(T.name)} <small>${T.members.map(pid => esc(R.players[pid].name)).join(' &amp; ')}</small></th>${half.map(h => withDots(live(h) ? `<td class="live">${live(h)}</td>` : cell(tc[h.n], h.par, R.players[T.members[0]].picked[h.n]), k, h.n)).join('')}<td><b>${sum || ''}</b></td></tr>`;
+    });
+    for (const p of one ? [] : TM.isTeamFormat(R.setup) ? R.setup.teams.flatMap(T => T.members.map(pid => R.players[pid])) : R.players) {
+      const sum = tour ? '' : half.reduce((a, h) => a + (p.card[h.n] ?? 0), 0), pid = R.players.indexOf(p), k = R.hcp && R.hcp.player[pid];
+      const tcol = TM.isTeamFormat(R.setup) ? R.setup.teams[TM.teamOf(R.setup.teams, pid)].color : null;
+      html += `<tr${tcol ? ` style="box-shadow:inset 4px 0 ${tcol}"` : ''}><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>${half.map(h => withDots(h.n === current && p.card[h.n] == null && liveStrokes[p.name] ? `<td class="live">${liveStrokes[p.name]}${p.bolts && p.bolts[h.n] ? '<span class="bolt" title="Charged shot (VOLT)">\u26A1</span>' : ''}</td>` : cell(p.card[h.n], h.par, p.picked[h.n], p.bolts && p.bolts[h.n]), k, h.n)).join('')}<td><b>${sum || ''}</b></td></tr>`;
+      // best ball: the team's row after its last player (the best score counts)
+      if (R.setup.format === 'bestball') { const t = TM.teamOf(R.setup.teams, pid), T = R.setup.teams[t]; if (T.members[T.members.length - 1] === pid) html += teamBestRow(R, t, half); }
       if (isTour(R) && p === R.players[R.players.length - 1]) html += matchRow(R, half);
-      if (R.setup.scoring === 'stableford') html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
+      if (R.setup.scoring === 'stableford' && !TM.isTeamFormat(R.setup)) html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
     }
+    if (TM.isSkins(R.setup)) html += skinsRow(R, half);
     html += '</table>';
   }
+  if (TM.isTeamFormat(R.setup)) return `<div class="cardScroll">${html}</div>${teamTotalsHTML(R, holes)}${legend(R)}</div>`; // (html opens the card's wrapper)
   if (tour) {
     // match play: holes won, not strokes
     const res = (R.match && R.match.res) || [];
     html += '</div><table class="card tot"><tr class="hd"><th></th><th>Holes won</th><th>Halved</th><th>Thru</th></tr>';
     R.players.forEach((p, i) => { html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th><td><b>${res.filter(r => r.w === i).length}</b></td><td>${res.filter(r => r.w < 0).length}</td><td>${res.length}</td></tr>`; });
-  } else html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + '<th>Thru</th></tr>';
-  if (!tour) for (const p of R.players) {
-    const t = totals(p.card, holes, p.picked);
-    html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th><td><b>${t.total || '-'}</b></td><td>${t.played ? toParText(t.toPar) : '-'}</td>${R.setup.scoring === 'stableford' ? `<td><b>${t.points}</b></td>` : ''}<td>${t.played}</td></tr>`;
-  }
+  } else html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + (TM.isSkins(R.setup) ? '<th>Skins</th>' : '') + (R.hcp ? '<th>Net</th>' : '') + '<th>Thru</th></tr>';
+  const sk = TM.isSkins(R.setup) ? skinsOf(R) : null;
+  if (!tour) R.players.forEach((p, pid) => {
+    const t = totals(p.card, holes, p.picked), net = R.hcp ? netTotal(p.card, holes, R.hcp.player[pid]) : null;
+    html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${R.hcp ? ` <small>(${R.hcp.play[pid]})</small>` : ''}</th><td><b>${t.total || '-'}</b></td><td>${t.played ? toParText(t.toPar) : '-'}</td>${R.setup.scoring === 'stableford' ? `<td><b>${t.points}</b></td>` : ''}${sk ? `<td><b>${sk.won[pid]}</b></td>` : ''}${net ? `<td>${net.played ? net.total : '-'}</td>` : ''}<td>${t.played}</td></tr>`;
+  });
   html += '</table>';
   if (isTour(R)) html += matchLine(R);
+  else if (sk) html += `<p class="matchLine">Skins: ${R.players.map((p, i) => `<b>${esc(p.name)}</b> ${sk.won[i]}`).join(' &middot; ')}${sk.carry ? ` <span class="small">&middot; ${sk.carry} carried over</span>` : ''}</p>`;
   else if (R.setup.scoring === 'match' && R.players.length === 2) html += `<p class="matchLine">Match play: <b>${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</b></p>`;
   html += isTour(R) ? '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc pu">-</span> didn\'t hole out (conceded or picked up) &nbsp; Match: who won the hole, <b>\u00BD</b> halved</p>'
     : '<p class="small legend"><span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey &nbsp; <span class="sc dbl">6</span> double bogey or worse &nbsp; <span class="sc pu">8</span> picked up</p>';
@@ -203,6 +238,36 @@ export function showScorecard(R, current, live, title, buttons = []) {
   ov(`<h2>${title || 'Scorecard'}</h2>${scorecardHTML(R, current, live)}<p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">${buttons.map((b, i) => `<button class="${i ? 'secondary' : 'primary'}" id="scB${i}">${b.label}</button>`).join('')}</p>`);
   $('ovBox').classList.add('wide');
   buttons.forEach((b, i) => $('scB' + i).onclick = b.onClick);
+}
+
+// ---------- teams, skins and net scores on the card ----------
+const netOf = R => (R.hcp ? { player: R.hcp.player, team: R.hcp.team } : null);
+function netTotal(card, holes, k) { let total = 0, played = 0; for (const h of holes) { if (card[h.n] == null) continue; total += card[h.n] - ((k && k[h.n]) || 0); played++; } return { total, played }; }
+function teamBestRow(R, t, half) {
+  const T = R.setup.teams[t], net = netOf(R);
+  const td = h => { const s = TM.teamHoleScore(R, t, h.n, net); return `<td>${s == null ? '' : `<span class="sc best">${s}</span>`}</td>`; };
+  const sum = half.reduce((a, h) => a + (TM.teamHoleScore(R, t, h.n, net) ?? 0), 0);
+  return `<tr class="teamRow"><th><span class="dot" style="background:${T.color}"></span>${esc(T.name)} <small>best${net ? ' (net)' : ''}</small></th>${half.map(td).join('')}<td><b>${sum || ''}</b></td></tr>`;
+}
+function teamTotalsHTML(R, holes) {
+  const net = netOf(R), tt = TM.teamTotals(R, holes, net);
+  let html = `<table class="card tot"><tr class="hd"><th></th><th>${net ? 'Net' : 'Total'}</th><th>To par</th><th>Thru</th></tr>`;
+  for (const t of tt) { const T = R.setup.teams[t.t]; html += `<tr><th><span class="dot" style="background:${T.color}"></span>${esc(T.name)}${R.hcp && R.hcp.teamPlay.length ? ` <small>(${R.hcp.teamPlay[t.t]})</small>` : ''}</th><td><b>${t.played ? t.total : '-'}</b></td><td>${t.played ? toParText(t.toPar) : '-'}</td><td>${t.played}</td></tr>`; }
+  html += '</table>';
+  if (R.setup.teamScoring === 'match') html += `<p class="matchLine">Team match play: <b>${esc(TM.teamMatch(R, holes, net).text)}</b></p>`;
+  if (R.setup.format === 'scramble' && R.teamDrives && +R.setup.minDrives) html += `<p class="small">Drives used: ${R.setup.teams.map((T, t) => T.members.map(pid => `${esc(R.players[pid].name)} ${(R.teamDrives[t] || {})[pid] || 0}`).join(', ')).join(' &middot; ')} (at least ${TM.minDrives(R.setup, holes.length)} each)</p>`;
+  return html;
+}
+const legend = R => `<p class="small legend">${TM.FORMATS[R.setup.format].name}${R.setup.teamScoring === 'match' ? ', match play' : ', stroke play'} &middot; <span class="sc birdie">3</span> birdie or better &nbsp; <span class="sc bogey">5</span> bogey${R.hcp ? ' &nbsp; • handicap stroke' : ''}</p>`;
+// skins so far, from the cards (net with handicaps)
+export function skinsOf(R) {
+  const holes = setupHoles(R.setup), k = R.hcp ? R.hcp.player : null;
+  return TM.skins(holes.filter(h => R.players.some(p => p.card[h.n] != null)).map(h => ({ n: h.n, s: R.players.map((p, i) => (p.card[h.n] == null ? null : p.card[h.n] - ((k && k[i] && k[i][h.n]) || 0))) })), R.players.length);
+}
+function skinsRow(R, half) {
+  const sk = skinsOf(R), byN = {}; for (const h of sk.holes) byN[h.n] = h;
+  const td = h => { const r = byN[h.n]; if (!r || r.w == null) return '<td></td>'; if (r.w < 0) return `<td><span class="mr half" title="Tied: carried over">&rarr;</span></td>`; const p = R.players[r.w]; return `<td><span class="mr" style="background:${p.color}" title="${esc(p.name)} won ${r.worth} skin${r.worth > 1 ? 's' : ''}">${r.worth}</span></td>`; };
+  return `<tr class="match"><th>Skins</th>${half.map(td).join('')}<td></td></tr>`;
 }
 
 // Tour Match Play: who won each hole (a dot in their colour and their initial, ½ for halved, - for
@@ -229,6 +294,16 @@ function matchLine(R) {
 export function winnerText(R) {
   if (isTour(R)) { const o = R.match && R.match.over; return o ? `<b>${esc(o.text)}</b>!` : `The match is <b>${esc(matchNow(R).text)}</b>.`; }
   const holes = setupHoles(R.setup);
+  if (TM.isTeamFormat(R.setup)) {
+    const net = netOf(R);
+    if (R.setup.teamScoring === 'match') { const m = TM.teamMatch(R, holes, net); return m.lead === 0 ? 'The team match is <b>halved</b>!' : `<b>${esc(m.text)}</b>!`; }
+    const tt = TM.teamTotals(R, holes, net), best = Math.min(...tt.map(t => t.total)), w = tt.filter(t => t.total === best);
+    return w.length > 1 ? `A tie on <b>${best}</b>${net ? ' net' : ''} between ${w.map(t => esc(R.setup.teams[t.t].name)).join(' and ')}!` : `<b>${esc(R.setup.teams[w[0].t].name)}</b> wins with <b>${best}</b>${net ? ' net' : ''} (${toParText(w[0].toPar)})!`;
+  }
+  if (TM.isSkins(R.setup)) {
+    const sk = skinsOf(R), best = Math.max(...sk.won), w = sk.won.map((v, i) => (v === best ? i : -1)).filter(i => i >= 0);
+    return `${w.length > 1 ? `${w.map(i => `<b>${esc(R.players[i].name)}</b>`).join(' and ')} share the most skins` : `<b>${esc(R.players[w[0]].name)}</b> wins the skins`} with <b>${best}</b>${sk.carry ? ` (${sk.carry} left on the table)` : ''}!`;
+  }
   const T = R.players.map(p => Object.assign({ p }, totals(p.card, holes, p.picked)));
   if (R.players.length === 1) { const t = T[0]; return `<b>${esc(t.p.name)}</b> went round in <b>${t.total}</b> (${toParText(t.toPar)})${R.setup.scoring === 'stableford' ? `, <b>${t.points}</b> Stableford points` : ''}.`; }
   if (R.setup.scoring === 'match') { const m = matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)); return m.up === 0 ? 'The match is <b>halved</b>!' : `<b>${esc(m.up > 0 ? R.players[0].name : R.players[1].name)}</b> wins the match, ${Math.abs(m.up)} up.`; }
@@ -252,14 +327,33 @@ export function renderPlayers(R, P, cur, order, holeN) {
   const holes = setupHoles(R.setup);
   $('playersPanel').classList.toggle('many', R.players.length > 4);
   if (R.setup.mode === 'ctp') { renderCtpPlayers(R, P, cur, order); return; }
+  if (TM.isTeamFormat(R.setup)) { renderTeamPlayers(R, P, cur, holes); return; }
+  const sk = TM.isSkins(R.setup) ? skinsOf(R) : null;
   $('playersPanel').innerHTML = order.map(id => {
     const p = P[id], rp = R.players[id], t = totals(rp.card, holes, rp.picked);
     const now = p.hs.done ? (p.hs.out ? 'out' : p.hs.conceded ? 'conceded' : p.hs.picked ? 'picked up' : isTour(R) && !p.hs.holed ? '' : `in ${p.hs.strokes}`) : p.hs.strokes ? `${p.hs.strokes} so far` : '';
     const won = ((R.match && R.match.res) || []).filter(r => r.w === id).length;
-    const score = isTour(R) ? `${won} won` : R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
+    const score = isTour(R) ? `${won} won` : sk ? `${sk.won[id]} skin${sk.won[id] === 1 ? '' : 's'}` : R.setup.scoring === 'stableford' ? `${t.points} pts` : t.played ? toParText(t.toPar) : 'E';
     return `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls">${score}</span><span class="pln">${now}</span></div>`;
-  }).join('') + (isTour(R) ? `<div class="pl match">${esc((R.match && R.match.over && R.match.over.text) || matchNow(R).text)}</div>` : R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
+  }).join('') + (sk ? `<div class="pl match">This hole: worth ${TM.skinsWorth(sk)} skin${TM.skinsWorth(sk) > 1 ? 's' : ''}</div>` : '') + (isTour(R) ? `<div class="pl match">${esc((R.match && R.match.over && R.match.over.text) || matchNow(R).text)}</div>` : R.setup.scoring === 'match' && R.players.length === 2 ? `<div class="pl match">${matchStatus(R.players[0].card, R.players[1].card, holes, R.players.map(p => p.name)).text}</div>` : '');
   void holeN;
+}
+
+// team formats: each team with its score, then its players
+function renderTeamPlayers(R, P, cur, holes) {
+  const net = netOf(R), tt = TM.teamTotals(R, holes, net), one = TM.oneScore(R.setup);
+  let html = '';
+  R.setup.teams.forEach((T, t) => {
+    const x = tt[t];
+    html += `<div class="pl teamHead" style="border-left:4px solid ${T.color}"><b>${esc(T.name)}</b><span class="pls">${x.played ? toParText(x.toPar) : 'E'}${net ? ' net' : ''}</span></div>`;
+    for (const id of T.members) {
+      const p = P[id], rp = R.players[id], hs = p.hs || {};
+      const now = hs.done ? (hs.picked ? 'picked up' : `in ${hs.strokes}`) : hs.strokes ? (one ? `team ${hs.strokes}` : `${hs.strokes} so far`) : '';
+      html += `<div class="pl ${id === cur ? 'turn' : ''}" data-id="${id}" style="border-left:4px solid ${T.color}"><span class="dot" style="background:${rp.color}"></span><b>${esc(rp.name)}</b><span class="pls"></span><span class="pln">${now}</span></div>`;
+    }
+  });
+  if (R.setup.teamScoring === 'match') html += `<div class="pl match">${esc(TM.teamMatch(R, holes, net).text)}</div>`;
+  $('playersPanel').innerHTML = html;
 }
 
 // the closest to the pin challenge: the standings (total of best distances, or holes won) and this hole's best ball
@@ -401,7 +495,7 @@ export class HoleMap {
       }
     }
     // everyone else's ball, in their colour
-    for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue; g.fillStyle = o.color; g.strokeStyle = '#102017'; g.lineWidth = k; g.beginPath(); g.arc(x, y, 3 * k, 0, 7); g.fill(); g.stroke(); }
+    for (const o of st.others) { const [x, y] = this.toMap(o.x, o.z); if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue; g.fillStyle = o.color; g.strokeStyle = o.ring || '#102017'; g.lineWidth = (o.ring ? 2 : 1) * k; g.beginPath(); g.arc(x, y, 3 * k, 0, 7); g.fill(); g.stroke(); } // (a ring in the team colour in team formats)
     if (st.ball) {
       const [bx, by] = this.toMap(st.ball.x, st.ball.z);
       if (st.club && !st.club.putter) {

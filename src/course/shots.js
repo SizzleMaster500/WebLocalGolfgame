@@ -63,7 +63,13 @@ export function installShots(X) {
     C.P.forEach((p, i) => {
       if (C.replay && C.replay.pid === i && game.state === 'flight') return;
       if (C.cur === i && mine(p) && (game.state === 'aim' || game.state === 'address')) return; // the ball I'm about to hit
-      const h = p.hs || C.H.hs[i], show = h.teedOff && !h.done; // the shown copy: a held ball stays where it was
+      const h = p.hs || C.H.hs[i];
+      let show = h.teedOff && !h.done; // the shown copy: a held ball stays where it was
+      if (C.R.setup.format === 'alternate' && C.R.setup.teams) { // one ball per team: drawn once, by whoever plays it next
+        const T = C.R.setup.teams.find(t => t.members.includes(i)), st = C.H.teams && C.H.teams[C.R.setup.teams.indexOf(T)];
+        const holder = T.members.includes(C.H.cur) ? C.H.cur : st && T.members.includes(st.next) ? st.next : T.members[0];
+        if (i !== holder || (C.replay && T.members.includes(C.replay.pid) && game.state === 'flight')) show = false;
+      }
       p.ball.setVisible(show);
       if (show) { const y = E.visualGround(h.bx, h.bz); p.ball.set(h.bx, y, h.bz, y); }
     });

@@ -40,7 +40,7 @@ npm run test:all
 (`test:all` runs the fast and the slow tests together.)
 The tests check every club's carry, roll on flat ground, rough and sand penalties, hooks and slices, wind, putt distance, holing a putt (plus lip-outs and misses), the break on a sloping green, water, trees, and that the same random seed always gives the same shot. The rules tests check the par and stroke indexes, stroke play, Stableford and match play scoring, the order of play and honours, gimmes and the double-par limit, the water, out-of-bounds and unplayable drops, and that every hole's tees, green and pins are in the right place.
 
-There is also a browser smoke test that plays a range swing, two tee shots in a 2-player round and one Tour shot in a real (headless) browser, and fails on any error in the page. It needs Playwright (`npm install`, then `npx playwright install chromium` once):
+There is also a browser smoke test that plays a range swing, two tee shots in a 2-player round, a 2 v 2 scramble hole up to the team's pick, and one Tour shot in a real (headless) browser, and fails on any error in the page. It needs Playwright (`npm install`, then `npx playwright install chromium` once):
 ```
 npm run smoke
 ```
@@ -233,6 +233,28 @@ The **Fairway Friends Match Play Championship**: 2 to 5 players (up to 4 on one 
 - **The TV crew** walks with the match, by the walking scorer's rules (rough or paths only, never on a fairway, green, tee or bunker, never in the line of play, and still while anyone plays): a camera operator with a shoulder camera 10-15 m to the side of the player, a sound operator with a boom just behind them, a second camera operator waiting ahead beside the landing area or the green, and an on-course reporter, **Rosie Greenside**, beside the green, who lifts her microphone and turns to the camera when she has a line (she calls the shots onto and round the green). The cameras point at the player during the swing and then turn to follow the ball, and the cameras on the TV towers turn with the ball too. Cables run from the towers towards the green, and on holes by the clubhouse there's a TV compound: white FF TV trucks with satellite dishes.
 - **The trophy:** when the match is won, a TV graphic ("Reed wins 3 & 2"), a roar and confetti; on the green the winner lifts the Fairway Friends cup while the others applaud, then they turn and shake hands, and the commentators sign off. It lasts about 8 seconds (any key skips it), then the scorecard shows the result, the head-to-head record and Rematch / Back to the menu.
 
+## Team formats and skins
+
+In the round setup (a **Casual round**), **Format: Individual / Teams**.
+
+**Teams** are for **4 players** (2 v 2) or, online, **6** (3 v 3, or three teams of 2). Each team has a colour (Blue, Red, Gold): a band on the players' sleeves, a line under their name tags, their rows in the players panel and the scorecard, and a ring round their balls on the map. On one computer, click a player's team to change it, or press **Random teams**. Online, the host sets the teams in the lobby once friends have joined (click a name's team, Random teams, and with 6 players choose 3 v 3 or three teams of 2).
+
+| Format | How it works | Team score |
+|---|---|---|
+| **Scramble** | Everyone tees off, the team picks the best ball, and everyone plays the next shot from there, until it's holed | one score: the shots taken as a team |
+| **Best ball** (four-ball) | Everyone plays their own ball | the best score on the team |
+| **Alternate shot** (foursomes) | One ball per team; players take turns. The first player tees off on odd holes, the second on even holes (three players: in turn) | one score |
+
+Each is scored as **stroke play** (lowest team total) or **match play** (holes won, team against team; level after the last hole is a halved match). Team formats aren't in Tour Match Play.
+
+- **The scramble pick:** when everyone on the team has hit, a panel lists the team's balls with the distance to the pin and the lie, and **suggests** one (the closest, preferring fairway over rough over sand, never water or out of bounds). Any team member can click another ball; **Use this ball** confirms (online, once everyone on the team has confirmed), and after **30 s** the choice stands anyway. Every member's next ball is placed within a club length of the chosen spot, no closer to the hole, on the same lie (on the green, on the spot). The team furthest from the hole plays first, and plays its whole set of shots before the next team. A holed ball (or a gimme) ends the hole for the team. The info panel shows "**Team Blue · Shot 3 · from Ethan's ball**". **Minimum drives per player** (off, 2, 3 or 4 on 18 holes, half on 9): the pick shows the drives each player has used, and the suggestion (and what can be picked) makes sure everyone gets theirs. No mulligans in a scramble (everyone hits anyway).
+- **Best ball:** everyone plays as in an individual round. The scorecard shows each player and the team's best score (highlighted). When your partner has holed out, a **Pick up, partner has it** button appears under your name.
+- **Alternate shot:** the info panel says who hits next ("**Reed hits next**"). Penalty strokes don't change whose turn it is; a mulligan is taken again by the same player.
+
+**Handicaps:** with **Use handicaps: On**, strokes are given on the holes with the lowest stroke index: the full playing handicap in individual rounds and skins; in teams the usual allowances (best ball 85 % of each player's; scramble 35 % of the lower + 15 % of the higher handicap, or 20/15/10 % with three; alternate shot 50 % of the team's total). In match play everyone plays off the difference to the lowest. The scorecard shows the strokes as small dots in the hole cells and the net totals. (The handicap index comes from Part C's player profiles; until a player has one, they get no strokes.)
+
+**Skins** (Scoring: Skins, individual rounds, 2 to 6 players): each hole is worth one skin; the lowest score on its own wins it, and a tie carries it over to the next hole (worth 2, and so on). The info panel shows "Hole 7 · worth 3 skins", the scorecard a Skins row (who won each hole and how many) and a Skins column. Skins still carried over after the last hole are left on the table.
+
 ## The Locker room
 
 Choose your look from **Locker room** on the title screen (or the `Esc` menu during a round, except while it's your turn). In local play, each player has a **Look** button on the setup screen. On the left, a 3D preview of your golfer slowly turns (drag it to turn it yourself); the buttons under it show the driver, 7 iron, wedge, putter, bag, cart and ball up close.
@@ -304,6 +326,7 @@ src/audio.js            synthesised sounds
 src/settings.js         saved options
 src/tutorial.js         the tutorial's steps and checks, quick basics cards, beginner tips (no screen code; tests/tutorial.test.mjs)
 src/tutorialUI.js       the coach box, the rings and the end screen
+src/handicap.js         handicap maths: playing handicap, strokes by stroke index, team allowances, differentials, the index (tests/teams.test.mjs)
 src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
 src/course/courses.js   the list of courses (id, name, holes, par, tee names, theme, altitude) and the small course map
@@ -336,6 +359,8 @@ src/course/makeRoom.js  Tour Match Play: the gallery making room (the ring and l
 src/course/caddy.js     Tour Match Play: what your caddy says, from simulated shots (club, swing %, aim, lay-ups, putts in cups)
 src/course/caddySpot.js Tour Match Play: where a caddy stands (at address, on the tee, on the green, out of the line)
 src/course/commentary.js Tour Match Play: the commentary lines and who says them
+src/course/teams.js     team formats and skins: the scramble pick and placement, minimum drives, alternate-shot turns, team scores, team match play (tests/teams.test.mjs)
+src/course/teamPlay.js  teams on the screen: the scramble pick panel, the team line, picking up, team colours
 src/course/tvTheme.js   the TV colours and the contrast check (tests/tvTheme.test.mjs)
 src/course/tv.js        Tour Match Play: the TV graphics (commentary box, opening captions, winner's graphic) and the voice
 src/course/tvGraphics.js Tour Match Play: the FF TV score bug, lower third, hole card, tracer numbers, replay wipe
@@ -363,7 +388,7 @@ tests/smoke/            (npm run smoke) the browser smoke test
 tests/slow/             (npm run test:slow) the slow tests: the robot golfer's course difficulty test
 tests/lib/              the robot golfer (robot.mjs, with robotWorker.mjs to run rounds side by side) and a small PNG writer
 tests/out/              pictures and reports the tests save (not kept in git)
-tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart, match play and tutorial tests
+tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart, match play, tutorial and team tests
 prototype/              the original single-file prototype
 ```
 

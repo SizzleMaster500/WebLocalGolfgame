@@ -107,6 +107,27 @@ async function main() {
     await shot('2-round');
     if (second === first) throw new Error('round: the turn did not pass');
 
+    // a 2 v 2 scramble on one computer: both of the first team tee off, the team picks a ball, play goes on from it
+    step = 'scramble';
+    await fresh();
+    await page.click('#mCourse'); await page.waitForTimeout(T(400));
+    await page.click('#sMode button[data-v="casual"]'); await page.click('#sFormat button[data-v="teams"]'); await page.waitForTimeout(T(300));
+    await page.click('#sTFormat button[data-v="scramble"]');
+    await page.click('#sStart'); await page.waitForTimeout(T(2000));
+    await page.keyboard.press('x');
+    for (let k = 0; k < 2; k++) {
+      await until(() => ['aim', 'address'].includes(window.__game.state) && window.__course.debug().H.cur >= 0, null, 30000, 'a team player at the tee');
+      log('team shot', JSON.stringify(await swing(0.9)));
+      await until(() => window.__course.debug().H.phase !== 'shotInFlight', null, 30000, 'the shot to count');
+    }
+    await until(() => window.__course.debug().H.phase === 'pick' && !document.getElementById('pickBox').classList.contains('hidden'), null, 30000, 'the scramble pick');
+    await shot('2b-scramble-pick');
+    await page.click('#pkOk');
+    await until(() => window.__course.debug().H.phase !== 'pick', null, 10000, 'the pick to be made');
+    const from = await D(() => { const H = window.__course.debug().H; return H.teams[0].from; });
+    if (from == null) throw new Error('scramble: no ball was picked');
+    log('scramble: team 1 plays from player', from + 1);
+
     // Tour Match Play on each course: at address, no TV graphic may cover the player's own HUD
     for (const course of ['sn', 'lp', 'ff']) {
       step = 'tour ' + course;

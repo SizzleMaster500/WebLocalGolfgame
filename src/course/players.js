@@ -1,6 +1,7 @@
 // course/players.js: the players: building them and their golfers, who is whose, looks (the Locker room), jumping and walking.
 // Moved out of play.js as it was; play.js wires the parts together. Each part shares the round (C), the
 // engine (E) and the other parts' functions through X.
+import * as TM from './teams.js';
 import * as THREE from 'three';
 import { courseOf } from './courses.js';
 import * as RS from './roundState.js';
@@ -34,6 +35,9 @@ export function installPlayers(X) {
       beacon.renderOrder = 8; beacon.visible = false; E.scene.add(beacon);
       const tag = document.createElement('div'); tag.className = 'ntag'; tag.innerHTML = `<span class="nb"></span><span class="nn" style="border-color:${rp.color}">${UI.esc(rp.name)}<span class="nbr"></span></span>`;
       $('tags').appendChild(tag);
+      // team formats: a band in the team colour on the sleeves, and under the name tag
+      const team = TM.isTeamFormat(C.R.setup) ? C.R.setup.teams[TM.teamOf(C.R.setup.teams, i)] : null;
+      if (team) { golfer.setTeamBand(team.color); tag.querySelector('.nn').style.boxShadow = `0 3px 0 ${team.color}`; tag.querySelector('.nn').title = team.name; }
       // their bag: put on whichever cart they get into (carts.js), built once and moved between carts
       const bag = buildBag(look, { name: rp.name, cart: true, clubs: bagIds(i) }); bag.rotation.x = -0.25;
       return { id: i, name: rp.name, color: rp.color, handed: rp.handed, look, clubs: bagIds(i), golfer, ball, cart: null, cid: null, bag, beacon, tag, x: 0, z: 0, heading: 0, walkPhase: 0, inCart: false, ride: null, hs: null, buzz: rp.buzz || 0, beers: rp.beers || 0 };

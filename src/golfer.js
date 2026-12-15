@@ -135,6 +135,8 @@ function cloth() {
   // the sleeve covers the top half and widens a little to a hem
   CLOTH.sleeve = new THREE.CylinderGeometry(1.22, 1.42, 0.52, 12, 1, true); CLOTH.sleeve.translate(0, -0.5 + 0.26, 0);
   CLOTH.hem = new THREE.CylinderGeometry(1.48, 1.48, 0.07, 12, 1, true); CLOTH.hem.translate(0, -0.5 + 0.52, 0);
+  // a team band round each sleeve (team formats), just outside the sleeve
+  CLOTH.band = new THREE.CylinderGeometry(1.47, 1.5, 0.15, 12, 1, true); CLOTH.band.translate(0, -0.5 + 0.34, 0);
   // the cap: a six-panel crown (lathe), a curved brim, a button and the strap at the back (cap space: x forward)
   const cp = [[0.166, 0.0], [0.165, 0.035], [0.155, 0.08], [0.13, 0.12], [0.09, 0.148], [0.04, 0.162], [0.0, 0.166]].map(([r, y]) => new THREE.Vector2(r, y));
   CLOTH.crown = new THREE.LatheGeometry(cp, 24);
@@ -414,6 +416,17 @@ export class Golfer {
     if (shirt !== undefined) this.mats.shirt.color.set(shirt);
     if (trousers !== undefined) this.mats.trousers.color.set(trousers);
     if (cap !== undefined) this.mats.cap.color.set(cap);
+  }
+
+  // Team formats: a band in the team's colour round both sleeves (null takes it off)
+  setTeamBand(color) {
+    if (!this.bands) {
+      if (!color) return;
+      const geo = CLOTH.band || cloth().band; this.bandMat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+      this.bands = this.arms.map(a => { const m = new THREE.Mesh(geo, this.bandMat); a.upper.add(m); return m; });
+    }
+    this.bands.forEach(b => { b.visible = !!color; });
+    if (color) this.bandMat.color.set(color);
   }
 
   setHanded(h) { this.handed = h; this.body.scale.x = h === 'left' ? -1 : 1; }

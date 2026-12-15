@@ -1,5 +1,6 @@
 // lobby.js: the online screens. Host a game (choose the round, get a link to send), or join one
 // from a link (enter your name and colour), then wait in the lobby until the host tees off.
+import * as TM from '../course/teams.js';
 import { settings, setSetting } from '../settings.js';
 import { $, ov, esc, toast, SHIRT_COLORS, PLAYER_COLORS } from '../ui.js';
 import { Net, newRoomCode, joinLink, codeFromLink } from './net.js';
@@ -37,7 +38,7 @@ function bindPlayerForm(me) {
   bindSeg('jHand', v => { me.handed = v; });
 }
 const strip = p => Object.assign({}, p, { token: undefined }); // tokens stay with the host
-const lobbyList = players => `<div class="lobbyList">${players.map((p, i) => `<div class="lp"><span class="pNum" style="background:${p.color}">${i + 1}</span><b>${esc(p.name)}</b>${i === 0 ? ' <span class="small">(host)</span>' : ''}<span class="small">${p.handed === 'left' ? 'left-handed' : ''}</span></div>`).join('')}${players.length < MAX_PLAYERS ? '<div class="lp empty">waiting for friends&hellip;</div>' : ''}</div>`;
+const lobbyList = (players, chip = () => '') => `<div class="lobbyList">${players.map((p, i) => `<div class="lp"><span class="pNum" style="background:${p.color}">${i + 1}</span><b>${esc(p.name)}</b>${i === 0 ? ' <span class="small">(host)</span>' : ''}<span class="small">${p.handed === 'left' ? 'left-handed' : ''}</span>${chip(i)}</div>`).join('')}${players.length < MAX_PLAYERS ? '<div class="lp empty">waiting for friends&hellip;</div>' : ''}</div>`;
 
 // course: the round controller (course/play.js); back: return to the title screen
 export function createLobby(course, back) {
@@ -74,17 +75,28 @@ export function createLobby(course, back) {
       }
       const tour = setup.mode === 'tour';
       const players = [{ name: me.name, color: me.color, handed: me.handed, owner: net.id, look: me.look || settings.look }];
+      // team formats: the host puts the players in teams here, once they've joined (4: 2 v 2; 6: 3 v 3 or three teams of 2)
+      const teamsOn = TM.isTeamFormat(setup); let assign = [], shape = 0;
+      const shapes = () => TM.teamShapes(players.length), nTeams = () => (shapes()[shape] || shapes()[0] || { teams: 2 }).teams;
+      const fixAssign = () => { const n = nTeams(); for (let i = 0; i < players.length; i++) if (assign[i] == null || assign[i] >= n) assign[i] = i % n; assign.length = players.length; };
+      const teamsOk = () => { fixAssign(); return !teamsOn || TM.teamsValid(TM.makeTeams(assign, nTeams()), players.length); };
+      const chip = i => (teamsOn && shapes().length ? `<button type="button" class="teamChip" data-i="${i}" style="background:${TM.TEAM_COLORS[assign[i]].color}">${TM.TEAM_COLORS[assign[i]].name}</button>` : '');
       const render = () => {
+        fixAssign();
         const link = joinLink(code);
         ov(`<h2>Your online game</h2>
         <p>Send this link to your friends (up to ${MAX_PLAYERS - 1}). They open it, type their name, and appear below.</p>
         <div class="linkBox"><input type="text" id="lLink" readonly value="${esc(link)}"><button class="primary" id="lCopy">Copy link</button></div>
         <p class="small">Game code: <b class="code">${code}</b></p>
-        <h3>Players</h3>${lobbyList(players)}
-        <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="lStart" ${tour && (players.length < 2 || players.length > 5) ? 'disabled' : ''}>Tee off <span>&#x25B6;</span></button><button class="secondary" id="lCancel">Cancel</button></p>
+        <h3>Players</h3>${lobbyList(players, chip)}
+        ${teamsOn ? `<p class="small"><b>${TM.FORMATS[setup.format].name}</b> in teams: ${shapes().length ? `${shapes().length > 1 ? shapes().map((sh, k) => `<button type="button" class="secondary small lShape ${k === shape ? 'on' : ''}" data-k="${k}">${sh.label}</button>`).join(' ') : shapes()[0].label}. Click a player's team to change it, or <button type="button" class="secondary small" id="lRand">Random teams</button>` : `teams need <b>4 or 6 players</b> (${players.length} now).`}${!teamsOk() && shapes().length ? ' <b style="color:#b3261e">The teams must be the same size.</b>' : ''}</p>` : ''}
+        <p style="margin-top:16px;display:flex;gap:10px"><button class="primary" id="lStart" ${(tour && (players.length < 2 || players.length > 5)) || (teamsOn && !teamsOk()) ? 'disabled' : ''}>Tee off <span>&#x25B6;</span></button><button class="secondary" id="lCancel">Cancel</button></p>
         <p class="small">${tour ? (players.length < 2 ? '<b>Tour Match Play</b> is for 2 to 5 players: waiting for a friend to join.' : '<b>Tour Match Play</b>: ' + (players.length === 2 ? 'you against ' + esc(players[1].name) : players.length + ' players, the outright lowest score wins each hole') + ', from the championship tees.') : players.length === 1 ? 'You can also start on your own; friends can only join before you tee off.' : ''}</p>`);
         $('lCopy').onclick = () => { const i = $('lLink'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('Link copied'), () => { document.execCommand && document.execCommand('copy'); toast('Link copied'); }); };
-        $('lStart').onclick = () => { if (tour && (players.length < 2 || players.length > 5)) return; started = true; net.send('starting', {}); course.startOnline(Object.assign({}, setup, { players: players.slice() }), net); };
+        document.querySelectorAll('.lobbyList .teamChip').forEach(b => b.onclick = () => { const i = +b.dataset.i; assign[i] = (assign[i] + 1) % nTeams(); render(); });
+        document.querySelectorAll('.lShape').forEach(b => b.onclick = () => { shape = +b.dataset.k; assign = []; render(); });
+        if ($('lRand')) $('lRand').onclick = () => { assign = TM.randomAssign(players.length, nTeams()); render(); };
+        $('lStart').onclick = () => { if (tour && (players.length < 2 || players.length > 5)) return; if (teamsOn && !teamsOk()) return; started = true; net.send('starting', {}); course.startOnline(Object.assign({}, setup, { players: players.slice(), teams: teamsOn ? TM.makeTeams(assign, nTeams()) : null }), net); };
         $('lCancel').onclick = () => { net.send('cancel', {}); leave(); menu(); };
       };
       let started = false;
