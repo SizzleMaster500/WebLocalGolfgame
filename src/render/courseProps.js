@@ -121,7 +121,8 @@ function buildCartPath(group, world) {
 function buildClubhouse(group, world) {
   const c = world.clubhouse; if (!c) return;
   const g = new THREE.Group(); g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
-  const wall = lam(0xefe6d2), roof = lam(0x7a2e24), trim = lam(0xffffff), glass = lam(0x9ec9e0, { emissive: 0x1d3442 }), wood = lam(0x8a5d36);
+  const coast = world.theme === 'coastal'; // the coast: a modern, low clubhouse with dark grey slate roofs, a pool, palms, a car park and covered range bays
+  const wall = lam(coast ? 0xf6f3ec : 0xefe6d2), roof = lam(coast ? 0x4a4f56 : 0x7a2e24), trim = lam(0xffffff), glass = lam(0x9ec9e0, { emissive: 0x1d3442 }), wood = lam(0x8a5d36);
   g.add(box(22, 5, 12, wall, 0, 2.5, 0));
   g.add(box(12, 3.8, 9, wall, 12, 1.9, 2));
   // pitched roofs: a triangle pushed out along the length of each wing
@@ -130,7 +131,7 @@ function buildClubhouse(group, world) {
     const geo = new THREE.ExtrudeGeometry(sh, { depth: w + 0.8, bevelEnabled: false }).translate(0, 0, -(w + 0.8) / 2).rotateY(Math.PI / 2);
     const r = new THREE.Mesh(geo, roof); r.position.set(x, y, z); r.castShadow = true; g.add(r);
   };
-  gable(22, 12, 3.2, 0, 5, 0); gable(12, 9, 2.4, 12, 3.8, 2);
+  if (coast) { gable(22, 12, 1.6, 0, 5, 0); gable(12, 9, 1.2, 12, 3.8, 2); } else { gable(22, 12, 3.2, 0, 5, 0); gable(12, 9, 2.4, 12, 3.8, 2); } // (the coast: low-pitched roofs)
   for (let i = -3; i <= 3; i++) g.add(box(1.6, 1.8, 0.12, glass, i * 3, 2.6, -6.05));
   g.add(box(3, 3.2, 0.15, wood, 0, 1.6, -6.1));
   g.add(box(24, 0.25, 4, trim, 0, 0.12, -8));                 // terrace
@@ -144,6 +145,19 @@ function buildClubhouse(group, world) {
   sign.position.set(0, 4.2, -6.12); sign.rotation.y = Math.PI; g.add(sign);
   // our logo either side of the name
   for (const sx of [-3.9, 3.9]) { const lg = new THREE.Mesh(new THREE.CircleGeometry(0.75, 32), logoMaterial(256, 'dark')); lg.position.set(sx, 4.2, -6.13); lg.rotation.y = Math.PI; g.add(lg); }
+  if (coast) {
+    // the pool beside the terrace, loungers round it
+    const pool = new THREE.Mesh(new THREE.BoxGeometry(12, 0.1, 6), new THREE.MeshPhongMaterial({ color: 0x3fc6d8, shininess: 90, specular: 0xbfefff })); pool.position.set(20, 0.06, -9); g.add(pool);
+    g.add(box(13, 0.12, 7, trim, 20, 0.02, -9));
+    for (let i = 0; i < 4; i++) g.add(box(0.7, 0.25, 1.9, trim, 15 + i * 3.2, 0.2, -13.5));
+    // the car park, with a few cars
+    g.add(box(30, 0.05, 14, lam(0x9a9a96), -6, 0.03, 16));
+    const carCols = [0xf4f4f0, 0x2a2d33, 0xc0c4c8, 0x8a1c1c, 0x1d3557, 0xf4f4f0];
+    carCols.forEach((col, i) => { const x = -18 + i * 4.6, m = lam(col); g.add(box(1.9, 0.75, 4.2, m, x, 0.55, 16)); g.add(box(1.7, 0.55, 2.2, m, x, 1.15, 15.8)); });
+    // the driving range's covered bays, a long low roof on posts, beside the clubhouse
+    g.add(box(40, 0.25, 6, roof, -36, 3.2, -2)); for (let i = 0; i <= 8; i++) g.add(box(0.2, 3.1, 0.2, trim, -56 + i * 5, 1.55, -4.8));
+    for (let i = 0; i < 8; i++) g.add(box(1.6, 0.05, 1.6, lam(0x3c8a3a), -53.5 + i * 5, 0.05, -3));
+  }
   const pole = box(0.12, 9, 0.12, trim, -13, 4.5, -9); g.add(pole);
   const flag = new Flag(0x1f7a3a, 9); flag.group.position.set(-13, 0, -9); g.add(flag.group);
   group.add(g);

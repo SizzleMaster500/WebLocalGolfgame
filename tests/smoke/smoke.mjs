@@ -129,7 +129,7 @@ async function main() {
     log('scramble: team 1 plays from player', from + 1);
 
     // Tour Match Play on each course: at address, no TV graphic may cover the player's own HUD
-    for (const course of ['sn', 'lp', 'ff']) {
+    for (const course of ['sn', 'lp', 'kp', 'ff']) {
       step = 'tour ' + course;
       await fresh();
       await page.click('#mCourse'); await page.waitForTimeout(T(400));

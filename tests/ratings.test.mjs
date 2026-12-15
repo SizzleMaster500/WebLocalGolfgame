@@ -21,6 +21,9 @@ test('they make sense: longer tees rate higher; the main back tees near par; Le 
   assert.ok(Math.abs(ff.ratings.back.rating - 72) <= 2, 'main course back tees about par');
   assert.ok(lp.ratings.championship.rating > ff.ratings.championship.rating + 1, 'Le Plateau rates higher');
   assert.ok(lp.ratings.championship.slope > ff.ratings.championship.slope, 'and has a higher slope');
+  const kp = COURSES.find(c => c.id === 'kp'); // Phase 18: the coast is the hardest, with the highest slope in the game
+  assert.ok(kp.ratings.championship.rating > lp.ratings.championship.rating, 'Kumsal Pines rates higher than Le Plateau');
+  assert.ok(kp.ratings.championship.slope >= Math.max(...COURSES.flatMap(c => Object.values(c.ratings).map(r => r.slope))), 'and has the highest slope');
 });
 test("a round's rating: the whole course, a nine of it, the Short Nine", () => {
   const ff = COURSES.find(c => c.id === 'ff');
