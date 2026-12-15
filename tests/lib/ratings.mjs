@@ -29,19 +29,22 @@ const out = {};
 for (const c of COURSES.filter(c => !process.env.COURSE || c.id === process.env.COURSE)) { // (COURSE=lp: just one)
   out[c.id] = {};
   const nine = c.holes.length < 18, k = nine ? 2 : 1; // a nine-hole course: its own (nine-hole) rating; the slope on the 18-hole scale
-  const tees = Object.keys(c.teeNames), raw = [];
+  const tees = Object.keys(c.teeNames), raw = [], goods = [];
   for (const tee of tees) {
     const good = await average(c.id, tee, SKILL.good), avg = await average(c.id, tee, SKILL.average);
     raw.push(5.381 * (avg - good) * k);
-    out[c.id][tee] = { rating: +good.toFixed(1) };
+    goods.push(good); out[c.id][tee] = {};
     console.log(`${c.id} ${tee.padEnd(13)} par ${c.par}  good ${good.toFixed(1)}  average ${avg.toFixed(1)}  slope (raw) ${(5.381 * (avg - good) * k).toFixed(0)}`);
   }
-  // the robot's slopes are a little noisy: longer tees never play easier for the average golfer than shorter
-  // ones, so the slopes are made to rise with the tees (pooling neighbours that don't), then clamped 55-155
-  const pooled = raw.map(v => [v, 1]);
-  for (let i = 1; i < pooled.length; i++) { let j = i; while (j > 0 && pooled[j - 1][0] / pooled[j - 1][1] > pooled[j][0] / pooled[j][1]) { pooled[j - 1] = [pooled[j - 1][0] + pooled[j][0], pooled[j - 1][1] + pooled[j][1]]; pooled.splice(j, 1); j--; i--; } }
-  const smooth = pooled.flatMap(([sum, n]) => Array(n).fill(sum / n));
-  tees.forEach((tee, i) => { out[c.id][tee].slope = Math.max(55, Math.min(155, Math.round(smooth[i]))); });
+  // the robot is a little noisy: longer tees never play easier than shorter ones, so the ratings and the
+  // slopes are made to rise with the tees (pooling neighbours that don't); the slopes are then clamped 55-155
+  const rising = vals => {
+    const pooled = vals.map(v => [v, 1]);
+    for (let i = 1; i < pooled.length; i++) { let j = i; while (j > 0 && pooled[j - 1][0] / pooled[j - 1][1] > pooled[j][0] / pooled[j][1]) { pooled[j - 1] = [pooled[j - 1][0] + pooled[j][0], pooled[j - 1][1] + pooled[j][1]]; pooled.splice(j, 1); j--; i--; } }
+    return pooled.flatMap(([sum, n]) => Array(n).fill(sum / n));
+  };
+  const smooth = rising(raw), rate = rising(goods);
+  tees.forEach((tee, i) => { out[c.id][tee] = { rating: +rate[i].toFixed(1), slope: Math.max(55, Math.min(155, Math.round(smooth[i]))) }; });
   console.log(`${c.id} slopes`, tees.map(t => `${t} ${out[c.id][t].rating} / ${out[c.id][t].slope}`).join(', '));
 }
 console.log(JSON.stringify(out));
