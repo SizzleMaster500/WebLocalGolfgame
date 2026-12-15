@@ -29,6 +29,8 @@ import { clubColor } from './clubColors.js';
 import { createLobby } from './net/lobby.js';
 import { createShortGame } from './shortGame.js';
 import { swingTimeline } from './replay.js';
+import { createTutorial } from './tutorialUI.js';
+import * as TUT from './tutorial.js';
 
 const $ = UI.$;
 const MAT_TOP = 0.095;
@@ -110,6 +112,11 @@ function isPutt() { return !!club().putter; }
 function newWind() {
   if (!settings.wind) { game.wind = { x: 0, z: 0 }; }
   else { const s = Math.random() * 4.5, a = Math.random() * Math.PI * 2; game.wind = { x: Math.sin(a) * s, z: -Math.cos(a) * s }; }
+  setWind(game.wind);
+}
+// a wind of its own (the tutorial's headwind): the grass and the sound follow it
+function setWind(w) {
+  game.wind = { x: w.x, z: w.z };
   grass.setWind(game.wind.x, game.wind.z);
   SFX.setWindLevel(Math.hypot(game.wind.x, game.wind.z));
 }
@@ -168,20 +175,20 @@ function nextBall(gesture) {
   enterAddress(gesture);
 }
 // ---------- the short-game area (range only, see shortGame.js): G walks you over, G again walks you back to the mats ----------
-function toShortGame() {
+function toShortGame(quiet) {
   if (game.mode !== 'range' || game.state === 'menu' || swing.swinging || game.short) return;
   if (game.res && (game.state === 'flight' || game.state === 'rest')) finishShotIfNeeded();
   UI.hideCarryCard();
-  sg.enter();
+  sg.enter(quiet);
 }
-function toMats() {
+function toMats(quiet) {
   if (!game.short || swing.swinging) return;
   if (game.res && game.state === 'flight') finishShotIfNeeded();
   sg.leave(() => {
     game.clubIdx = Math.max(0, game.bag.findIndex(c => c.id === (game.lastFull || '7i')));
     game.yaw = 0; placeBall(MAT_BALL.x, MAT_BALL.z, 'mat', { snap: true });
     UI.hideCarryCard();
-    UI.toast('Back on the mats: full swings only.', 2200);
+    if (quiet !== true) UI.toast('Back on the mats: full swings only.', 2200);
   });
 }
 // woods are teed up on the mat; on a tee box every club but the putter is
@@ -278,6 +285,7 @@ function practice(r) {
   const tempo = r.tempo > 6 ? 'rushed' : r.tempo >= 1.2 && r.tempo <= 4 ? 'smooth' : r.tempo < 1.2 ? 'slow down' : 'a bit quick';
   const dist = c.putter ? `would have rolled about <b>${fmtDist(res.total, { round: true })}</b>`
     : `would have carried about <b>${fmtDist(res.carry, { round: true })}</b>${Math.abs(side) >= 2 ? `, ${fmtDist(Math.abs(side), { round: true })} ${side < 0 ? 'left' : 'right'}` : ''}`;
+  tut.onPractice(r.raw);
   UI.showPractice(`<b>Practice swing</b> &middot; ${Math.round(r.raw * 100)}%${r.over ? ' (overswing)' : ''} &middot; tempo ${r.tempo.toFixed(1)}:1, ${tempo} &middot; ${face}<br>${dist}`);
   SFX.playWhoosh(r.power);
 }
@@ -425,7 +433,8 @@ function endShot() {
     sub: `${c.name} · finished on ${surfName}${tree}${r.holed ? ' · IN THE HOLE!' : ''}${spinNote(r, land, fin)}`, putt: !!c.putter,
   });
   if (game.mode === 'course') { course.onShotEnd(r); refreshHints(); return; }
-  if (game.short) { sg.onShotEnd(r); return; }
+  if (game.short) { const h = sg.holeTarget(); tut.onShot({ carry: r.carry, land: r.land || r.end, putter: !!c.putter, spin: r.spin, holed: !!r.holed, toHole: Math.hypot(r.end.x - h.x, r.end.z - h.z) }); sg.onShotEnd(r); return; }
+  tut.onShot({ carry: r.carry, land: r.land || r.end, putter: !!c.putter, spin: r.spin, holed: !!r.holed, toHole: Infinity });
   if (!c.putter) {
     game.shots.push({ carry: Math.max(0, land.along), side: land.side, total: Math.max(0, fin.along), tside: fin.side, color: clubColor(c.id), club: c.id });
     if (game.shots.length > 10) game.shots.shift();
@@ -538,6 +547,7 @@ window.addEventListener('keydown', e => {
   if (k === 'h' && game.state !== 'menu' && UI.helpOpen()) { UI.closeOv(); return; } // H again closes the controls list
   if (UI.ovOpen()) return;
   if (game.state === 'menu') return;
+  if (tut.active && !e.repeat && tut.key(k)) { e.preventDefault(); return; } // the coach's buttons, for when the swing has the mouse
   if (k === 'h' && !e.repeat) { if (game.state === 'address' && !swing.swinging) exitAddress(); UI.showHelp(() => UI.closeOv()); return; }
   if (game.mode === 'course' && course.keydown(e, k)) return;
   if (game.mode === 'range' && sg.keydown(e, k)) return;
@@ -558,7 +568,7 @@ window.addEventListener('keydown', e => {
     if (e.key === 'ArrowUp' || k === 'w') { e.preventDefault(); setClub(game.clubIdx - 1); }
     if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); setClub(game.clubIdx + 1); }
   }
-  if ((game.state === 'aim' || game.state === 'address') && (k === 'q' || k === 'e') && !swing.swinging) { setSpin(game.spin + (k === 'q' ? 0.5 : -0.5)); }
+  if ((game.state === 'aim' || game.state === 'address') && (k === 'q' || k === 'e') && !swing.swinging) { setSpin(game.spin + (k === 'q' ? 0.5 : -0.5)); if (game.spin) tut.onSpin(); }
   if (game.state === 'aim' && k === 'v') { game.overview = !game.overview; rig.setMode(game.overview ? 'overview' : 'address'); refreshHints(); }
 });
 // Letters are stored lower-case: with Shift held a key comes up as 'W', and it must still release 'w'
@@ -633,7 +643,7 @@ function openMyLocker(back) {
 function showMenu() {
   exitAddress();
   const hs = course.savedHost(); // an online game this computer was hosting when it closed
-  UI.showTitle({ range: startRange, course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound(),
+  UI.showTitle({ range: () => { tut.stop(); startRange(); }, tutorial: () => tut.start(), offerTutorial: !tut.active && TUT.offerTutorial(settingsSaved()), skipTutorial: () => TUT.saveTutorial('skipped'), course: () => course.showSetup(showMenu), online: () => lobby.showMenu(), resume: course.savedRound() ? () => course.resume() : null, resumeText: course.savedRound(),
     hostResume: hs ? () => lobby.resumeHost(hs) : null, hostResumeText: hs ? hs.text : '', locker: () => openMyLocker(showMenu) });
   if (game.mode === 'course' && course.active) {
     const b = document.createElement('button'); b.className = 'primary'; b.innerHTML = 'Back to the round <span>&#x25B6;</span>';
@@ -773,6 +783,7 @@ function frame() {
   window.__dbg.golfer = golfer; window.__dbg.rig = rig; window.__dbg.renderer = renderer; window.__dbg.cart = props.cart; window.__dbg.swingFull = swing.fullPx;
   if (game.mode === 'course') course.frame(dt, time);
   else sg.frame(dt, time);
+  tut.frame(dt); // (it stops itself if a round starts)
   const tdist = targetPoint().dist;
   if (window.__camOverride) { const o = window.__camOverride; camera.position.set(...o.pos); camera.up.set(0, 1, 0); camera.lookAt(...o.look); }
   else if (!(game.mode === 'course' && course.camera(dt, time)) && !(game.mode === 'range' && sg.camera(dt))) rig.update(dt, {
@@ -844,6 +855,17 @@ const sg = createShortGame({
 });
 window.__sg = sg;
 const lobby = createLobby(course, () => showMenu());
+// the tutorial for first-time players (tutorialUI.js, steps in tutorial.js)
+const tut = createTutorial({
+  scene, game, get sg() { return sg; }, club, visualGround, startRange, showMenu, setWind, newWind,
+  toShortGame: q => toShortGame(q), toMats: q => toMats(q),
+  aimAt(x, z) { game.yaw = Math.atan2(x - game.pos.x, -(z - game.pos.z)); setClub(game.clubIdx); }, // (setClub refreshes the info panel)
+  setClubId(id) { const i = game.bag.findIndex(c => c.id === id); if (i >= 0) setClub(i); },
+  playShortNine() { course.presetCourse('sn'); course.showSetup(showMenu); },
+});
+window.__tut = tut;
+// has this browser saved anything yet? (the first start offers the tutorial)
+function settingsSaved() { try { return !!localStorage.getItem('fairway-friends-settings-v2'); } catch (e) { return false; } }
 
 // ---------- start ----------
 applySoundSetting();

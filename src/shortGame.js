@@ -66,7 +66,7 @@ export function createShortGame(E) {
   }
   // ---------- going over and coming back ----------
   function fade(then) { const f = $('fade'); f.classList.add('on'); setTimeout(() => { then(); f.classList.remove('on'); }, 320); }
-  function enter() {
+  function enter(quiet) { // (quiet: no welcome toast, the tutorial's coach explains)
     fade(() => {
       E.exitAddress();
       S.on = true; game.short = true;
@@ -74,7 +74,7 @@ export function createShortGame(E) {
       const h = holeOf(); S.heading = Math.atan2(h.x - S.x, -(h.z - S.z)); S.camYaw = S.heading; S.camPitch = 0.32;
       toWalk(true);
       showHole(); hl.visible = true; for (const b of S.balls) b.mesh.setVisible(!b.holed);
-      UI.toast('The short-game area: <b>R</b> drops a ball, <b>F</b> steps up to it, <b>Tab</b> picks the hole. <b>G</b> takes you back to the mats.', 5200);
+      if (!quiet) UI.toast('The short-game area: <b>R</b> drops a ball, <b>F</b> steps up to it, <b>Tab</b> picks the hole. <b>G</b> takes you back to the mats.', 5200);
     });
   }
   function leave(then) {
@@ -112,6 +112,10 @@ export function createShortGame(E) {
   function drop() {
     const fx = Math.sin(S.heading), fz = -Math.cos(S.heading), x = S.x + fx * 0.6, z = S.z + fz * 0.6;
     if (!inShortGame(x, z)) { UI.toast('Drop your balls inside the short-game area', 1400); return; }
+    addBall(x, z);
+  }
+  // a ball at a spot (R drops one in front of you; the tutorial puts one on the green)
+  function addBall(x, z) {
     const lie = world().surf(x, z);
     if (S.balls.length >= MAX_BALLS) { removeBall(0); UI.toast('Five balls at most: the oldest one is picked up', 1400); }
     const mesh = new Ball(scene, E.ballStyle());
@@ -299,6 +303,7 @@ export function createShortGame(E) {
     get on() { return S.on; }, get state() { return S },
     enter, leave, frame, camera: cameraFrame, hints, keydown, allowed, onShotEnd, mousedownAtBall, refreshInfo,
     holeTarget() { const h = holeOf(); return { x: h.x, z: h.z }; },
+    pickHole, addBall,
     get readOn() { return S.readOn; },
   };
 }

@@ -157,6 +157,7 @@ export function createCourse(E) {
     get active() { return C.active; },
     get state() { return C; },
     showSetup(back) { CU.showCourseSetup(s => start(s), back); },
+    presetCourse(id) { CU.presetCourse(id); }, // (the tutorial suggests the Short Nine)
     savedRound() {
       const R = loadSaved(); if (!R || !R.setup || R.online) return null; // only rounds on this computer can be resumed
       const n = RS.holeNumAt(R, R.holeIdx);

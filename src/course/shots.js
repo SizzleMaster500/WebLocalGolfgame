@@ -12,6 +12,8 @@ import * as H2H from './h2h.js';
 import { courseOf } from './courses.js';
 import * as SHOW from './showState.js';
 import { $ } from './playShared.js';
+import { settings } from '../settings.js';
+import * as TUT from '../tutorial.js';
 
 export function installShots(X) {
   const { C, E, clearHostSave, clearSave, commit, confirmBox, curP, game, holeNumAt, hostTick, isHost, leaveCart, leaveOnline, mine, myPlayer,
@@ -45,8 +47,15 @@ export function installShots(X) {
       X.shotShown(H, p); // a great shot replays by itself (replays.js)
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
+      if (mine(p)) beginnerTip(TUT.tipKind(H.shot.kind, H.hs[p.id] && H.hs[p.id].lie));
     }
   }
+  // a beginner tip, the first time it happens in your first rounds (tutorial.js), after the shot's own message
+  function beginnerTip(kind) {
+    const t = kind && TUT.tipFor(kind, settings.tips !== false);
+    if (t) setTimeout(() => UI.toast(`&#x1F4A1; ${t}`, 5600), 3400);
+  }
+  X.beginnerTip = beginnerTip;
   // Every ball comes from the state: drawn where it lies unless that player has holed out or
   // picked up, or hasn't teed off yet. The one in the air on this screen is drawn by the replay.
   function renderBalls() {

@@ -5,6 +5,7 @@ import { $, ov, esc, toast, SHIRT_COLORS, PLAYER_COLORS } from '../ui.js';
 import { Net, newRoomCode, joinLink, codeFromLink } from './net.js';
 import { showCourseSetup } from '../course/ui.js';
 import { sanitizeLook } from '../cosmetics.js';
+import { BASICS, basicsSeen, saveBasicsSeen } from '../tutorial.js';
 
 export const MAX_PLAYERS = 6; // online; on one computer it's LOCAL_MAX_PLAYERS (course/ui.js)
 
@@ -125,9 +126,21 @@ export function createLobby(course, back) {
         $('eRetry').onclick = () => joinForm(code); $('eBack').onclick = () => { leave(); back(); }; return;
       }
       let players = [];
+      // the first time you join a friend's game: Quick basics (60 s), five cards to read while you wait
+      // (skip them any time; they never hold anything up: the host tees off whenever they like)
+      let card = basicsSeen() ? -1 : 0;
+      const basicsHTML = () => {
+        if (card < 0) return '';
+        const b = BASICS[card];
+        return `<div class="basics"><div class="bAnim ${b.anim}">${b.anim === 'keys' ? '<i style="left:8px;top:24px">F</i><i style="left:36px;top:24px;animation-delay:.3s">T</i><i style="left:64px;top:24px;animation-delay:.6s">H</i>' : '<i></i>'}</div>
+          <h3>Quick basics (60 s) &middot; ${esc(b.title)}</h3><p>${b.text}</p>
+          <div class="bNav"><button class="primary small" id="bNext">${card < BASICS.length - 1 ? 'Next <span>&#x25B6;</span>' : 'Got it'}</button><button class="secondary small" id="bSkip">Skip</button><span class="small">${card + 1} / ${BASICS.length}</span></div></div>`;
+      };
       const wait = () => {
-        ov(`<h2>You're in!</h2><p>Waiting for the host to tee off&hellip;</p><h3>Players</h3>${lobbyList(players)}<p><button class="secondary" id="wLeave">Leave</button></p>`);
+        ov(`<h2>You're in!</h2><p>Waiting for the host to tee off&hellip;</p>${basicsHTML()}<h3>Players</h3>${lobbyList(players)}<p><button class="secondary" id="wLeave">Leave</button></p>`);
         $('wLeave').onclick = () => { leave(); back(); };
+        if ($('bNext')) $('bNext').onclick = () => { card++; if (card >= BASICS.length) { card = -1; saveBasicsSeen(); } wait(); };
+        if ($('bSkip')) $('bSkip').onclick = () => { card = -1; saveBasicsSeen(); wait(); };
       };
       net.on('lobby', m => { players = m.players || []; if (!course.active) wait(); });
       net.on('full', m => { ov(`<h2>Can't join</h2><p>${esc(m.why || 'That game is full.')}</p><p><button class="secondary" id="eBack">Back</button></p>`); $('eBack').onclick = () => { leave(); back(); }; leave(); });

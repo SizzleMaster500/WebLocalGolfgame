@@ -56,6 +56,30 @@ The code lives at https://github.com/SizzleMaster500/WebLocalGolfgame.
 
 Nothing needs building. Every file, including three.js in `lib/`, is served as it is.
 
+## New to golf? The tutorial
+
+The first time you open the game (nothing saved yet) the title screen asks **"New here? Take the 3-minute tutorial"**, with **Start** and **Skip**. The **Tutorial** button on the title screen is always there, so you can take it (again) any time.
+
+A coach talks you through it in a box at the top right, with a progress bar ("Step 3 of 11"), and the key you need lights up yellow in the hint bar. Each step ticks itself off when you've done it. **Skip step** (or `X`) moves on, **Next** (or `Enter`) turns the pages, and **Exit tutorial** stops (when you've stepped up to the ball the swing has the mouse: press `Esc` to get it back). The steps:
+
+1. **Look and move:** drag the mouse to look, walk with W A S D to the yellow ring (in the short-game area).
+2. **Step up:** on the range mats, press `F`.
+3. **Aim and club:** turn with ← → and change club with ↑ ↓ to the 7 iron (you start with the wrong one on purpose).
+4. **Practice swing:** a practice swing of 50% or more.
+5. **Real swing:** carry it over 100 m (after 5 tries: "You'll get there!" and on you go).
+6. **Straight shots:** land one inside a 15 m ring on the blue green (140 yd), no wind, 3 tries.
+7. **Wind:** the wind arrow lights up; one shot into a headwind.
+8. **Spin:** `Q` and `E` (try a shot, or press Next).
+9. **Chipping:** in the short-game area, drop a ball with `R` and chip to within 5 m (3 tries).
+10. **Putting:** a ball 3 m from the hole; `G` shows the slope; hole it (after 4 tries: "Close enough!").
+11. **On the course:** four cards about the rangefinder (`V`), the map, `T`, carts (`E`), the caddy (`?`) and all the controls (`H`).
+
+At the end: **You're ready!**, the **Rookie** award, and **Play a round** (the Short Nine is picked for you) or **Back to the menu**. Finishing (or skipping) is saved, so the offer doesn't come back.
+
+**Beginner tips:** during your first 3 rounds a short tip pops up the first time something happens: your first bunker, green, water, out of bounds and cart. Each one shows once. **Options → Beginner tips** switches them off.
+
+**Online, quick basics (60 s):** the first time you join a friend's game you get five small animated cards (swing, aim, club, putt, keys) to read while you wait in the lobby. Skip them any time; they never hold the host up, and they don't come back once seen (or if you've done the tutorial).
+
 ## How to play (driving range)
 
 **Two views.** Behind the golfer you look down the target line and aim. To swing, step up to the ball: press `F`, click the ball, or roll the mouse wheel forward. The camera moves down to the club head. `F`, `Esc` or the wheel back steps you out again.
@@ -278,6 +302,8 @@ src/camera.js           camera modes: behind, address zoom, ball flight, landing
 src/ui.js               HUD, carry card, swing meters, bag, dispersion map, menus
 src/audio.js            synthesised sounds
 src/settings.js         saved options
+src/tutorial.js         the tutorial's steps and checks, quick basics cards, beginner tips (no screen code; tests/tutorial.test.mjs)
+src/tutorialUI.js       the coach box, the rings and the end screen
 src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
 src/course/courses.js   the list of courses (id, name, holes, par, tee names, theme, altitude) and the small course map
@@ -337,7 +363,7 @@ tests/smoke/            (npm run smoke) the browser smoke test
 tests/slow/             (npm run test:slow) the slow tests: the robot golfer's course difficulty test
 tests/lib/              the robot golfer (robot.mjs, with robotWorker.mjs to run rounds side by side) and a small PNG writer
 tests/out/              pictures and reports the tests save (not kept in git)
-tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart and match play tests
+tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart, match play and tutorial tests
 prototype/              the original single-file prototype
 ```
 

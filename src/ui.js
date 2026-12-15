@@ -30,6 +30,7 @@ export function showTitle(actions) {
   ov(`<h1 class="titleLogo"><img src="${logoDataURL('dark')}" alt="">Fairway Friends</h1>
   <p class="tag">Low-poly golf for you and your mates. Swing with the mouse.</p>
   ${coarse ? '<p style="background:#fff3cd;border-radius:10px;padding:10px"><b>Best on a computer with a mouse.</b> The swing needs a mouse or trackpad.</p>' : ''}
+  ${actions.offerTutorial ? `<div class="tutOffer" id="mTutOffer"><b>New here? Take the 3-minute tutorial</b><span class="small">Learn the swing, aiming, chipping and putting by doing them.</span><span class="tBtns"><button class="primary" id="mTutStart">Start <span>&#x25B6;</span></button><button class="secondary" id="mTutSkip">Skip</button></span></div>` : ''}
   <div class="menu">
     <button class="secondary" id="mRange">Driving range <span>&#x25B6;</span></button>
     ${actions.hostResume ? `<button class="primary" id="mHostResume">${esc(actions.hostResumeText)} <span>&#x1F310;</span></button>` : ''}
@@ -39,6 +40,7 @@ export function showTitle(actions) {
     <button class="secondary" id="mLocker">Locker room <span>&#x1F455;</span></button>
     <button class="secondary" id="mOptions">Options and player</button>
     <button class="secondary" id="mHelp">How to play</button>
+    ${actions.tutorial ? '<button class="secondary" id="mTutorial">Tutorial <span>&#x1F393;</span></button>' : ''}
   </div>
   <p class="small" style="margin-top:16px">Playing as <b>${esc(settings.name)}</b> &middot; ${settings.handed === 'left' ? 'left' : 'right'}-handed &middot; ${settings.units}</p>`);
   $('mRange').onclick = actions.range;
@@ -49,6 +51,9 @@ export function showTitle(actions) {
   $('mOptions').onclick = () => showOptions(() => showTitle(actions));
   if ($('mLocker')) $('mLocker').onclick = actions.locker || (() => {});
   $('mHelp').onclick = () => showHelp(() => showTitle(actions));
+  if ($('mTutorial')) $('mTutorial').onclick = actions.tutorial;
+  if ($('mTutStart')) $('mTutStart').onclick = actions.tutorial;
+  if ($('mTutSkip')) $('mTutSkip').onclick = () => { actions.skipTutorial(); $('mTutOffer').remove(); };
 }
 
 function seg(id, value, options) {
@@ -91,6 +96,7 @@ export function showOptions(back) {
   <label><span>Watch other players' shots (online)</span>${seg('oWatch', settings.watchShots, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Cheeky emotes (online: the host decides)</span>${seg('oCheeky', settings.cheekyEmotes, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Control hints (bottom bar)</span>${seg('oHints', settings.controlHints, [['full', 'Full'], ['compact', 'Compact'], ['off', 'Off']])}</label>
+  <label><span>Beginner tips (your first 3 rounds)</span>${seg('oTips', settings.tips !== false, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Drunk screen effects</span>${seg('oDrunk', settings.drunkFx, [['on', 'On'], ['subtle', 'Subtle'], ['off', 'Off']])}</label>
   <label><span>Cart knockdowns (online: the host decides)</span>${seg('oKnock', settings.cartKnock, [['true', 'On'], ['false', 'Off']])}</label>
   </div>
@@ -105,7 +111,7 @@ export function showOptions(back) {
   });
   for (const [id, key] of [['oCrowdVol', 'crowdVolume'], ['oAmbVol', 'ambienceVolume']]) $(id).oninput = e => { $(id + 'V').textContent = e.target.value + '%'; setSetting(key, +e.target.value); };
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oReplay', 'autoReplays'); bindSeg('oTvg', 'tvGraphics'); bindSeg('oHints', 'controlHints');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oReplay', 'autoReplays'); bindSeg('oTvg', 'tvGraphics'); bindSeg('oHints', 'controlHints'); bindSeg('oTips', 'tips', v => v === 'true');
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;
@@ -175,10 +181,19 @@ export function showHelp(back, tab = 'keys') {
 // if the caller has one. Options > Control hints: Full shows list, Compact (the default) shows compact (or the first
 // four of list and "H All controls"), Off shows nothing. The bar fades to 40% after 5 s with nothing new.
 let hintKey = '', hintFade = 0;
+// the keys the tutorial is asking for: lit up in the hint bar (the same strings setHints is given)
+let hintHL = new Set(), lastHints = null;
+export function setHintHighlight(keys) {
+  hintHL = new Set(keys || []);
+  if (lastHints) { hintKey = ''; setHints(...lastHints); }
+}
 export function setHints(list, compact) {
+  lastHints = [list, compact];
   const mode = settings.controlHints || 'compact', el = $('hints');
-  const show = mode === 'off' ? [] : mode === 'full' ? list : compact || (list.length > 5 ? [...list.slice(0, 4), ['H', 'All controls']] : list);
-  const html = show.map(([k, t]) => `<span class="hint">${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}${t}</span>`).join('');
+  let show = mode === 'off' ? [] : mode === 'full' ? list : compact || (list.length > 5 ? [...list.slice(0, 4), ['H', 'All controls']] : list);
+  // the tutorial wants a key the short list leaves out: add it, so it can light up
+  if (hintHL.size && mode !== 'off') { const miss = list.filter(h => hintHL.has(h[0]) && !show.some(x => x[0] === h[0] || (x[0] === 'Hold click' && h[0] === 'Hold'))); if (miss.length) show = [...miss, ...show]; }
+  const html = show.map(([k, t]) => `<span class="hint${hintHL.has(k) || (k === 'Hold click' && hintHL.has('Hold')) ? ' hl' : ''}">${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}${t}</span>`).join('');
   if (html === hintKey) return;
   hintKey = html; el.innerHTML = html;
   el.classList.remove('dim'); clearTimeout(hintFade);

@@ -215,6 +215,7 @@ export function installCartsFrame(X) {
     const c = C.H.carts[k.id];
     if (c.driver != null && c.passenger != null) { UI.toast('Cart full', 1200); return; }
     seatOp('claim', p, { cid: k.id, seat: 'driver' });
+    if (X.beginnerTip) X.beginnerTip('cart');
   }
   // get out of whichever seat: drivers leave the cart parked where it is
   function getOut(p) {

@@ -12,6 +12,7 @@ import * as CU from './ui.js';
 import * as V from './volt.js';
 import * as SHOW from './showState.js';
 import { AWAY_LIMIT, $ } from './playShared.js';
+import { tipsRoundStarted } from '../tutorial.js';
 
 export function installNet(X) {
   const { C, E, applySeatOp, applySeats, canFall, clearHostSave, clearSave, ctlP, game, holdsVolt, isHost, jumpStep, knockdown, mine, moveState,
@@ -47,6 +48,7 @@ export function installNet(X) {
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
     C.H = null; C.shown = {};
     send('start', { R: pubR() });
+    tipsRoundStarted();
     begin(); startHole(false);
   }
   // Guest: listen for the host starting the round
@@ -81,7 +83,7 @@ export function installNet(X) {
     net.on('start', m => {
       if (net.isHost) return;
       if (m.rejoin && C.active && C.R) { C.R = m.R; C.lastStateAt = Date.now(); C.watchdog = 0; updateNetNote(); if ($('lhWait') || $('wbMenu')) UI.closeOv(); return; } // back in the same round
-      C.R = m.R; C.H = null; C.shown = {}; C.lastStateAt = Date.now(); UI.closeOv(); begin();
+      C.R = m.R; C.H = null; C.shown = {}; C.lastStateAt = Date.now(); UI.closeOv(); tipsRoundStarted(); begin();
     });
     net.on('state', m => receiveState(m));
     net.on('stateRequest', (m, from) => { if (net.isHost && C.H) net.sendTo(from, 'state', { H: C.H, R: pubR() }); });

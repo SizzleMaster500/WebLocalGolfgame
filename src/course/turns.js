@@ -16,6 +16,7 @@ import { openingLines, SPEAKERS, EVENT } from './commentary.js';
 import { freeSpot } from './collide.js';
 import { courseOf, altitudeNote } from './courses.js';
 import { NEAR_BALL, ORD, $ } from './playShared.js';
+import { tipsRoundStarted } from '../tutorial.js';
 
 export function installTurns(X) {
   const { C, E, TV, applySeats, askCaddy, buildPlayers, clearCans, closeRangefinder, commit, crowdLevel, ctlP, curP, disposePlayers, drawMap,
@@ -35,6 +36,7 @@ export function installTurns(X) {
       players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
     C.H = null; C.shown = {};
+    tipsRoundStarted(); // (the beginner tips are for the first rounds)
     begin();
     startHole(false);
   }

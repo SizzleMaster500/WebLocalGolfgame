@@ -36,6 +36,8 @@ export function loadSetup() {
   return s;
 }
 function saveSetup(s) { try { localStorage.setItem(SETUP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
+// the setup screen opens on this course, as a casual round (after the tutorial: the Short Nine)
+export function presetCourse(id) { const S = loadSetup(); S.course = id; S.mode = 'casual'; saveSetup(S); }
 
 function seg(id, value, options) {
   return `<span class="seg" id="${id}">${options.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(value) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`;
