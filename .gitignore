@@ -4,3 +4,4 @@ node_modules/
 .artifact/
 tests/smoke/out/
 tests/out/
+docs/reference/
