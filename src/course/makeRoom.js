@@ -152,6 +152,7 @@ export function structures(gallery, plan) {
   const out = [];
   for (const s of gallery.stands || []) out.push({ name: 'grandstand', x: s.x, z: s.z, yaw: s.yaw, u0: -s.w / 2 - 0.2, u1: s.w / 2 + 0.2, v0: -0.5 - (s.tiers - 1) - 0.65, v1: 0.15 });
   if (plan.tent) out.push({ name: 'hospitality tent', x: plan.tent.x, z: plan.tent.z, yaw: plan.tent.yaw, u0: -4.1, u1: 4.1, v0: -4.1, v1: 4.1 });
+  for (const t of plan.pavilions || []) out.push({ name: 'hospitality pavilion', x: t.x, z: t.z, yaw: t.yaw, u0: -4.1, u1: 4.1, v0: -4.1, v1: 4.1 });
   if (plan.booth) out.push({ name: 'commentary booth', x: plan.booth.x, z: plan.booth.z, yaw: plan.booth.yaw, u0: -1.8, u1: 1.8, v0: -1.5, v1: 1.6 });
   for (const t of plan.towers || []) out.push({ name: 'TV tower', x: t.x, z: t.z, yaw: t.yaw, u0: -1.25, u1: 1.25, v0: -1.25, v1: 1.25 });
   return out;

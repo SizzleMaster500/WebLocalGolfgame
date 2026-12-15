@@ -168,6 +168,17 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
     const ok = [[0, 0], [5, 5], [-5, 5], [5, -5], [-5, -5]].every(([u, v]) => land(x + u, z + v, { green: 20, path: 3, tree: 4 }) || W.surf(x + u, z + v) === 'ob');
     if (ok && !gallery.stands.some(s => Math.hypot(s.x - x, s.z - z) < 20)) { plan.tent = { x, z, yaw: face(x, z, g.x, g.z) }; break; }
   }
+  // the coast's 18th: a row of white hospitality pavilions along the hole, out wide on the side away from the lake
+  plan.pavilions = [];
+  if (W.theme === 'coastal' && W.n === 18) for (let s = W.L - 70; s > W.L - 260 && plan.pavilions.length < 4; s -= 26) {
+    const q = W.pointOn(s);
+    for (const side of [1, -1]) for (let o = W.fwHalf(s) + W.rough + 14; o < W.fwHalf(s) + W.rough + 60; o += 5) { // (the pines are thick: look further out)
+      const x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
+      if (!land(x, z, { green: 20, path: 3, tree: 5.5 }) || ![[4, 4], [-4, 4], [4, -4], [-4, -4]].every(([u, v]) => land(x + u, z + v, { green: 20, path: 3, tree: 2 }))) continue;
+      if (gallery.stands.some(st => Math.hypot(st.x - x, st.z - z) < 20) || (plan.tent && Math.hypot(plan.tent.x - x, plan.tent.z - z) < 14) || plan.pavilions.some(p => Math.hypot(p.x - x, p.z - z) < 14)) continue;
+      plan.pavilions.push({ x, z, yaw: face(x, z, q.x, q.z) }); break;
+    }
+  }
   // sponsor boards: behind the tee crowd, and behind the green crowd
   { let k = 0;
     for (const a of [-5, 0, 5]) { const x = t.x + r.x * a - f.x * 19, z = t.z + r.z * a - f.z * 19; if (dry(x, z) && W.pathDist(x, z) > 1.5) plan.sponsors.push({ x, z, yaw: face(x, z, t.x, t.z), i: (W.n + k++) % 6 }); }
@@ -201,8 +212,10 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
     const q = W.pointOn(Math.max(0, t.s + 150)), o = fwHalf + 18, x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
     if (land(x, z, { tree: 2.5 })) { plan.towers.push({ x, z, yaw: face(x, z, q.x + q.dx * 60, q.z + q.dz * 60) }); break; }
   }
-  if (W.n === 18 || (W.theme === 'coastal' && [9, 13, 17].includes(W.n))) for (const da of [1.3, -1.3, 1.8, -1.8]) { // (TV towers: the 18th; on the coast also 9, 13 and 17)
-    const a = front + da, x = g.x + Math.sin(a) * (g.r + 24), z = g.z + Math.cos(a) * (g.r + 24);
+  if (W.n === 18 || (W.theme === 'coastal' && [9, 13, 17].includes(W.n))) for (const out of W.theme === 'coastal' ? [24, 30, 36, 44] : [24]) for (const da of [1.3, -1.3, 1.8, -1.8, 0.9, -0.9]) { // (TV towers: the 18th; on the coast also 9, 13 and 17)
+    if (plan.towers.length && W.theme === 'coastal') break;
+    if (da === 0.9 || da === -0.9) { if (W.theme !== 'coastal') continue; }
+    const a = front + da, x = g.x + Math.sin(a) * (g.r + out), z = g.z + Math.cos(a) * (g.r + out);
     if (land(x, z, { tree: 2.5, green: 10 }) && !gallery.stands.some(s => Math.hypot(s.x - x, s.z - z) < 14)) { plan.towers.push({ x, z, yaw: face(x, z, g.x, g.z) }); break; }
   }
   // the Alpine Clockworks clock: behind the first tee of the round (on the booth's side, out of the line

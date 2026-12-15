@@ -38,6 +38,7 @@ export function createTourScene(scene, W, opts = {}) {
   for (const s of plan.sponsors) sponsorBoard(B, s.x, ground(s.x, s.z), s.z, s.yaw, s.i);
   for (const b of plan.boards) leaderboard(B, b.x, ground(b.x, b.z), b.z, b.yaw, b.big);
   if (plan.tent) tent(B, plan.tent.x, ground(plan.tent.x, plan.tent.z) - 0.05, plan.tent.z, plan.tent.yaw);
+  for (const t of plan.pavilions || []) tent(B, t.x, ground(t.x, t.z) - 0.05, t.z, t.yaw); // (the coast's 18th: hospitality pavilions)
   if (plan.booth) booth(B, plan.booth.x, ground(plan.booth.x, plan.booth.z), plan.booth.z, plan.booth.yaw);
   for (const t of plan.towers) cameraTower(B, t.x, ground(t.x, t.z), t.z, t.yaw, false);
   tvCables(B, W, ground, plan.towers);
