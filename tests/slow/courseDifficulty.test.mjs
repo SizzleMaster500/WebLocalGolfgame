@@ -4,15 +4,15 @@
 // 5 strokes more a round, and no hole may average more than 2.5 over par (hard, not unfair).
 // It prints the average on every hole and where the trouble was, and saves a picture of each Le Plateau hole
 // from above, with the robot's shots on it, to tests/out/plateau/ (look at them to check the design).
-// The rounds are shared out over worker threads (about a minute on four cores).
+// The rounds are shared out over worker threads (a few minutes on four cores). A slow test: npm run test:slow.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { buildHoleWorld } from '../src/course/hole.js';
-import { PLATEAU } from '../src/course/plateau.js';
-import { encodePNG } from './lib/png.mjs';
+import { buildHoleWorld } from '../../src/course/hole.js';
+import { PLATEAU } from '../../src/course/plateau.js';
+import { encodePNG } from '../lib/png.mjs';
 
 const ROUNDS = 30, SEED = 16016;
 
@@ -22,7 +22,7 @@ async function rounds(course) {
   for (let i = 0, first = 0; first < ROUNDS; i++, first += per) {
     const n = Math.min(per, ROUNDS - first);
     jobs.push(new Promise((ok, fail) => {
-      const w = new Worker(new URL('./lib/robotWorker.mjs', import.meta.url), { workerData: { course, rounds: n, seed: SEED + i * 7919, first } });
+      const w = new Worker(new URL('../lib/robotWorker.mjs', import.meta.url), { workerData: { course, rounds: n, seed: SEED + i * 7919, first } });
       w.once('message', ok); w.once('error', fail);
     }));
   }
@@ -66,7 +66,7 @@ test('Le Plateau is a real test: 5 strokes harder than the main course for the r
   const [ff, lp] = await Promise.all([rounds('ff'), rounds('lp')]);
   report('Main course', ff); report('Le Plateau', lp);
   say(`\nLe Plateau costs the robot ${(lp.avg - ff.avg).toFixed(1)} strokes a round more.`);
-  const out = new URL('./out/plateau/', import.meta.url);
+  const out = new URL('../out/plateau/', import.meta.url);
   mkdirSync(out, { recursive: true });
   writeFileSync(new URL('report.txt', out), lines.join('\n') + '\n');
   PLATEAU.forEach((def, i) => writeFileSync(new URL(`hole${String(def.n).padStart(2, '0')}.png`, out), picture(buildHoleWorld(def, { pin: 0 }), lp.per[i].ends)));
