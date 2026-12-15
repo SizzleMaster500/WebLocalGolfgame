@@ -45,6 +45,7 @@ export function installShots(X) {
       if (tourOn()) shotComment(H, p);
       if (H.shot.ace) celebrateAce(p);
       X.shotShown(H, p); // a great shot replays by itself (replays.js)
+      X.statsShotShown(H, p); // your stats (statsRec.js)
       if (H.shot.kind === 'birdie') { SFX.playCup(); showEmote(p.id, 5); }
       if (H.shot.kind === 'water' || H.shot.kind === 'ob') showEmote(p.id, 6);
       if (mine(p)) beginnerTip(TUT.tipKind(H.shot.kind, H.hs[p.id] && H.hs[p.id].lie));
@@ -137,16 +138,17 @@ export function installShots(X) {
   function showHoleEnd(last) {
     const R = C.R, n = holeNumAt(R.holeIdx), H = C.H;
     E.exitAddress(); game.state = 'between'; E.refreshHints();
+    X.statsTourHole(); X.statsHoleEnded(last); // the hole (and the round) for your stats (statsRec.js)
     if (tourOn()) { showMatchHoleEnd(last); return; }
     if (RS.isCtp(R)) { showCtpHoleEnd(last); return; }
     if (last && isHost()) { if (!C.net) clearSave(); else clearHostSave(); }
     if (!C.net) {
-      if (last) CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }]);
+      if (last) CU.showScorecard(R, null, null, 'Round complete', [{ label: 'Back to the menu', onClick: () => { quit(); E.showMenu(); } }, { label: 'Play again', onClick: () => { const s = R.setup; quit(); start(s); } }, statsBtn(() => showHoleEnd(true))]);
       else CU.showScorecard(R, n, null, `After hole ${n}`, [{ label: `Hole ${holeNumAt(R.holeIdx + 1)} <span>&#x25B6;</span>`, onClick: () => { UI.closeOv(); nextHole(); } }, { label: 'Menu', onClick: () => E.showMenu() }]);
     } else {
       const host = isHost(), leave = { label: 'Leave game', onClick: leaveOnline };
       const me = myPlayer();
-      const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave])
+      const btns = last ? (host ? [{ label: 'Play again with the same players', onClick: playAgain }, leave, statsBtn(() => showHoleEnd(true))] : [{ label: 'Waiting for the host&hellip;', onClick: () => {} }, leave, statsBtn(() => showHoleEnd(true))])
         : [{ label: `Next hole <span>&#x25B6;</span>`, onClick: () => { if (!me) return; if (host) { if (RS.markReady(H, me.id)) commit(); hostTick(); } else send('req', { a: 'ready', pid: me.id }); C.shown.ready = true; updateHoleEndWait(); } },
           ...(host ? [{ label: 'Start next hole now', onClick: () => { UI.closeOv(); nextHole(); } }] : []), leave];
       CU.showScorecard(R, last ? null : n, null, last ? 'Round complete' : `After hole ${n}`, btns);
@@ -157,6 +159,8 @@ export function installShots(X) {
       const side = sideWinnersHTML(R); if (side) w.insertAdjacentHTML('afterend', side); } // the closest-to-the-pin winners, beside the card
     replayButtonsHere(last, () => showHoleEnd(last));
   }
+  // the end of a round: your stats (statsUI.js), then back to the card
+  const statsBtn = again => ({ label: 'Stats &#x1F4CA;', onClick: () => import('../statsUI.js').then(m => m.showStats(again, { profile: myPlayer() ? C.R.players[myPlayer().id].name : null })) });
   // Replay buttons under the card (replays.js); after the replay, the card comes back if the hole hasn't moved on
   function replayButtonsHere(last, again) {
     const idx = C.R.holeIdx, n = holeNumAt(idx);
@@ -204,7 +208,7 @@ export function installShots(X) {
     let rec = '';
     if (over) {
       const w = R.players[over.w].name, others = R.players.filter((p, i) => i !== over.w).map(p => p.name);
-      if (!C.shown.h2h && !M.fun) { for (const l of others) H2H.addResult(w, l, R.id || '', undefined, courseOf(R.setup).id); C.shown.h2h = true; }
+      if (!C.shown.h2h && !M.fun) { for (const l of others) H2H.addResult(w, l, R.id || '', undefined, courseOf(R.setup).id); X.statsTourMatchOver(R); C.shown.h2h = true; }
       // one against one: their record; with more players, the winner's record against each of the others
       rec = R.players.length === 2 ? H2H.recordText(R.players[0].name, R.players[1].name) : 'Head-to-head: ' + others.map(l => { const r = H2H.record(w, l); return `${w} ${r.a}-${r.b} ${l}`; }).join(' · ');
     }

@@ -1,6 +1,6 @@
 // cosmetics.js: every "look" in the game in one place. The golfer, clubs, bag, cart and ball read
 // their colours and shapes from here, so a new skin is just a new entry below. Everything is
-// cosmetic only and unlocked from the start: no payments, no accounts, no loot boxes. Club models
+// cosmetic only; a few (marked earn) are unlocked by achievements (achievements.js), the rest from the start: no payments, no accounts, no loot boxes. Club models
 // are looks only: every model of a club plays exactly the same (physics.js never sees the look).
 // The Locker room (lockerRoom.js) picks them; a player's choices are their `look` (ids only), saved
 // in the browser and sent to the others online, where sanitizeLook() checks every id.
@@ -15,13 +15,15 @@ export const PALETTE = {
   grey: { name: 'Grey', color: 0x8a9099 }, stone: { name: 'Stone', color: 0xc9b99a }, charcoal: { name: 'Charcoal', color: 0x3b3f46 },
   brown: { name: 'Brown', color: 0x6b4428 },
 };
-const pal = (id, fallback) => (PALETTE[id] || PALETTE[fallback]).color;
+// Colours that have to be earned (achievements.js unlocks them in the Locker room), on top of the palette
+const EARNED = { gold: { name: 'Gold', color: 0xd9a828, earn: true } };
+const pal = (id, fallback) => (PALETTE[id] || EARNED[id] || PALETTE[fallback]).color;
 
 export const COSMETICS = {
   // ---- the golfer ----
-  shirtPatterns: { plain: { name: 'Plain' }, stripes: { name: 'Thin stripes' }, twotone: { name: 'Two-tone shoulders' } },
+  shirtPatterns: { plain: { name: 'Plain' }, stripes: { name: 'Thin stripes' }, twotone: { name: 'Two-tone shoulders' }, blazer: { name: "Champion's blazer", earn: true } },
   caps: PALETTE, brims: Object.assign({ match: { name: 'Same as cap' } }, PALETTE), collars: Object.assign({ match: { name: 'Same as shirt' } }, PALETTE),
-  capLogos: { auto: { name: 'Automatic' }, light: { name: 'Light logo' }, dark: { name: 'Dark logo' } },
+  capLogos: { auto: { name: 'Automatic' }, light: { name: 'Light logo' }, dark: { name: 'Dark logo' }, crest: { name: 'Gold crest', earn: true } },
   hairStyles: { short: { name: 'Short' }, long: { name: 'Long, loose' }, ponytail: { name: 'Ponytail' }, braid: { name: 'Long braid' }, bun: { name: 'Bun' } },
   hairColors: {
     brown: { name: 'Brown', color: 0x4a3322 }, black: { name: 'Black', color: 0x17141a }, blonde: { name: 'Blonde', color: 0xe3c068 }, red: { name: 'Ginger', color: 0xb5482a },
@@ -48,7 +50,7 @@ export const COSMETICS = {
     wide: { name: 'Game Improvement', builder: 'wide' },
   },
   wedges: { match: { name: 'Match the irons' }, tour: { name: 'Tour Wedge (raw)' } },
-  finishes: { chrome: { name: 'Chrome' }, satin: { name: 'Satin' }, black: { name: 'Black' }, copper: { name: 'Copper' }, gold: { name: 'Gold' } },
+  finishes: { chrome: { name: 'Chrome' }, satin: { name: 'Satin' }, black: { name: 'Black' }, copper: { name: 'Copper' }, gold: { name: 'Gold' }, champion: { name: 'Champion gold', earn: true } },
   accents: PALETTE,
   shafts: {
     steel: { name: 'Steel', color: 0xc9ced6, kind: 'steel' },
@@ -68,21 +70,22 @@ export const COSMETICS = {
     cart: { name: 'Cart bag' },       // rounder, more pockets
     staff: { name: 'Tour staff bag' }, // big and shiny, with a large logo panel
   },
-  bagPatterns: { plain: { name: 'Plain' }, band: { name: 'Band' }, stripes: { name: 'Stripes' }, twotone: { name: 'Two-tone' } },
-  bagColors: PALETTE,
+  bagPatterns: { plain: { name: 'Plain' }, band: { name: 'Band' }, stripes: { name: 'Stripes' }, twotone: { name: 'Two-tone' }, tour: { name: 'Tour stripes', earn: true } },
+  bagColors: Object.assign({}, PALETTE, EARNED),
   // ---- cart ----
-  cartColors: PALETTE,
+  cartColors: Object.assign({}, PALETTE, EARNED),
   wheels: { standard: { name: 'Standard' }, chrome: { name: 'Chrome' } },
   // ---- ball ----
   balls: {
     white: { name: 'White', color: 0xffffff }, yellow: { name: 'Yellow', color: 0xf6e04a }, orange: { name: 'Orange', color: 0xff9a3c },
     pink: { name: 'Pink', color: 0xff8fc0 }, green: { name: 'Green', color: 0x7fe07a }, blue: { name: 'Blue', color: 0x6fb2ff },
     mattered: { name: 'Matte red', color: 0xd8463a, matte: true }, panda: { name: 'Panda', color: 0xffffff, panda: true },
+    gold: { name: 'Gold', color: 0xe8c04a, earn: true }, midnight: { name: 'Midnight', color: 0x2a2d36, earn: true }, pearl: { name: 'Pearl', color: 0xf3ecdc, earn: true },
   },
   // looks only: the physics always uses a regulation ball
   ballSizes: { normal: { name: 'Regulation', size: 1 }, big: { name: 'Big (2x)', size: 2 }, huge: { name: 'Huge (3.5x)', size: 3.5 }, beach: { name: 'Beach ball (6x)', size: 6 } },
   ballLines: Object.assign({ none: { name: 'No line' } }, PALETTE),
-  trails: Object.assign({ player: { name: 'My colour' } }, PALETTE),
+  trails: Object.assign({ player: { name: 'My colour' } }, PALETTE, EARNED),
   // ---- older looks (the simple far-away clubs and the range) ----
   clubHeads: {
     classic: { name: 'Classic', wood: 0x22262d, fairwayWood: 0x2c3e5a, face: 0xb8bec7, iron: 0xd7dde3, cavity: 0x8a96a3, putter: 0x9aa1aa, putterBack: 0x3a3f47, accent: 0xe8412c },
@@ -118,11 +121,11 @@ export function sanitizeLook(look) {
 // A random look (the Locker room's Randomise)
 export function randomLook(rnd = Math.random) {
   const out = {};
-  for (const [k, list] of Object.entries(LISTS)) { const ids = Object.keys(COSMETICS[list]); out[k] = ids[Math.floor(rnd() * ids.length)]; }
+  for (const [k, list] of Object.entries(LISTS)) { const ids = Object.keys(COSMETICS[list]).filter(id => !COSMETICS[list][id].earn); out[k] = ids[Math.floor(rnd() * ids.length)]; } // (never an item still to be earned)
   out.plate = ''; return out;
 }
 // The choices for one look id, as [id, name] (the Locker room's tiles)
-export const choicesFor = k => Object.entries(COSMETICS[LISTS[k]]).map(([id, v]) => [id, v.name, v.color]);
+export const choicesFor = k => Object.entries(COSMETICS[LISTS[k]]).map(([id, v]) => [id, v.name, v.color, v.earn ? `${LISTS[k]}:${id}` : null]); // (the 4th: the item to earn, if it has to be)
 
 // Bags and carts given out by player number when nobody chose (easy to tell apart in local play)
 const BAG_BY_PLAYER = [['navy', 'white'], ['white', 'red'], ['green', 'stone'], ['black', 'yellow']], CART_BY_PLAYER = [['white', 'green'], ['green', 'white'], ['red', 'black'], ['sky', 'white']];

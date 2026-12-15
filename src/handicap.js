@@ -80,13 +80,14 @@ export function combineNines(a, b) {
   return differential(a.adjusted + b.adjusted, a.rating + b.rating, (a.slope + b.slope) / 2);
 }
 // Which rounds count: individual stroke play, Stableford or match play (Tour too), 9 or 18 holes, finished,
-// and no power-ups (VOLT on). Team formats, closest to the pin, skins? (skins is individual stroke play: it counts).
+// and no power-ups (a VOLT drunk: it changes distances; VOLT just being allowed doesn't matter). Team formats and
+// closest to the pin don't count; skins is individual stroke play, so it does.
 export function roundCounts(r) {
   if (!r || !r.complete) return { ok: false, why: 'not finished' };
   if (r.format && r.format !== 'individual') return { ok: false, why: 'team format' };
   if (r.mode === 'ctp') return { ok: false, why: 'closest to the pin' };
   if (r.holes !== 9 && r.holes !== 18) return { ok: false, why: 'not 9 or 18 holes' };
-  if (r.volt && r.volt !== 'off') return { ok: false, why: 'not counted (power-ups)' };
+  if (r.volts > 0) return { ok: false, why: 'not counted (power-ups)' };
   return { ok: true };
 }
 // All a player's differentials from their rounds (oldest first), pairing nine-hole rounds in order.

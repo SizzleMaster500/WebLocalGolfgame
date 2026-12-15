@@ -16,6 +16,8 @@ import { openingLines, SPEAKERS, EVENT } from './commentary.js';
 import { freeSpot } from './collide.js';
 import { courseOf, altitudeNote, courseRate, setupHoles } from './courses.js';
 import * as TM from './teams.js';
+import * as TS from './tourStats.js';
+import * as PR from '../profiles.js';
 import { NEAR_BALL, ORD, $ } from './playShared.js';
 import { tipsRoundStarted } from '../tutorial.js';
 
@@ -37,6 +39,13 @@ export function installTurns(X) {
   // handicap strokes for the round, worked out once (the setup's players carry their handicap index)
   function roundExtras(R) {
     if (R.setup.handicaps) R.hcp = TM.roundStrokes(R.setup, R.setup.players, setupHoles(R.setup), courseRate(R.setup));
+    // Tour Match Play: each player's Tour summary (a guest's own came with them from their computer), and the
+    // head-to-head line from this computer (the host's), so every screen shows the same numbers on TV
+    if (R.setup.mode === 'tour') {
+      const ms = PR.tourMatches(), names = R.players.map(p => p.name);
+      R.players.forEach((rp, i) => { if (!rp.tour) rp.tour = TS.summary(ms, rp.name, names.length === 2 ? names[1 - i] : null); });
+      R.tvMeet = names.length === 2 ? TS.meetingsLine(ms, names[0], names[1]) : '';
+    }
     return R;
   }
   function start(setup) {
@@ -59,6 +68,7 @@ export function installTurns(X) {
     if (C.active) teardownHole();
     disposePlayers();
     C.active = true; game.mode = 'course';
+    C.rec = {}; C.tourNotes = {}; // the stats records (statsRec.js) start again (a resumed round finds its saved one)
     E.showRange(false); $('hud').classList.remove('hidden'); $('coursePanels').classList.remove('hidden');
     game.started = true;
     buildPlayers();
@@ -192,6 +202,7 @@ export function installTurns(X) {
   }
   // The TV opening on the first tee of a Tour match (about 11 s, any key skips it): high over the
   // hole, then the commentators in their booth, then the players on the tee, with captions.
+  const hashStr = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
   function startOpening(banner) {
     const R = C.R, names = R.players.map(p => p.name), W = C.world, ws = Math.hypot(game.wind.x, game.wind.z);
     const wind = settings.units === 'metres' ? `${ws.toFixed(1)} m/s` : `${Math.round(ws * 2.237)} mph`;
@@ -202,10 +213,13 @@ export function installTurns(X) {
       [1.0, () => TV.say(lines[0], 4200)],
       [4.6, () => TV.caption('In the commentary box', SPEAKERS.join(' & '), 3200)],
       [5.4, () => TV.say(lines[1], 4200)],
-      [8.0, () => TV.caption(`${RS.baseHoleCount(R)} holes · Match Play`, names.join(' vs '), 2200)],
+      [8.0, () => TV.caption(`${RS.baseHoleCount(R)} holes · Match Play`, R.players.map(p => { const t = p.tour && p.tour.w + p.tour.l ? ` (${p.tour.w}-${p.tour.l})` : ''; return `${p.name}${t}`; }).join(' vs '), 2200)],
       [10.0, () => TV.caption('Weather', weather, 2000)],
     ];
-    if (lines[2]) cues.push([9.6, () => TV.say(lines[2], 2600)]);
+    // the Tour numbers: who has won their last meetings, or something about a player's record
+    const facts = [R.tvMeet ? R.tvMeet + '.' : '', ...R.players.flatMap(p => TS.factLines(p.name, p.tour))].filter(Boolean);
+    if (facts.length) cues.push([9.6, () => TV.say(facts[Math.abs(hashStr(R.id || names.join())) % facts.length], 2600)]);
+    else if (lines[2]) cues.push([9.6, () => TV.say(lines[2], 2600)]);
     CU.showBanner('<div class="bk">Click or press any key to skip</div>');
     C.fly = { t: 0, dur: 12, open: { banner, cues, booth: C.crowd && C.crowd.plan && C.crowd.plan.booth,
       clock: C.crowd && C.crowd.clocks && C.crowd.clocks.find(c => c.at === 'tee'), shot: -1 } };

@@ -7,15 +7,19 @@ import { SHORT_NINE, SHORT_NINE_NAME, SHORT_NINE_TEES, SHORT_NINE_CTP } from './
 import { PLATEAU, PLATEAU_NAME, PLATEAU_TEES, PLATEAU_ALTITUDE } from './plateau.js';
 import { altitudeCarry, clubById } from '../physics.js';
 
+// ratings: each tee's course rating and slope (npm run ratings works them out with the robot golfer; see README);
 // tourTee: the tees Tour Match Play uses; walkOnly: no carts; crowdScale: the Tour crowd's size;
 // ctpHoles: the closest-to-the-pin holes (the side contest, and the holes of the challenge)
 export const COURSES = [
   { id: 'ff', name: COURSE_NAME, holes: HOLES, par: 72, theme: 'parkland', altitude: 0, teeNames: TEE_NAMES, tourTee: 'championship',
-    ctpHoles: HOLES.filter(h => h.par === 3).map(h => h.n) },
+    ctpHoles: HOLES.filter(h => h.par === 3).map(h => h.n),
+    ratings: { forward: { rating: 67.9, slope: 91 }, middle: { rating: 71.4, slope: 98 }, back: { rating: 72.5, slope: 106 }, championship: { rating: 73.8, slope: 106 } } },
   { id: 'sn', name: SHORT_NINE_NAME, holes: SHORT_NINE, par: 27, theme: 'parkland', altitude: 0, teeNames: SHORT_NINE_TEES, tourTee: 'back',
-    walkOnly: true, crowdScale: 0.5, ctpHoles: SHORT_NINE_CTP },
+    walkOnly: true, crowdScale: 0.5, ctpHoles: SHORT_NINE_CTP,
+    ratings: { forward: { rating: 26.5, slope: 90 }, middle: { rating: 27.3, slope: 91 }, back: { rating: 28.2, slope: 91 } } }, // (nine holes: a nine-hole rating, the slope on the usual scale)
   { id: 'lp', name: PLATEAU_NAME, holes: PLATEAU, par: 71, theme: 'alpine', altitude: PLATEAU_ALTITUDE, teeNames: PLATEAU_TEES, tourTee: 'championship',
-    ctpHoles: PLATEAU.filter(h => h.par === 3).map(h => h.n) },
+    ctpHoles: PLATEAU.filter(h => h.par === 3).map(h => h.n),
+    ratings: { forward: { rating: 70.5, slope: 128 }, middle: { rating: 72.0, slope: 149 }, back: { rating: 75.3, slope: 149 }, championship: { rating: 76.8, slope: 149 } } },
 ];
 export const DEFAULT_COURSE = 'ff';
 

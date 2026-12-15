@@ -265,7 +265,7 @@ export class Golfer {
     // colours come from the player's look (cosmetics.js); shirt / trousers / cap can be overridden
     this.look = opts.look || resolveLook({ color: opts.shirt });
     this.noCap = !!opts.noCap; // bare-headed (the commentators), with hair on top
-    const suit = opts.suit || null; // { shirt, tie }: a suit jacket (the look's shirt colour), shirt and tie
+    const suit = opts.suit || (this.look.shirtPattern === 'blazer' ? { shirt: 0xf4f4f0, tie: 0x24304f } : null); // { shirt, tie }: a suit jacket (the look's shirt colour), shirt and tie; the champion's blazer (earned) is one too
     this.mats = {
       shirt: mat(opts.shirt || this.look.shirt), trousers: mat(opts.trousers || this.look.trousers), skin: mat(SKIN),
       shoe: mat(this.look.shoe || 0xf7f7f2), shoeTrim: mat(this.look.shoeTrim || 0x2a2f3a), sole: mat(0xc9ccd0), cap: mat(opts.cap || this.look.cap), glove: mat(0xffffff), hair: mat(0x4a3322),

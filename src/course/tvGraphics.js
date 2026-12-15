@@ -12,6 +12,7 @@
 // Scores and the match come from shownR() (held back until results show, as everywhere). The option
 // "TV graphics": On; Minimal (the score bug and the tracer); Replays only (the score bug and the lower
 // third in replays and the opening, nothing during play).
+import { summaryLine } from './tourStats.js';
 import * as THREE from 'three';
 import { settings } from '../settings.js';
 import { fmtDist, fmtShort } from '../units.js';
@@ -115,7 +116,7 @@ export function installTvGraphics(X) {
   // ---------- the lower third ----------
   // name, shot, distance to the pin, lie, club and a stat; top: the short card at the top of the screen
   function showLowerThird({ pid, name, color, no, dist, lie, club, holeIdx }, top, ms = LT_MS) {
-    const stat = statLine(C.tvStats, pid, { hole: holeIdx, lie }, m => fmtDist(m, { round: true }));
+    const rp = C.R && C.R.players[pid], stat = statLine(C.tvStats, pid, { hole: holeIdx, lie }, m => fmtDist(m, { round: true })) || (rp && C.R.setup.mode === 'tour' ? summaryLine(rp.tour) : ''); // (or their Tour record)
     lt.innerHTML = `<div class="ltName"><span class="ltBar" style="background:${color}"></span>${esc(name)}</div>
       <div class="ltLine">Shot ${no} &middot; ${fmtDist(dist, { round: true })} to the pin &middot; ${esc(LIE[lie] || lie)}${club ? ` &middot; ${esc(club.name)}` : ''}</div>
       ${stat && !top ? `<div class="ltStat">${esc(stat)}</div>` : ''}`;

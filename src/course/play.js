@@ -31,6 +31,7 @@ import { installEmotes } from './emotes.js';
 import { installNet } from './courseNet.js';
 import { installShots } from './shots.js';
 import { installTeamPlay } from './teamPlay.js';
+import { installStatsRec } from './statsRec.js';
 import { installCtp } from './ctpPlay.js';
 import { installReplays } from './replays.js';
 import { installTourFrame } from './tourFrame.js';
@@ -74,7 +75,7 @@ export function createCourse(E) {
 
   // ---------- the parts (in this order: a part can use the values of the parts before it) ----------
   const X = { E, C, game, save, clearHostSave, loadHostSave, pubR, loadSaved, clearSave, frame, camera };
-  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installTeamPlay(X); installReplays(X); installCtp(X); installTourFrame(X); installTvGraphics(X); installHud(X); installTurns(X); installInput(X);
+  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installTeamPlay(X); installStatsRec(X); installReplays(X); installCtp(X); installTourFrame(X); installTvGraphics(X); installHud(X); installTurns(X); installInput(X);
   const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, ctpFrame, chargeOf, commit,
     concedeHoleAsk, crowdFrame, ctlP, curP, drawMap, drunkLevel, emoteFrame, endFlyover, endRound, escape, fixGame, flyCamera, focus, followCamera,
     hints, holdSlack, joinOnline, keydown, keyup, knockOK, knockdown, leaveOnline, lockerAllowed, lodShadows, mine, mousedown, moveState, myTurn,

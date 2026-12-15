@@ -1,5 +1,7 @@
 // main.js: starts the game, runs the shot engine (aim, address, swing, flight) shared by the
 // driving range and the course, and runs the driving range. The course round is in course/play.js.
+import * as PR from './profiles.js';
+import * as ACH from './achievements.js';
 import * as CM from './render/clubModels.js';
 import { openLocker, lockerRender } from './lockerRoom.js';
 import { resolveLook } from './cosmetics.js';
@@ -435,6 +437,7 @@ function endShot() {
   if (game.mode === 'course') { course.onShotEnd(r); refreshHints(); return; }
   if (game.short) { const h = sg.holeTarget(); tut.onShot({ carry: r.carry, land: r.land || r.end, putter: !!c.putter, spin: r.spin, holed: !!r.holed, toHole: Math.hypot(r.end.x - h.x, r.end.z - h.z) }); sg.onShotEnd(r); return; }
   tut.onShot({ carry: r.carry, land: r.land || r.end, putter: !!c.putter, spin: r.spin, holed: !!r.holed, toHole: Infinity });
+  if (!tut.active) { const p = PR.ensureProfile(settings.name, { color: settings.color }); if (p) for (const id of ACH.rangeBall(p.id)) UI.achievementBanner(ACH.byId(id)); } // Range Rat counts real range balls (not the tutorial's)
   if (!c.putter) {
     game.shots.push({ carry: Math.max(0, land.along), side: land.side, total: Math.max(0, fin.along), tside: fin.side, color: clubColor(c.id), club: c.id });
     if (game.shots.length > 10) game.shots.shift();

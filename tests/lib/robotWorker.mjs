@@ -4,6 +4,6 @@ import { buildHoleWorld } from '../../src/course/hole.js';
 import { courseById } from '../../src/course/courses.js';
 import { playRounds } from './robot.mjs';
 
-const { course, rounds, seed, first } = workerData;
+const { course, rounds, seed, first, tee = 'championship', skill = null } = workerData;
 const worlds = courseById(course).holes.map(def => buildHoleWorld(def, { pin: 0 }));
-parentPort.postMessage(playRounds(worlds, rounds, seed, 'championship', first));
+parentPort.postMessage(playRounds(worlds, rounds, seed, tee, first, skill));

@@ -1,6 +1,8 @@
 // lobby.js: the online screens. Host a game (choose the round, get a link to send), or join one
 // from a link (enter your name and colour), then wait in the lobby until the host tees off.
 import * as TM from '../course/teams.js';
+import * as PR from '../profiles.js';
+import * as TS from '../course/tourStats.js';
 import { settings, setSetting } from '../settings.js';
 import { $, ov, esc, toast, SHIRT_COLORS, PLAYER_COLORS } from '../ui.js';
 import { Net, newRoomCode, joinLink, codeFromLink } from './net.js';
@@ -74,7 +76,7 @@ export function createLobby(course, back) {
         try { code = newRoomCode(); net.close(); net = new Net(); await net.host(code); } catch (e2) { ov(`<h2>Could not start an online game</h2><p>${esc(e2.message)}</p><p><button class="secondary" id="eBack">Back</button></p>`); $('eBack').onclick = menu; return; }
       }
       const tour = setup.mode === 'tour';
-      const players = [{ name: me.name, color: me.color, handed: me.handed, owner: net.id, look: me.look || settings.look }];
+      const players = [{ name: me.name, color: me.color, handed: me.handed, owner: net.id, look: me.look || settings.look, index: PR.indexFor(me.name), tour: TS.summary(PR.tourMatches(), me.name) }];
       // team formats: the host puts the players in teams here, once they've joined (4: 2 v 2; 6: 3 v 3 or three teams of 2)
       const teamsOn = TM.isTeamFormat(setup); let assign = [], shape = 0;
       const shapes = () => TM.teamShapes(players.length), nTeams = () => (shapes()[shape] || shapes()[0] || { teams: 2 }).teams;
@@ -109,7 +111,8 @@ export function createLobby(course, back) {
         if (players.some(p => p.color === color)) color = PLAYER_COLORS.concat(SHIRT_COLORS).find(c => !players.some(p => p.color === c));
         const back = m.token && players.find(p => p.token === m.token);
         if (back) { back.owner = from; net.send('lobby', { players: players.map(strip) }); render(); return; } // the same guest again (a refresh)
-        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null, look: sanitizeLook(m.look) });
+        players.push({ name, color, handed: m.handed === 'left' ? 'left' : 'right', owner: from, token: m.token ? String(m.token).slice(0, 40) : null, look: sanitizeLook(m.look),
+          index: Number.isFinite(m.index) ? Math.max(-10, Math.min(54, m.index)) : null, tour: m.tour && typeof m.tour === 'object' ? { w: +m.tour.w || 0, l: +m.tour.l || 0, h: +m.tour.h || 0, oom: +m.tour.oom || null, pts: +m.tour.pts || 0, sdW: +m.tour.sdW || 0, sdL: +m.tour.sdL || 0, cb: +m.tour.cb || 0 } : null }); // (their handicap and Tour record, from their own computer)
         toast(`<b>${esc(name)}</b> joined`); net.send('lobby', { players: players.map(strip) }); render();
       });
       net.on('peer-left', (m, from) => {
@@ -159,7 +162,7 @@ export function createLobby(course, back) {
       net.on('cancel', () => { ov('<h2>The host cancelled the game</h2><p><button class="secondary" id="eBack">Back</button></p>'); $('eBack').onclick = () => { leave(); back(); }; leave(); });
       net.on('starting', () => ov('<h2>Teeing off&hellip;</h2>'));
       course.joinOnline(net, () => { leave(); back(); }, () => net.send('hello', hello));
-      const hello = { name: me.name, color: me.color, handed: me.handed, token: tokenFor(code), look: settings.look };
+      const hello = { name: me.name, color: me.color, handed: me.handed, token: tokenFor(code), look: settings.look, index: PR.indexFor(me.name), tour: TS.summary(PR.tourMatches(), me.name) }; // (handicap and Tour record from this computer)
       net.send('hello', hello);
       wait();
     }

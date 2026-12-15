@@ -44,7 +44,7 @@ export function installNet(X) {
     prepSetup(setup);
     UI.closeOv();
     C.R = { v: 1, online: true, setup, holeIdx: 0, pins: CU.roundHoleNums({ setup }).map(() => Math.floor(Math.random() * 3)), order: setup.players.map((_, i) => i), lastScores: null, cheeky: settings.cheekyEmotes !== false, knock: settings.cartKnock !== false,
-      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, look: sanitizeLook(p.look), card: {}, picked: {} })), hole: null };
+      players: setup.players.map(p => ({ name: p.name, color: p.color, handed: p.handed, owner: p.owner, token: p.token || null, look: sanitizeLook(p.look), index: p.index ?? null, tour: p.tour || null, card: {}, picked: {} })), hole: null };
     if (setup.mode === 'tour') { C.R.match = RS.newMatch(); C.R.id = String(Date.now()) + Math.floor(Math.random() * 1e6); }
     X.roundExtras(C.R);
     C.H = null; C.shown = {};
@@ -123,6 +123,7 @@ export function installNet(X) {
     net.on('ping', (m, from) => { if (net.isHost) net.sendTo(from, 'pong', { ts: m.ts }); });
     net.on('pong', m => { C.ping = Date.now() - m.ts; });
     net.on('emote', m => showEmote(m.pid, m.e));
+    net.on('ach', m => X.achToast(m)); // a friend unlocked an achievement (statsRec.js)
     net.on('cfg', m => { if (!net.isHost && C.R) { C.R.cheeky = m.cheeky; C.R.knock = m.knock; } });
     net.on('knockdown', m => knockdown(m.pid, m.by, m.imp, false));
     net.on('voltGrab', m => voltGrabbed(m));

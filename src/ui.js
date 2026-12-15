@@ -38,6 +38,7 @@ export function showTitle(actions) {
     <button class="${actions.resume ? 'secondary' : 'primary'}" id="mCourse">Play a round <span>&#x26F3;</span></button>
     <button class="secondary" id="mOnline">Play online <span>&#x1F310;</span></button>
     <button class="secondary" id="mLocker">Locker room <span>&#x1F455;</span></button>
+    <button class="secondary" id="mStats">Stats <span>&#x1F4CA;</span></button>
     <button class="secondary" id="mOptions">Options and player</button>
     <button class="secondary" id="mHelp">How to play</button>
     ${actions.tutorial ? '<button class="secondary" id="mTutorial">Tutorial <span>&#x1F393;</span></button>' : ''}
@@ -50,6 +51,7 @@ export function showTitle(actions) {
   if (actions.online) $('mOnline').onclick = actions.online;
   $('mOptions').onclick = () => showOptions(() => showTitle(actions));
   if ($('mLocker')) $('mLocker').onclick = actions.locker || (() => {});
+  $('mStats').onclick = () => import('./statsUI.js').then(m => m.showStats(() => showTitle(actions)));
   $('mHelp').onclick = () => showHelp(() => showTitle(actions));
   if ($('mTutorial')) $('mTutorial').onclick = actions.tutorial;
   if ($('mTutStart')) $('mTutStart').onclick = actions.tutorial;
@@ -74,6 +76,7 @@ export function showOptions(back) {
   <label><span>Name</span><input type="text" id="oName" maxlength="14" value="${esc(settings.name)}"></label>
   <label><span>Shirt colour</span><span class="swatches" id="oColors">${SHIRT_COLORS.map(c => `<button type="button" class="swatch ${c === settings.color ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="colour ${c}"></button>`).join('')}</span></label>
   <label><span>Plays</span>${seg('oHand', settings.handed, [['right', 'Right-handed'], ['left', 'Left-handed']])}</label>
+  <p><button type="button" class="secondary small" id="oPlayers">Players on this computer: stats, export and import</button></p>
   <h3>Game</h3>
   <div class="cols">
   <label><span>Mouse</span>${seg('oInput', settings.swingInput, [['live', 'Moves the club'], ['click', 'Click to swing']])}</label>
@@ -96,6 +99,7 @@ export function showOptions(back) {
   <label><span>Watch other players' shots (online)</span>${seg('oWatch', settings.watchShots, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Cheeky emotes (online: the host decides)</span>${seg('oCheeky', settings.cheekyEmotes, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Control hints (bottom bar)</span>${seg('oHints', settings.controlHints, [['full', 'Full'], ['compact', 'Compact'], ['off', 'Off']])}</label>
+  <label><span>Show net scores (with handicaps)</span>${seg('oNet', settings.netScores !== false, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Beginner tips (your first 3 rounds)</span>${seg('oTips', settings.tips !== false, [['true', 'On'], ['false', 'Off']])}</label>
   <label><span>Drunk screen effects</span>${seg('oDrunk', settings.drunkFx, [['on', 'On'], ['subtle', 'Subtle'], ['off', 'Off']])}</label>
   <label><span>Cart knockdowns (online: the host decides)</span>${seg('oKnock', settings.cartKnock, [['true', 'On'], ['false', 'Off']])}</label>
@@ -111,7 +115,8 @@ export function showOptions(back) {
   });
   for (const [id, key] of [['oCrowdVol', 'crowdVolume'], ['oAmbVol', 'ambienceVolume']]) $(id).oninput = e => { $(id + 'V').textContent = e.target.value + '%'; setSetting(key, +e.target.value); };
   bindSeg('oHand', 'handed'); bindSeg('oSwing', 'swingStyle'); bindSeg('oInput', 'swingInput'); bindSeg('oSens', 'swingSens'); bindSeg('oUnits', 'units'); bindSeg('oQuality', 'quality');
-  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oReplay', 'autoReplays'); bindSeg('oTvg', 'tvGraphics'); bindSeg('oHints', 'controlHints'); bindSeg('oTips', 'tips', v => v === 'true');
+  bindSeg('oSound', 'sound', v => v === 'true'); bindSeg('oWind', 'wind', v => v === 'true'); bindSeg('oFps', 'showFps', v => v === 'true'); bindSeg('oFollow', 'followBall', v => v === 'true'); bindSeg('oWatch', 'watchShots', v => v === 'true'); bindSeg('oGreen', 'greenRead'); bindSeg('oCheeky', 'cheekyEmotes', v => v === 'true'); bindSeg('oKnock', 'cartKnock', v => v === 'true'); bindSeg('oDrunk', 'drunkFx'); bindSeg('oCrowd', 'crowd'); bindSeg('oCaddy', 'caddyAdvice'); bindSeg('oVoice', 'commentaryVoice', v => v === 'true'); bindSeg('oReplay', 'autoReplays'); bindSeg('oTvg', 'tvGraphics'); bindSeg('oHints', 'controlHints'); bindSeg('oTips', 'tips', v => v === 'true'); bindSeg('oNet', 'netScores', v => v === 'true');
+  $('oPlayers').onclick = () => import('./statsUI.js').then(m => m.showPlayers(() => showOptions(back)));
   const bagMsg = () => {
     const ids = [...$('oBag').querySelectorAll('input:checked')].map(i => i.dataset.id);
     const n = ids.length + 1;
@@ -324,4 +329,21 @@ export function drawDispersion(shots, boardsM) {
   });
   g.fillStyle = '#fff'; g.beginPath(); g.arc(ox, oy, 3, 0, 7); g.fill();
   if (!shots.length) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('Hit some balls!', W / 2, H / 2); g.textAlign = 'left'; }
+}
+
+// ---------- achievements: a banner at the top, with a chime (several in a row wait their turn) ----------
+import { iconSVG } from './achievements.js';
+import * as SFX_ from './audio.js';
+const achQ = []; let achBusy = false;
+export function achievementBanner(a, who = '') {
+  if (!a) return; achQ.push({ a, who }); if (!achBusy) nextAch();
+}
+function nextAch() {
+  const it = achQ.shift(); if (!it) { achBusy = false; return; }
+  achBusy = true;
+  let el = $('achBanner'); if (!el) { el = document.createElement('div'); el.id = 'achBanner'; document.body.appendChild(el); }
+  el.innerHTML = `${iconSVG(it.a.icon, '#13261b')}<div><small>&#x1F3C6; Achievement${it.who ? ` &middot; ${esc(it.who)}` : ''}</small><b>${esc(it.a.name)}</b><span>${esc(it.a.desc)}</span></div>`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  try { SFX_.playTurn(); } catch (e) { /* ignore */ }
+  setTimeout(() => { el.classList.remove('show'); setTimeout(nextAch, 400); }, 3800);
 }

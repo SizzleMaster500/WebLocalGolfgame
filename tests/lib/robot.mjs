@@ -19,6 +19,8 @@ function gauss(rnd) { const u = Math.max(1e-9, rnd()), v = rnd(); return Math.sq
 // One hole. Returns { strokes, shots: [{ surf, trees, water, ob }] }.
 export function playHole(W, tee, rnd, opts = {}) {
   const cup = { x: W.cupX, z: W.cupZ }, t = W.tees[tee] || W.tees.back, max = opts.max ?? W.par + 5;
+  // the golfer's spread of mistakes (the default: the normal golfer above); skill { aim (radians), dist, putt (x the putting error) }
+  const sk = opts.skill || {}, aimSd = sk.aim ?? AIM_SD, distSd = sk.dist ?? DIST_SD, puttK = sk.putt ?? 1;
   let ball = { x: t.x, z: t.z, lie: 'tee' }, strokes = 0, teeShot = true;
   const shots = [];
   while (strokes < max) {
@@ -28,12 +30,12 @@ export function playHole(W, tee, rnd, opts = {}) {
     const club = BAG.find(c => c.id === a.club) || BAG.find(c => c.putter);
     let yaw = a.yaw, power = a.power;
     if (club.putter) {
-      yaw += gauss(rnd) * Math.atan2(0.08 + 0.015 * d, Math.max(1, d));
-      power *= 1 + gauss(rnd) * (0.3 / 5); // about 0.3 m for every 5 m
+      yaw += gauss(rnd) * Math.atan2((0.08 + 0.015 * d) * puttK, Math.max(1, d));
+      power *= 1 + gauss(rnd) * (0.3 / 5) * puttK; // about 0.3 m for every 5 m
     } else {
       const k = power < 0.8 ? 0.6 : 1; // part swings: a little less
-      yaw += gauss(rnd) * AIM_SD * k;
-      power = Math.min(1, Math.max(0.15, power * (1 + gauss(rnd) * DIST_SD * k)));
+      yaw += gauss(rnd) * aimSd * k;
+      power = Math.min(1, Math.max(0.15, power * (1 + gauss(rnd) * distSd * k)));
     }
     const y = W.height(ball.x, ball.z) + (ball.lie === 'tee' && !club.putter ? 0.025 : 0);
     const r = simulateShot(W, { x: ball.x, y, z: ball.z }, club, { power, raw: power, acc: 0, tempo: 2 }, yaw, ball.lie, { x: 0, z: 0 }, rnd);
@@ -51,7 +53,7 @@ export function playHole(W, tee, rnd, opts = {}) {
 // Rounds on a course (its built hole worlds), how many, a seed, the tee, and the number of the first round
 // (it picks the pin: the rounds go through each hole's pins in turn). Returns per hole the strokes and the
 // shots (not putts) that hit trees or finished in sand, water or out of bounds, and where the shots finished.
-export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0) {
+export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0, skill = null) {
   const rnd = mulberry32(seed);
   const per = worlds.map(W => ({ n: W.n, par: W.par, total: 0, shots: 0, trees: 0, sand: 0, water: 0, ob: 0, ends: [] }));
   const totals = [];
@@ -59,7 +61,7 @@ export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0
     let sum = 0;
     worlds.forEach((W, i) => {
       W.setPin((first + k) % W.pins.length);
-      const h = playHole(W, tee, rnd), p = per[i];
+      const h = playHole(W, tee, rnd, skill ? { skill, max: W.par + 6 } : {}), p = per[i];
       sum += h.strokes; p.total += h.strokes;
       for (const s of h.shots) { if (s.putt) continue; p.shots++; p.ends.push([s.x, s.z]); if (s.trees) p.trees++; if (s.surf === 'sand') p.sand++; if (s.surf === 'water') p.water++; if (s.surf === 'ob') p.ob++; }
     });

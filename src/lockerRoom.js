@@ -12,6 +12,11 @@ import { Ball } from './render/ball.js';
 import * as CM from './render/clubModels.js';
 import { resolveLook, sanitizeLook, randomLook, choicesFor, DEFAULT_LOOK, cleanPlate } from './cosmetics.js';
 import { $, ov, esc, closeOv } from './ui.js';
+import { tourMatches, profileByName } from './profiles.js';
+import * as ACH from './achievements.js';
+import { toast } from './ui.js';
+import { tourRecord } from './course/tourStats.js';
+import { courseById } from './course/courses.js';
 
 const TABS = [
   ['Golfer', [['shirtPattern', 'Shirt'], ['collar', 'Collar'], ['cap', 'Cap'], ['brim', 'Brim'], ['capLogo', 'Cap logo'], ['trousers', 'Trousers'], ['bottoms', 'Bottoms'], ['hairStyle', 'Hair'], ['hairColor', 'Hair colour']]],
@@ -25,9 +30,10 @@ const hex = c => '#' + c.toString(16).padStart(6, '0');
 
 export function openLocker(player, onSave, onClose) {
   let look = sanitizeLook(player.look), tab = 'Golfer', view = 'Golfer';
+  const prof = profileByName(player.name || ''); // (whose achievements unlock the items to earn)
   ov(`<div class="locker"><div class="lkLeft"><div id="lkCanvas"></div><div class="lkViews">${['Golfer', ...Object.keys(VIEWS)].map(v => `<button data-v="${v}">${v}</button>`).join('')}</div></div>
-    <div class="lkRight"><h2>Locker room <span class="small">${esc(player.name || '')}</span></h2><div class="lkTabs">${TABS.map(([t]) => `<button data-t="${t}">${t}</button>`).join('')}</div><div id="lkBody"></div>
-    <p class="small">All looks are free and play exactly the same.</p>
+    <div class="lkRight"><h2>Locker room <span class="small">${esc(player.name || '')}</span></h2><div class="lkTabs">${TABS.map(([t]) => `<button data-t="${t}">${t}</button>`).join('')}<button data-t="Trophies">Trophies</button></div><div id="lkBody"></div>
+    <p class="small">Looks play exactly the same. A few (&#x1F512;) are earned with achievements (Stats, Achievements).</p>
     <p class="lkBtns"><button class="primary" id="lkSave">Save</button><button class="secondary" id="lkRandom">Randomise</button><button class="secondary" id="lkReset">Reset</button><button class="secondary" id="lkCancel">Cancel</button></p></div></div>`);
   $('ovBox').classList.add('wide', 'lockerBox');
 
@@ -73,14 +79,17 @@ export function openLocker(player, onSave, onClose) {
 
   // ---- the choices ----
   function body() {
+    if (tab === 'Trophies') { $('lkBody').innerHTML = cabinet(player.name); document.querySelectorAll('.lkTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab)); return; }
     const [, items] = TABS.find(([t]) => t === tab);
     $('lkBody').innerHTML = items.map(([k, label]) => {
       if (k === 'plate') return `<div class="lkRow"><span>${label}</span><input type="text" id="lkPlate" maxlength="8" placeholder="${esc(cleanPlate(player.name || ''))}" value="${esc(look.plate || '')}"></div>`;
-      return `<div class="lkRow"><span>${label}</span><span class="lkTiles">${choicesFor(k).map(([id, name, c]) => c != null
-        ? `<button class="lkSw ${look[k] === id ? 'on' : ''}" data-k="${k}" data-id="${id}" title="${esc(name)}" style="background:${hex(c)}"></button>`
-        : `<button class="lkTile ${look[k] === id ? 'on' : ''}" data-k="${k}" data-id="${id}">${esc(name)}</button>`).join('')}</span></div>`;
+      // items to earn (achievements.js) stay locked until this player has the achievement; what they have stays theirs
+      const lock = item => (item && !ACH.itemUnlocked(prof && prof.id, item) && look[k] !== item.split(':')[1] ? ACH.unlockFor(item) : null);
+      return `<div class="lkRow"><span>${label}</span><span class="lkTiles">${choicesFor(k).map(([id, name, c, item]) => { const l = lock(item), t = l ? `${esc(name)}: earn it with the ${esc(l.secret ? 'secret' : l.name)} achievement` : esc(name); return c != null
+        ? `<button class="lkSw ${look[k] === id ? 'on' : ''} ${l ? 'locked' : ''}" data-k="${k}" data-id="${id}" ${l ? `data-lock="${esc(l.secret ? 'a secret achievement' : l.name)}"` : ''} title="${t}" style="background:${hex(c)}"></button>`
+        : `<button class="lkTile ${look[k] === id ? 'on' : ''} ${l ? 'locked' : ''}" data-k="${k}" data-id="${id}" ${l ? `data-lock="${esc(l.secret ? 'a secret achievement' : l.name)}"` : ''} title="${t}">${esc(name)}</button>`; }).join('')}</span></div>`;
     }).join('');
-    $('lkBody').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { look[b.dataset.k] = b.dataset.id; changed(); });
+    $('lkBody').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (b.dataset.lock) { toast(`&#x1F512; Earn it: <b>${esc(b.dataset.lock)}</b> (see Stats, Achievements)`, 2400); return; } look[b.dataset.k] = b.dataset.id; changed(); });
     const plate = $('lkPlate'); if (plate) plate.oninput = () => { look.plate = cleanPlate(plate.value); plate.value = look.plate; changed(false); };
     document.querySelectorAll('.lkTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
     document.querySelectorAll('.lkViews button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
@@ -99,3 +108,11 @@ export function openLocker(player, onSave, onClose) {
 let current = null;
 export function lockerRender(renderer) { if (!current) return false; renderer.clear(); current(renderer); return true; }
 export const lockerOpen = () => !!current;
+
+// The trophy cabinet: a shelf with a small trophy for each Tour Match Play title won (on this computer)
+const cupSVG = `<svg viewBox="0 0 40 52" width="40" height="52"><path d="M10 4h20v10c0 8-4 13-10 14C14 27 10 22 10 14z" fill="#f2c230" stroke="#a87b12"/><path d="M10 7H4c0 7 3 10 7 10M30 7h6c0 7-3 10-7 10" fill="none" stroke="#a87b12" stroke-width="2"/><rect x="18" y="28" width="4" height="10" fill="#d9a821"/><rect x="11" y="38" width="18" height="5" rx="1" fill="#6b4a2a"/><rect x="9" y="43" width="22" height="6" rx="1" fill="#4a321c"/></svg>`;
+function cabinet(name) {
+  const t = tourRecord(tourMatches(), name).trophies;
+  if (!t.length) return '<p>The trophy cabinet is empty. Win a <b>Tour Match Play</b> match and its trophy goes on the shelf here.</p>';
+  return `<div class="cabinet">${t.slice().reverse().map(x => `<div class="trophy" title="${esc(x.margin)}">${cupSVG}<b>${esc(courseById(x.course).name)}</b><span>${new Date(x.date).toLocaleDateString()}</span><span>v ${esc(x.opp)}, ${esc(x.margin)}</span></div>`).join('')}</div><p class="small">${t.length} title${t.length > 1 ? 's' : ''}</p>`;
+}

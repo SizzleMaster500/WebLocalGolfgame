@@ -21,12 +21,13 @@ export function stablefordPoints(strokes, par, pickedUp = false) {
   return Math.max(0, 2 + par - strokes);
 }
 // holes: [{ n, par }] in the order played; card: { [n]: strokes } ; picked: { [n]: true }
-export function totals(card, holes, picked = {}) {
+// strokes (optional): handicap strokes on each hole { n: strokes }: Stableford points are then net
+export function totals(card, holes, picked = {}, strokes = null) {
   let out = 0, inn = 0, parPlayed = 0, played = 0, points = 0;
   for (const h of holes) {
     const s = card[h.n]; if (s == null) continue;
     if (h.n <= 9) out += s; else inn += s;
-    parPlayed += h.par; played++; points += stablefordPoints(s, h.par, picked[h.n]);
+    parPlayed += h.par; played++; points += stablefordPoints(s - ((strokes && strokes[h.n]) || 0), h.par, picked[h.n]);
   }
   return { out, in: inn, total: out + inn, toPar: out + inn - parPlayed, played, points };
 }

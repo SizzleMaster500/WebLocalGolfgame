@@ -7,6 +7,7 @@ import * as THREE from 'three';
 export const LOGO_COLORS = {
   dark: { ring: '#1d5a35', ground: '#f4efe0', green: '#5fae4a', flag: '#ffd23f', text: '#f4efe0', pole: '#1d3b2a' },  // on light cloth
   light: { ring: '#f4efe0', ground: '#1d5a35', green: '#7cc85f', flag: '#ffd23f', text: '#1d5a35', pole: '#f4efe0' }, // on dark cloth
+  crest: { ring: '#c99a22', ground: '#13261b', green: '#5fae4a', flag: '#ffd23f', text: '#ffe9a8', pole: '#ffe9a8' },  // the gold crest (earned: Break 90)
 };
 
 export function logoSVG(scheme = 'dark') {

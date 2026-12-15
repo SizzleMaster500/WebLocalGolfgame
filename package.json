@@ -9,7 +9,8 @@
     "test:slow": "node --test tests/slow/*.mjs",
     "test:all": "node --test tests/*.mjs tests/slow/*.mjs",
     "smoke": "node tests/smoke/smoke.mjs",
-    "serve": "python3 -m http.server 8000"
+    "serve": "python3 -m http.server 8000",
+    "ratings": "node tests/lib/ratings.mjs"
   },
   "devDependencies": {
     "playwright": "^1.49.0"

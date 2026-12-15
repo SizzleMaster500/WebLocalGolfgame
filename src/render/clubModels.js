@@ -38,6 +38,7 @@ export const FINISHES = {
   black:  { name: 'Black', color: 0x2b2d31, metalness: 0.85, roughness: 0.32 },
   copper: { name: 'Copper', color: 0xb87344, metalness: 1, roughness: 0.3 },
   gold:   { name: 'Gold', color: 0xd9b24a, metalness: 1, roughness: 0.22 },
+  champion: { name: 'Champion gold', color: 0xffcf3a, metalness: 1, roughness: 0.08 }, // (earned: Long Putt)
 };
 const metal = f => { const F = FINISHES[f] || FINISHES.chrome; return std(`metal:${f}`, { color: F.color, metalness: F.metalness, roughness: F.roughness }); };
 const paint = (hex, key = 'paint') => std(`${key}:${hex}`, { color: hex, metalness: 0.05, roughness: 0.4 });

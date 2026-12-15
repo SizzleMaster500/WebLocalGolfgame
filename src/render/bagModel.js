@@ -268,6 +268,7 @@ function buildDetail(type, S, B, look, mats, ids, opts) {
   if (B.pattern === 'band') add(bandGeo(type, S.h * 0.8, S.h * 0.9), mats.trim);
   else if (B.pattern === 'stripes') for (let i = 0; i < 3; i++) add(bandGeo(type, 0.3 + i * 0.12, 0.33 + i * 0.12), mats.trim);
   else if (B.pattern === 'twotone') add(bandGeo(type, S.h * 0.5, S.h * 0.97), mats.trim);
+  else if (B.pattern === 'tour') { add(bandGeo(type, S.h * 0.82, S.h * 0.97), mats.trim); for (let i = 0; i < 2; i++) add(bandGeo(type, S.h * (0.66 + i * 0.07), S.h * (0.69 + i * 0.07)), mats.trim); } // tour stripes (earned: Break 70)
   add(bandGeo(type, S.h * 0.965, S.h * 0.985, 18), mats.dark, 0, 0, 0, 0, false); // piping under the cuff
   add(cuffGeo(type, 18), mats.cuff);
   add(dividerGeo(type), mats.cuff);

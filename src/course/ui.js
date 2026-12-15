@@ -11,6 +11,8 @@ import { VOLT_CHOICES, voltSetting } from './volt.js';
 import { isTour, matchNow } from './roundState.js';
 import { standings, bestBall } from './ctp.js';
 import * as TM from './teams.js';
+import * as PR from '../profiles.js';
+import { indexText } from '../handicap.js';
 
 // The fixed rules of a mode. Tour Match Play: match play from the course's tour tees (the championship
 // tees; the back tees on the Short Nine), no carts, drinks or mulligans. Closest to the pin: tee shots
@@ -68,7 +70,8 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     const rows = S.players.slice(0, S.count).map((p, i) => `
       <div class="pRow">
         <span class="pNum" style="background:${p.color}">${i + 1}</span>
-        <input type="text" maxlength="14" data-i="${i}" class="pName" value="${esc(p.name)}">
+        <input type="text" maxlength="14" data-i="${i}" class="pName" value="${esc(p.name)}" list="profileNames" autocomplete="off">
+        <span class="pHcp small" title="Handicap index (from this player's rounds on this computer)">${opts.online && i > 0 ? '' : `HCP ${indexText(PR.indexFor(p.name))}`}</span>
         <span class="swatches small">${SHIRT_COLORS.map(c => `<button type="button" class="swatch ${c === p.color ? 'on' : ''}" data-i="${i}" data-c="${c}" style="background:${c}" aria-label="colour"></button>`).join('')}</span>
         ${seg('pHand' + i, p.handed, [['right', 'R'], ['left', 'L']])}
         <button type="button" class="secondary lookBtn" data-i="${i}" title="Choose this player's clothes, clubs, bag, cart and ball">Look</button>
@@ -91,7 +94,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     <h3>Holes</h3>${ctp ? seg('sCtpN', S.ctpN, Object.keys(ctpSets).map(k => [k, `${k} hole${k > 1 ? 's' : ''}`])) : seg('sHoles', S.holes, holeSetChoices(course))}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
     ${opts.online || teams ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']], ctp ? [[5, '5'], [6, '6']] : []))}
-    <div class="pRows">${rows}</div>
+    <div class="pRows">${rows}</div><datalist id="profileNames">${PR.profiles().map(pr => `<option value="${esc(pr.name)}">`).join('')}</datalist>
     <p class="small">${opts.online ? 'Friends join with the link you get next. R / L: right- or left-handed.' : 'Local play: everyone takes turns on this computer. R / L: right- or left-handed.'}</p>
     <h3>Round</h3>
     <div class="setupOpts">
@@ -140,7 +143,12 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sNext', v => { S.autoNext = v; });
     bindSeg('sUnits', v => { setSetting('units', v); render(); });
     for (let i = 0; i < S.count; i++) bindSeg('pHand' + i, v => { S.players[i].handed = v; });
-    document.querySelectorAll('.pName').forEach(inp => inp.oninput = () => { S.players[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || DEFAULT_NAMES[+inp.dataset.i]; });
+    // Who's playing: a name that's a profile on this computer brings its colour and look (chosen from the list)
+    document.querySelectorAll('.pName').forEach(inp => inp.oninput = () => {
+      const i = +inp.dataset.i, pl = S.players[i]; pl.name = inp.value.trim().slice(0, 14) || DEFAULT_NAMES[i];
+      const pr = PR.profileByName(pl.name), hc = inp.parentElement.querySelector('.pHcp'); if (hc) hc.textContent = `HCP ${indexText(PR.indexFor(pl.name))}`;
+      if (pr && (inp.list && [...inp.list.options].some(o => o.value === inp.value))) { if (pr.color) pl.color = pr.color; if (pr.look) pl.look = pr.look; saveSetup(S); render(); const again = document.querySelector(`.pName[data-i="${i}"]`); if (again) { again.focus(); again.setSelectionRange(99, 99); } }
+    });
     document.querySelectorAll('.pRow .swatch').forEach(b => b.onclick = () => { S.players[+b.dataset.i].color = b.dataset.c; render(); });
     // each player's look, in the Locker room (player 1's is your own, also used on the range and online)
     document.querySelectorAll('.lookBtn').forEach(b => b.onclick = () => {
@@ -156,7 +164,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       const nums = ctp ? ctpNums : holeNums({ course: S.course, holes: S.holes });
       const tf = teams ? S.teamFormat : 'individual';
       if (teams && !opts.online && !TM.teamsValid(TM.makeTeams(S.teamAssign.slice(0, 4), 2), 4)) { $('sNote').innerHTML = '<b style="color:#b3261e">The teams must be two players each.</b> Click a team to change it, or use Random teams.'; return; }
-      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: nums, players: S.players.slice(0, S.count), scoring: teams ? 'stroke' : !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring,
+      const out = JSON.parse(JSON.stringify(Object.assign({}, S, { holeNums: nums, players: S.players.slice(0, S.count).map(p => Object.assign({}, p, { index: PR.indexFor(p.name) })), scoring: teams ? 'stroke' : !ctp && !opts.online && S.scoring === 'match' && S.count !== 2 ? 'stroke' : S.scoring,
         ctpSide: !ctp && !tour && sideOn, ctpHoles: course.ctpHoles.slice(), format: tour || ctp ? 'individual' : tf,
         teams: teams && !opts.online ? TM.makeTeams(S.teamAssign.slice(0, 4), 2) : null, handicaps: !tour && !ctp && !!S.handicaps })));
       delete out.ctpSideBy; delete out.ctpN; delete out.teamAssign; delete out.teamFormat;
@@ -209,7 +217,7 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
       // best ball: the team's row after its last player (the best score counts)
       if (R.setup.format === 'bestball') { const t = TM.teamOf(R.setup.teams, pid), T = R.setup.teams[t]; if (T.members[T.members.length - 1] === pid) html += teamBestRow(R, t, half); }
       if (isTour(R) && p === R.players[R.players.length - 1]) html += matchRow(R, half);
-      if (R.setup.scoring === 'stableford' && !TM.isTeamFormat(R.setup)) html += `<tr class="pts"><th>points</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : stablefordPoints(p.card[h.n], h.par, p.picked[h.n])), 0)}</td></tr>`;
+      if (R.setup.scoring === 'stableford' && !TM.isTeamFormat(R.setup)) { const k = R.hcp && R.hcp.player[pid], sp = h => stablefordPoints(p.card[h.n] - ((k && k[h.n]) || 0), h.par, p.picked[h.n]); html += `<tr class="pts"><th>points${k ? ' (net)' : ''}</th>${half.map(h => `<td>${p.card[h.n] == null ? '' : sp(h)}</td>`).join('')}<td>${half.reduce((a, h) => a + (p.card[h.n] == null ? 0 : sp(h)), 0)}</td></tr>`; }
     }
     if (TM.isSkins(R.setup)) html += skinsRow(R, half);
     html += '</table>';
@@ -220,10 +228,10 @@ export function scorecardHTML(R, current, liveStrokes = {}) {
     const res = (R.match && R.match.res) || [];
     html += '</div><table class="card tot"><tr class="hd"><th></th><th>Holes won</th><th>Halved</th><th>Thru</th></tr>';
     R.players.forEach((p, i) => { html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th><td><b>${res.filter(r => r.w === i).length}</b></td><td>${res.filter(r => r.w < 0).length}</td><td>${res.length}</td></tr>`; });
-  } else html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + (TM.isSkins(R.setup) ? '<th>Skins</th>' : '') + (R.hcp ? '<th>Net</th>' : '') + '<th>Thru</th></tr>';
+  } else html += '</div><table class="card tot"><tr class="hd"><th></th><th>Total</th><th>To par</th>' + (R.setup.scoring === 'stableford' ? '<th>Points</th>' : '') + (TM.isSkins(R.setup) ? '<th>Skins</th>' : '') + (R.hcp && settings.netScores !== false ? '<th>Net</th>' : '') + '<th>Thru</th></tr>';
   const sk = TM.isSkins(R.setup) ? skinsOf(R) : null;
   if (!tour) R.players.forEach((p, pid) => {
-    const t = totals(p.card, holes, p.picked), net = R.hcp ? netTotal(p.card, holes, R.hcp.player[pid]) : null;
+    const t = totals(p.card, holes, p.picked, R.hcp && R.hcp.player[pid]), net = R.hcp && settings.netScores !== false ? netTotal(p.card, holes, R.hcp.player[pid]) : null;
     html += `<tr><th><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${R.hcp ? ` <small>(${R.hcp.play[pid]})</small>` : ''}</th><td><b>${t.total || '-'}</b></td><td>${t.played ? toParText(t.toPar) : '-'}</td>${R.setup.scoring === 'stableford' ? `<td><b>${t.points}</b></td>` : ''}${sk ? `<td><b>${sk.won[pid]}</b></td>` : ''}${net ? `<td>${net.played ? net.total : '-'}</td>` : ''}<td>${t.played}</td></tr>`;
   });
   html += '</table>';

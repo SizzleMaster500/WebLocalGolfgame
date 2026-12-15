@@ -1,6 +1,8 @@
 // tutorialUI.js: shows the tutorial (the steps are in tutorial.js): the Coach's speech box with a progress
 // bar, Skip step and Exit buttons, the keys lit up in the hint bar, the target rings, and each step's
 // set-up on the range and in the short-game area. main.js feeds it the shots, practice swings and spin.
+import * as PR from './profiles.js';
+import * as ACH from './achievements.js';
 import * as THREE from 'three';
 import * as UI from './ui.js';
 import * as SFX from './audio.js';
@@ -97,6 +99,7 @@ export function createTutorial(E) {
   }
   function complete() {
     stop(false); T.saveTutorial('done');
+    { const p = PR.ensureProfile(settings.name, { color: settings.color }); if (p) UI.achievementBanner(ACH.byId(ACH.unlock(p.id, ['rookie'])[0])); } // Rookie (achievements.js)
     UI.ov(`<h2>You're ready! &#x1F3CC;</h2>
       <p>You can swing, aim, pick a club, curve it, play the wind, chip and putt. &#x1F3C6; <b>Rookie</b>: tutorial finished.</p>
       <p class="small">The <b>Short Nine</b> is a good first round: nine short holes, par 27.</p>

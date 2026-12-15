@@ -255,6 +255,39 @@ Each is scored as **stroke play** (lowest team total) or **match play** (holes w
 
 **Skins** (Scoring: Skins, individual rounds, 2 to 6 players): each hole is worth one skin; the lowest score on its own wins it, and a tie carries it over to the next hole (worth 2, and so on). The info panel shows "Hole 7 · worth 3 skins", the scorecard a Skins row (who won each hole and how many) and a Skins column. Skins still carried over after the last hole are left on the table.
 
+## Stats, handicap and the Tour record
+
+**Players on this computer.** Everyone who plays gets a **profile** the first time their name is used to play: the name, shirt colour, look and a random id. In the round setup, the name boxes suggest the profiles already here (choose one and its colour and look come with it), and each shows the player's handicap index. Online, each computer records its own player. **Options → Players on this computer** renames or deletes profiles, and **Export** copies a profile's stats (and its Tour matches) as text, a backup or a way to move to another computer; **Import** loads it back (rounds already there aren't added twice). Everything is in the browser's storage, versioned (`ff-profiles-v1`, `ff-stats-v1:<id>`, `ff-tour-v1`).
+
+**What's recorded:** every shot (club, distance, carry, lie before and after, distance to the pin before and after, how it ended) once its result shows; every hole as it ends (so a round you quit still counts for the hole stats); and the round when it's finished: date, course, tees, holes, format, score, to par, the adjusted score for the handicap, putts, fairways hit (and misses left and right), greens in regulation, penalties, birdies and better, and beers and VOLTs. Shots are kept for the last 20 rounds.
+
+**Stats** (in the menu, and a button on the card at the end of a round), with a tab for each part:
+- **Overview:** rounds, scoring average (per 18 holes), the **handicap index** with a little trend line, best rounds on each course and tee, birdies, eagles and holes in one.
+- **Long game:** average and longest drive, fairways hit with a picture of the misses left and right, greens in regulation, and the average carry of each club from your full swings.
+- **Short game:** putts per round and per green in regulation, one-putts and three-putts, putts holed by distance (0-1, 1-2, 2-4, 4-8 and 8+ m), up and downs and sand saves.
+- **Scoring:** the average on par 3s, 4s and 5s, and how often you make an eagle, birdie, par, bogey or worse.
+- **Rounds:** every round with its date and a mini scorecard; click one for its card and its shots.
+- **Head-to-head:** your record against each friend in every format (stroke play by the score, match play and Tour by the result).
+- **Tour** (in the TV look): your Tour Match Play record (won, lost, halved, win %), titles as trophies, current and best winning streak, the average and biggest winning margin, matches that went the distance, the sudden-death record, comebacks from 2 or more down, matches lost from a lead, holes won %, putts conceded to you and putts holed to win or halve a hole, the closing holes (16-18); how you play in Tour matches (scoring, fairways, greens, putts, up and downs, birdies per match, driving); a record per course; head-to-head against each friend (W-L-H, holes won, the last 5 results as badges, the biggest win each way, the average score per 18); a big **rivalry** card for the friend you've played most ("Ethan 7 – 4 Reed"); and the **FF Tour Order of Merit**: win 3 points, halve 1, and 1 more for a win by 5 & 4 or more, ranked by points then win %, with ▲▼ since the last match.
+
+The **trophy cabinet** is a tab in the Locker room: a small trophy for every Tour title, with the course, the date and who you beat. On TV, the opening shows each player's Tour record and the commentators use the numbers ("Reed has won the last 3 meetings", "Ethan's never lost a match that went to sudden death"); the lower third in replays shows "Tour record 12-5 · Order of Merit No. 1". Online, each player's Tour summary comes from their own computer when they join, and the head-to-head line is the host's, so every screen shows the same numbers.
+
+**The handicap** (simplified, in the spirit of the World Handicap System):
+- Every course and tee has a **course rating** (what a scratch golfer is expected to shoot) and a **slope** (55-155, 113 is average), stored in `src/course/courses.js`. They come from the robot golfer (`npm run ratings`, a few minutes): a "good" robot (small mistakes) and an "average" robot (bigger ones) play rounds from every tee; the rating is the good robot's average, the slope is 5.381 × (average robot − good robot) as in the real system, made to rise with the tees and kept between 55 and 155. The Short Nine has its own nine-hole rating.
+- A round's **score differential** is (adjusted gross − course rating) × 113 / slope. The adjusted gross caps each hole at **net double bogey** (par + 2 + any handicap strokes there), or par + 5 before you have a handicap. Two nine-hole rounds make one 18-hole differential.
+- The **handicap index** is the average of the best 8 of your last 20 differentials (with fewer, the usual table: 3 rounds, the lowest minus 2; 4, the lowest minus 1; 5, the lowest; 6, the lowest 2 minus 1; and so on). At most 54.0, shown with one decimal, and "—" until 3 rounds.
+- **Which rounds count:** finished individual rounds of 9 or 18 holes (stroke play, Stableford, match play, skins and Tour Match Play), not team formats or closest to the pin, and not a round in which a **VOLT** was drunk ("not counted (power-ups)"). Beer is fine.
+- The **playing handicap** for a round is index × slope / 113 + (course rating − par), rounded (for nine holes, half the index on the nine's rating). With **Use handicaps: On** in the setup, it gives strokes (see Team formats above), Stableford points are counted net, and with **Options → Show net scores** the scorecard has a Net column.
+
+## Achievements
+
+36 achievements, in six groups, each with its own small icon: **First steps** (Rookie: finish the tutorial; First Round; First Birdie; In Regulation: a par-5 green in regulation; Range Rat: 100 balls on the range), **Scoring** (Eagle, a secret one, Hole-in-One, Break 90 / 80 / 70 over 18 holes, Bogey-Free, Three in a Row), **Skill** (Long Ball: a 280 m drive; Dart Thrower: an approach from over 140 m to within 1 m; Spin Doctor: a ball spinning back 4 m or more; Chip-In; Long Putt: holed from 15 m; Sandy: up and down from a greenside bunker; Fairway Finder: every fairway in a round), **Courses** (Course Collector: a round on every course; Tamed Le Plateau: par or better over nine holes there; Short Nine Ace; Closest Ever: closest to the pin within 30 cm), **With friends** (Team Player: win a scramble; Skins King: 5 skins in a round; Tour Champion; Hat-Trick: three Tour titles; Comeback Kid: win a Tour match after being 3 down; Nerves of Steel: win one in sudden death; Rivalry: 10 rounds against the same friend) and **Just for fun** (three secret ones, Lucky Bounce: off a tree onto the green, and Charged: 5 charged VOLT shots in a round).
+
+- They count only from real play (your recorded rounds, shots and Tour matches, and the range), never from replays or the tutorial, except Rookie. Each unlocks once per player profile and is saved with it (`ff-ach-v1:<id>`).
+- Unlocking shows a gold banner at the top with a chime; online, the others get a small toast ("Ethan unlocked Chip-In").
+- **Stats → Achievements** shows them all in a grid: unlocked ones with the date, locked ones greyed with how to get them, the secret ones as "???" until you get them, a counter ("14 / 36") and the item each one unlocks.
+- **New Locker room items to earn** (everything that was unlocked before stays unlocked): a gold ball (Hole-in-One), a midnight ball (Long Ball), a pearl ball (a secret), a gold shot trail (Eagle), a gold crest cap logo (Break 90), a gold bag (Break 80), tour-stripe bags (Break 70), a "Champion gold" club finish (Long Putt), a gold cart (Range Rat) and the champion's blazer (Tour Champion). Locked ones show a 🔒 and say which achievement earns them.
+
 ## The Locker room
 
 Choose your look from **Locker room** on the title screen (or the `Esc` menu during a round, except while it's your turn). In local play, each player has a **Look** button on the setup screen. On the left, a 3D preview of your golfer slowly turns (drag it to turn it yourself); the buttons under it show the driver, 7 iron, wedge, putter, bag, cart and ball up close.
@@ -274,7 +307,7 @@ Choose your look from **Locker room** on the title screen (or the `Esc` menu dur
 - **Cart:** body, roof, seats, wheels, and a number plate (up to 8 characters).
 - **Ball:** white, yellow, orange, pink, green, blue, matte red or panda, a size (regulation up to a beach ball, the physics always uses a regulation ball), an optional alignment line, and the colour of your shot trail. The marker over your ball and your dot on the map stay in your player colour.
 
-Everything is free and unlocked, and **looks only**: every club model plays exactly the same. **Save** keeps your look in this browser; online, everyone sees it (and anything unknown is replaced with the default). The cap, shirt, bags, carts and clubhouse carry our own Fairway Friends logo; there are no real brands anywhere.
+Everything is free, almost all of it unlocked from the start (a few items are earned with achievements, see above), and **looks only**: every club model plays exactly the same. **Save** keeps your look in this browser; online, everyone sees it (and anything unknown is replaced with the default). The cap, shirt, bags, carts and clubhouse carry our own Fairway Friends logo; there are no real brands anywhere.
 
 ## Playing online with friends
 
@@ -326,6 +359,10 @@ src/audio.js            synthesised sounds
 src/settings.js         saved options
 src/tutorial.js         the tutorial's steps and checks, quick basics cards, beginner tips (no screen code; tests/tutorial.test.mjs)
 src/tutorialUI.js       the coach box, the rings and the end screen
+src/profiles.js         the players on this computer and their saved stats, the Tour matches, export and import
+src/stats.js            career stats from rounds and shots (tests/stats.test.mjs)
+src/statsUI.js          the Stats screen (and its Achievements tab) and the Players screen
+src/achievements.js     the achievements, their checks, the unlocks per profile and their icons (tests/achievements.test.mjs)
 src/handicap.js         handicap maths: playing handicap, strokes by stroke index, team allowances, differentials, the index (tests/teams.test.mjs)
 src/units.js, bag.js    yards/metres, and the 14-club bag
 src/course/holes.js     the 18 holes as data (layout, par, stroke index, hazards)
@@ -360,6 +397,8 @@ src/course/caddy.js     Tour Match Play: what your caddy says, from simulated sh
 src/course/caddySpot.js Tour Match Play: where a caddy stands (at address, on the tee, on the green, out of the line)
 src/course/commentary.js Tour Match Play: the commentary lines and who says them
 src/course/teams.js     team formats and skins: the scramble pick and placement, minimum drives, alternate-shot turns, team scores, team match play (tests/teams.test.mjs)
+src/course/statsRec.js  records each player's shots, holes and rounds, and the Tour matches
+src/course/tourStats.js the Tour record, head-to-head, Order of Merit and TV lines (tests/tourStats.test.mjs)
 src/course/teamPlay.js  teams on the screen: the scramble pick panel, the team line, picking up, team colours
 src/course/tvTheme.js   the TV colours and the contrast check (tests/tvTheme.test.mjs)
 src/course/tv.js        Tour Match Play: the TV graphics (commentary box, opening captions, winner's graphic) and the voice
@@ -386,7 +425,7 @@ lib/three/              three.js r187 and the addons used (vendored, not loaded 
 lib/peerjs/             PeerJS 1.5.5 for online play (MIT)
 tests/smoke/            (npm run smoke) the browser smoke test
 tests/slow/             (npm run test:slow) the slow tests: the robot golfer's course difficulty test
-tests/lib/              the robot golfer (robot.mjs, with robotWorker.mjs to run rounds side by side) and a small PNG writer
+tests/lib/              the robot golfer (robot.mjs, with robotWorker.mjs to run rounds side by side), the course ratings (ratings.mjs, npm run ratings) and a small PNG writer
 tests/out/              pictures and reports the tests save (not kept in git)
 tests/                  (npm test) physics, rules, swing, collision, beer cart, VOLT, self-driving cart, match play, tutorial and team tests
 prototype/              the original single-file prototype
