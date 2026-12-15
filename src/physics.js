@@ -49,7 +49,15 @@ export const SURF = {
   ob:      { name: 'Out of bounds', e: 0.16, fi: 0.55, mu: 0.45,  power: 0.85, rand: 0.15 },
   mat:     { name: 'Practice mat',  e: 0.30, fi: 0.30, mu: 0.20,  power: 1,    rand: 0 },
   path:    { name: 'Cart path',     e: 0.50, fi: 0.12, mu: 0.10,  power: 0.95, rand: 0.05 },
+  // the coast (Kumsal Pines): sandy waste (natural sand and scrub, not a hazard: about 20% off, a little
+  // random, rolls more than a bunker), dune grass (hard: 40% off, very random, stops dead) and reeds round
+  // the water (part of the penalty area: a ball in the reeds is in the water)
+  waste:   { name: 'Sandy waste',   e: 0.10, fi: 0.62, mu: 0.75,  power: 0.8,  rand: 0.18 },
+  dune:    { name: 'Dune grass',    e: 0.05, fi: 0.88, mu: 2.6,   power: 0.6,  rand: 0.3 },
+  reeds:   { name: 'Reeds',         e: 0,    fi: 1,    mu: 5,     power: 0,    rand: 0 },
 };
+// in the water, or as good as (the reeds at its edge are part of the penalty area)
+export const isWet = s => s === 'water' || s === 'reeds';
 
 // ---------- small maths helpers (shared by terrain code) ----------
 export function mulberry32(a) {
@@ -162,7 +170,7 @@ function treeHit(b, H, rng) {
   for (const t of H.trees) {
     const dx = b.x - t.x, dz = b.z - t.z, out = t.cr + 0.3;
     if (dx > out || dx < -out || dz > out || dz < -out) { if (b.inTree === t) b.inTree = null; continue; }
-    const dy = b.y - (t.y + t.cy), d2 = dx * dx + dy * dy + dz * dz;
+    const dy = (b.y - (t.y + t.cy)) * (t.ch ? t.cr / t.ch : 1), d2 = dx * dx + dy * dy + dz * dz; // (ch: a flat canopy, an umbrella pine's, only ch thick: low shots run under it)
     if (d2 < t.cr * t.cr) {
       if (b.inTree !== t && !(b.canopies && b.canopies.has(t))) {
         b.inTree = t; (b.canopies || (b.canopies = new Set())).add(t); b.treeHits = (b.treeHits || 0) + 1; b.ev = 'tree';
@@ -204,7 +212,7 @@ function landBall(b, H, shot) {
     shot.landX = b.x; shot.landZ = b.z; shot.landT = b.t;
   }
   b.ev = 'land'; b.evSurf = s; b.evSpeed = Math.hypot(b.vx, b.vy, b.vz);
-  if (s === 'water') { b.mode = 'rest'; b.water = true; b.vx = b.vy = b.vz = 0; b.ev = 'splash'; return; }
+  if (isWet(s)) { b.mode = 'rest'; b.water = true; b.vx = b.vy = b.vz = 0; b.ev = 'splash'; return; }
   const sf = SURF[s], n = H.normal(b.x, b.z), vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
   if (vn >= 0) { b.y += 0.002; b.ev = null; return; }
   if (hasCup(H)) { const c = nearCup(H, b.x, b.z); if (c.d < CUP_R * 1.2 && -vn < 9) { b.holed = true; b.mode = 'rest'; b.x = c.x; b.z = c.z; b.ev = 'holed'; return; } }
@@ -242,8 +250,9 @@ export function stepBall(b, dt, H, shot, wind, rng = Math.random) {
     if (b.y <= g) { b.y = g; landBall(b, H, shot); }
   } else if (b.mode === 'roll') {
     const s = H.surf(b.x, b.z);
-    if (s === 'water') { b.mode = 'rest'; b.water = true; b.ev = 'splash'; return; }
-    const mu = SURF[s].mu, gr = H.grad(b.x, b.z), sp = Math.hypot(b.vx, b.vz), slopeA = G * Math.hypot(gr[0], gr[1]);
+    if (isWet(s)) { b.mode = 'rest'; b.water = true; b.ev = 'splash'; return; }
+    // (H.greenMu: firm, fast greens on the coast roll on further)
+    const mu = SURF[s].mu * (s === 'green' && H.greenMu ? H.greenMu : 1), gr = H.grad(b.x, b.z), sp = Math.hypot(b.vx, b.vz), slopeA = G * Math.hypot(gr[0], gr[1]);
     let ax = -G * gr[0], az = -G * gr[1];
     if (sp > 1e-6) { ax -= mu * G * b.vx / sp; az -= mu * G * b.vz / sp; }
     // spin left over keeps pulling the ball back along its line for a moment (it checks, stops, then

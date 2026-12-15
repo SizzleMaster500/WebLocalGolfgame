@@ -19,7 +19,7 @@ export const COURSES = [
     ratings: { forward: { rating: 26.5, slope: 90 }, middle: { rating: 27.3, slope: 91 }, back: { rating: 28.2, slope: 91 } } }, // (nine holes: a nine-hole rating, the slope on the usual scale)
   { id: 'lp', name: PLATEAU_NAME, holes: PLATEAU, par: 71, theme: 'alpine', altitude: PLATEAU_ALTITUDE, teeNames: PLATEAU_TEES, tourTee: 'championship',
     ctpHoles: PLATEAU.filter(h => h.par === 3).map(h => h.n),
-    ratings: { forward: { rating: 70.5, slope: 128 }, middle: { rating: 72.0, slope: 149 }, back: { rating: 75.3, slope: 149 }, championship: { rating: 76.8, slope: 149 } } },
+    ratings: { forward: { rating: 70.5, slope: 128 }, middle: { rating: 72.0, slope: 144 }, back: { rating: 75.3, slope: 144 }, championship: { rating: 76.0, slope: 144 } } },
 ];
 export const DEFAULT_COURSE = 'ff';
 

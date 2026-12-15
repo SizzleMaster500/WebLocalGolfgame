@@ -140,7 +140,7 @@ export const isGimme = (dist, on) => !!on && dist <= GIMME_M;
 export const strokeLimit = (par, on) => (on ? par * 2 : Infinity);
 
 // ---------- penalty drops ----------
-const DRY = s => s !== 'water' && s !== 'ob';
+const DRY = s => s !== 'water' && s !== 'ob' && s !== 'reeds'; // (reeds: part of the penalty area)
 
 // Water (one-stroke penalty): drop near where the ball went in, back on dry land on the line it
 // came in on (so the point of entry stays between the ball and the hole).
@@ -163,7 +163,7 @@ export function waterDrop(world, res) {
   return { x: lastDry.x, z: lastDry.z, lie: world.surf(lastDry.x, lastDry.z), entry };
 }
 function nearWater(world, x, z, r) {
-  for (let a = 0; a < 6.28; a += 1.05) if (world.surf(x + Math.cos(a) * r, z + Math.sin(a) * r) === 'water') return true;
+  for (let a = 0; a < 6.28; a += 1.05) { const s = world.surf(x + Math.cos(a) * r, z + Math.sin(a) * r); if (s === 'water' || s === 'reeds') return true; }
   return false;
 }
 
