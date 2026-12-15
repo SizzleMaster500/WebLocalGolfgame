@@ -9,6 +9,21 @@ export const SPEAKERS = ['Gordon Fairweather', 'Linda Birdie'];
 export const REPORTER = 'Rosie Greenside';
 export const ON_COURSE = new Set(['close', 'nearGreen', 'lipOut', 'missedShort']);
 export const EVENT = 'Fairway Friends Match Play Championship';
+// the event on this course (courses.js: the coast hosts the Fairway Friends Mediterranean Masters)
+let eventName = EVENT;
+export const eventNow = () => eventName;
+export function setEvent(name) { eventName = name || EVENT; }
+// a word about the hole on the coast (Kumsal Pines), by hole number: said at the tee, once a match
+export const COAST_LINES = {
+  2: 'The umbrella pines don\'t forgive a high fade down here.',
+  4: 'The lake runs all the way down the left: only the brave go for this green in two.',
+  9: 'A peninsula green below the terrace: water right and long.',
+  12: 'Across the river to that spit of land: the wind off the sea makes it a guessing game.',
+  13: 'The sea breeze is picking up on 13: the hardest hole on the course, straight into it.',
+  15: 'Cut the corner over the sand if you dare: the pier right behind the green.',
+  17: 'Water all around the 17th: no bail-out here.',
+  18: 'Home towards the clubhouse, the lakes all down the left.',
+};
 
 export const LINES = {
   opening: [
@@ -180,14 +195,14 @@ const speakerFor = (text, i) => (/\bLinda\b/.test(text) ? 0 : /\bGordon\b/.test(
 export function pickLine(kind, seed, vars = {}) {
   const list = LINES[kind]; if (!list) return null;
   const rnd = mulberry32(hash(`${kind}:${seed}`));
-  const text = capFirst(fill(list[Math.floor(rnd() * list.length)], Object.assign({ event: EVENT }, vars)));
+  const text = capFirst(fill(list[Math.floor(rnd() * list.length)], Object.assign({ event: eventName }, vars)));
   const booth = SPEAKERS[speakerFor(text, Math.floor(rnd() * SPEAKERS.length))];
   return { kind, text, speaker: ON_COURSE.has(kind) && !/\b(Linda|Gordon)\b/.test(text) ? REPORTER : booth };
 }
 // 2 or 3 different opening lines
 export function openingLines(seed, vars) {
   const rnd = mulberry32(hash(`open:${seed}`)), n = 2 + Math.floor(rnd() * 2), out = [], used = new Set();
-  while (out.length < n) { const i = Math.floor(rnd() * LINES.opening.length); if (used.has(i)) continue; used.add(i); const text = fill(LINES.opening[i], Object.assign({ event: EVENT }, vars)); out.push({ kind: 'opening', text, speaker: SPEAKERS[speakerFor(text, out.length % 2)] }); }
+  while (out.length < n) { const i = Math.floor(rnd() * LINES.opening.length); if (used.has(i)) continue; used.add(i); const text = fill(LINES.opening[i], Object.assign({ event: eventName }, vars)); out.push({ kind: 'opening', text, speaker: SPEAKERS[speakerFor(text, out.length % 2)] }); }
   return out;
 }
 // The commentary for a shot result (H.shot: { kind, react, big: { carry, endCup, startCup, lie, surf } })

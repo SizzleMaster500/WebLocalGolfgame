@@ -90,7 +90,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       ${S.teamFormat === 'scramble' ? `<label><span>Minimum drives per player (18 holes; half on 9)</span>${seg('sMinDr', S.minDrives, [[0, 'Off'], [2, '2'], [3, '3'], [4, '4']])}</label>` : ''}` : ''}</div>
     ${teams ? `<p class="small"><b>${TM.FORMATS[S.teamFormat].name}</b>: ${TM.FORMATS[S.teamFormat].text} ${opts.online ? 'Teams need <b>4 players</b> (2 v 2) or <b>6</b> (3 v 3, or three teams of 2): you set them in the lobby once your friends have joined.' : 'Four players on this computer, two teams of two: click a player\'s team to change it, or <button type="button" class="secondary small" id="sRandTeams">Random teams</button>'}</p>` : ''}` : ''}
     ${ctp ? `<p class="small"><b>Closest to the pin challenge</b>: tee shots only, no putting. Each ball is measured where it stops; a ball off the green counts after every ball on it, and water or out of bounds is no score. A leaderboard after each hole; the winner has the smallest total of their best distances, or the most holes won. 1 to 6 players${opts.online ? ' (friends join from the link)' : ''}.</p>` : ''}
-    ${tour ? `<p class="small">The <b>Fairway Friends Match Play Championship</b>: match play from the ${tee === 'championship' ? 'black championship' : 'back'} tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
+    ${tour ? `<p class="small">The <b>${esc(course.event || 'Fairway Friends Match Play Championship')}</b>: match play from the ${tee === 'championship' ? 'black championship' : 'back'} tees: the outright lowest score wins a hole, a tie halves it, and the most holes won takes the match (sudden death if it's level). No carts, beer, VOLT or mulligans, and no gimmes: one against one, press <b>C</b> to concede your opponent's putt.${opts.online ? ' <b>2 to 5 players</b>: start when at least one friend has joined.' : ' 2 to 4 players on this computer (up to 5 online).'}</p>` : ''}
     <h3>Holes</h3>${ctp ? seg('sCtpN', S.ctpN, Object.keys(ctpSets).map(k => [k, `${k} hole${k > 1 ? 's' : ''}`])) : seg('sHoles', S.holes, holeSetChoices(course))}
     <h3>${opts.online ? 'You' : 'Players'}</h3>
     ${opts.online || teams ? '' : seg('sCount', S.count, (tour ? [] : [[1, '1']]).concat([[2, '2'], [3, '3'], [4, '4']], ctp ? [[5, '5'], [6, '6']] : []))}
@@ -108,6 +108,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
       <label><span>Beer on the course</span>${seg('sBeer', S.beer !== false, [['true', 'On'], ['false', 'Off']])}</label>
       <label><span>VOLT energy drinks</span>${seg('sVolt', voltSetting(S), VOLT_CHOICES)}</label>`}
       <label><span>Wind</span>${seg('sWind', S.wind, [['true', 'On'], ['false', 'Calm']])}</label>
+      ${course.theme === 'coastal' ? `<label><span>Time of day</span>${seg('sLight', S.light || 'random', [['midday', 'Midday'], ['golden', 'Golden evening'], ['random', 'Either (1 in 3 golden)']])}</label>` : ''}
       ${tour || ctp ? '' : `<label><span>Pick up at double par</span>${seg('sMax', S.maxDouble, [['true', 'On'], ['false', 'Off']])}</label>`}
       ${opts.online ? `<label><span>Auto next hole</span>${seg('sNext', S.autoNext || 'off', [['off', 'Off'], ['60', 'After 60 s'], ['120', 'After 120 s']])}</label>` : ''}
       ${tour || ctp ? '' : `<label><span>Mulligans (redo a tee shot)</span>${seg('sMull', S.mulligans, [['off', 'Off'], ['nine', 'One per nine'], ['any', 'Unlimited']])}</label>`}
@@ -137,6 +138,7 @@ export function showCourseSetup(onStart, onBack, opts = {}) {
     bindSeg('sBeer', v => { S.beer = v === 'true'; });
     bindSeg('sVolt', v => { S.volt = v; delete S.power; });
     bindSeg('sWind', v => { S.wind = v === 'true'; });
+    bindSeg('sLight', v => { S.light = v; });
     bindSeg('sMax', v => { S.maxDouble = v === 'true'; });
     bindSeg('sAuto', v => { S.autoTravel = v === 'true'; });
     bindSeg('sMull', v => { S.mulligans = v; });

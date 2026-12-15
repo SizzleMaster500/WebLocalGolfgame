@@ -5,6 +5,7 @@
 import { HOLES, COURSE_NAME, TEE_NAMES } from './holes.js';
 import { SHORT_NINE, SHORT_NINE_NAME, SHORT_NINE_TEES, SHORT_NINE_CTP } from './shortNine.js';
 import { PLATEAU, PLATEAU_NAME, PLATEAU_TEES, PLATEAU_ALTITUDE } from './plateau.js';
+import { KUMSAL, KUMSAL_NAME, KUMSAL_TEES, KUMSAL_WIND } from './kumsal.js';
 import { altitudeCarry, clubById } from '../physics.js';
 
 // ratings: each tee's course rating and slope (npm run ratings works them out with the robot golfer; see README);
@@ -20,6 +21,9 @@ export const COURSES = [
   { id: 'lp', name: PLATEAU_NAME, holes: PLATEAU, par: 71, theme: 'alpine', altitude: PLATEAU_ALTITUDE, teeNames: PLATEAU_TEES, tourTee: 'championship',
     ctpHoles: PLATEAU.filter(h => h.par === 3).map(h => h.n),
     ratings: { forward: { rating: 70.5, slope: 128 }, middle: { rating: 72.0, slope: 144 }, back: { rating: 75.3, slope: 144 }, championship: { rating: 76.0, slope: 144 } } },
+  // the coast: wind from the sea (3-9 m/s, gusting), no beer cart (drink huts instead), ratings filled in by npm run ratings
+  { id: 'kp', name: KUMSAL_NAME, holes: KUMSAL, par: 72, theme: 'coastal', altitude: 0, teeNames: KUMSAL_TEES, tourTee: 'championship',
+    ctpHoles: KUMSAL.filter(h => h.par === 3).map(h => h.n), wind: KUMSAL_WIND, huts: true, event: 'Fairway Friends Mediterranean Masters' },
 ];
 export const DEFAULT_COURSE = 'ff';
 

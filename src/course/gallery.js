@@ -201,7 +201,7 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
     const q = W.pointOn(Math.max(0, t.s + 150)), o = fwHalf + 18, x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
     if (land(x, z, { tree: 2.5 })) { plan.towers.push({ x, z, yaw: face(x, z, q.x + q.dx * 60, q.z + q.dz * 60) }); break; }
   }
-  if (W.n === 18) for (const da of [1.3, -1.3, 1.8, -1.8]) {
+  if (W.n === 18 || (W.theme === 'coastal' && [9, 13, 17].includes(W.n))) for (const da of [1.3, -1.3, 1.8, -1.8]) { // (TV towers: the 18th; on the coast also 9, 13 and 17)
     const a = front + da, x = g.x + Math.sin(a) * (g.r + 24), z = g.z + Math.cos(a) * (g.r + 24);
     if (land(x, z, { tree: 2.5, green: 10 }) && !gallery.stands.some(s => Math.hypot(s.x - x, s.z - z) < 14)) { plan.towers.push({ x, z, yaw: face(x, z, g.x, g.z) }); break; }
   }
@@ -229,14 +229,14 @@ export function staffPlan(W, gallery, teeName = 'championship', opts = {}) {
 
 // What the leaderboards and the walking scoreboard's sign say. names: the players' names, m: the
 // match status (rules.js tourMatch), thru: holes played.
-export function boardText(names, m, thru, over) {
+export function boardText(names, m, thru, over, event = 'Fairway Friends Match Play Championship') {
   const up = s => s.toUpperCase();
   const sign = over ? up(over.text.replace(/ wins /, ' WINS ')) : m.lead === 0 ? (names.length === 2 || m.top.length === names.length ? 'ALL SQUARE' : 'LEVEL')
     : names.length === 2 ? `${up(names[m.leader])} ${m.lead} UP` : `${up(names[m.leader])} +${m.lead}`;
   const line = names.length === 2 ? `${names[0]} vs ${names[1]} · ${over ? over.short : m.lead === 0 ? 'ALL SQUARE' : `${names[m.leader]} ${m.lead} UP`}`
     : names.map((n, i) => ({ n, w: m.wins[i] })).sort((a, b) => b.w - a.w).map(x => `${x.n} ${x.w}`).join(' · ');
   const sub = over ? over.text : thru ? `thru ${thru}${names.length > 2 ? ' · ' + m.text : ''}` : '18 holes · Match Play';
-  return { title: 'FAIRWAY FRIENDS MATCH PLAY CHAMPIONSHIP', line, sub, sign };
+  return { title: event.toUpperCase(), line, sub, sign };
 }
 
 // ---------- the walking scoreboard ----------

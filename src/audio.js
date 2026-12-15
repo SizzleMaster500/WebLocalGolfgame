@@ -202,9 +202,44 @@ function birdPhrase() {
   }
 }
 
+// ---------- the coast (Kumsal Pines): cicadas in the pines, the sea and gulls by the beach ----------
+// setCoast({ cicada, sea }): 0..1 each, from where the camera is (0 everywhere else). Soft, never a drone:
+// the cicadas sing in bursts of a few seconds, the waves swell and fall, a gull now and then.
+let coastLv = { cicada: 0, sea: 0 }, seaNode = null, seaGain = null, cicT = 2, gullT = 6, seaT = 0;
+export function setCoast(lv) { coastLv = Object.assign({ cicada: 0, sea: 0 }, lv || {}); }
+function cicadaBurst() {
+  if (!slot(4)) return;
+  const t0 = ctx.currentTime + 0.05, len = 2 + Math.random() * 2.5, src = ctx.createBufferSource();
+  src.buffer = seamless(1, d => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
+  src.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 4600 + Math.random() * 1200; bp.Q.value = 6;
+  const am = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 38 + Math.random() * 20; lg.gain.value = 0.5; am.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain);
+  const g = ctx.createGain(), peak = 0.012 * coastLv.cicada;
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.6); g.gain.setValueAtTime(Math.max(0.0002, peak), t0 + len - 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  src.connect(bp); bp.connect(am); am.connect(g); g.connect(ambOut); src.start(t0); src.stop(t0 + len + 0.05); lfo.start(t0); lfo.stop(t0 + len + 0.05);
+}
+function gullCry() {
+  if (!slot(1)) return;
+  const t0 = ctx.currentTime + 0.02, n = 2 + (Math.random() * 3 | 0), out = ctx.createGain(); out.gain.value = 0.02 * coastLv.sea; out.connect(ambOut);
+  for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), at = t0 + i * 0.28, f = 1500 + Math.random() * 300; o.type = 'triangle';
+    o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(f * 0.62, at + 0.22); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(1, at + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + 0.26); }
+}
+function tickCoast(dt) {
+  if (!seaGain && coastLv.sea > 0) { // the sea: deep noise through a low filter, its level swelling with the waves
+    seaNode = ctx.createBufferSource(); seaNode.loop = true; seaNode.buffer = seamless(10, d => { let b = 0; for (let i = 0; i < d.length; i++) { b = (b + 0.03 * (Math.random() * 2 - 1)) / 1.03; d[i] = b * 5; } });
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; seaGain = ctx.createGain(); seaGain.gain.value = 0;
+    seaNode.connect(lp); lp.connect(seaGain); seaGain.connect(ambOut); seaNode.start();
+  }
+  if (seaGain) { seaT += dt; const swell = 0.5 + 0.5 * Math.sin(seaT * 2 * Math.PI / 6.5) ** 2; seaGain.gain.setTargetAtTime(0.05 * coastLv.sea * (0.35 + 0.65 * swell), ctx.currentTime, 0.4); }
+  cicT -= dt; if (cicT <= 0) { cicT = 4 + Math.random() * 7; if (coastLv.cicada > 0.05) cicadaBurst(); }
+  gullT -= dt; if (gullT <= 0) { gullT = 7 + Math.random() * 12; if (coastLv.sea > 0.1) gullCry(); }
+}
+
 export function tickAmbience(dt) {
   if (!ctx || muted || !ambOn) return;
   tickWind(dt);
+  tickCoast(dt);
   birdTimer -= dt;
   if (birdTimer > 0) return;
   birdTimer = 3 + Math.random() * 9;

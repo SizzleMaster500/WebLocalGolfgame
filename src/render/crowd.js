@@ -16,6 +16,8 @@ import { uvOf } from './tourAtlas.js';
 export { CROWD_LEVELS };
 const FAR = 160;              // m: figures beyond this aren't drawn
 // shirts, trousers and skin tones to pick from
+const SUMMER_SHIRTS = [0xffffff, 0xf4f1e8, 0x90cdf4, 0xfbb6ce, 0xfaf089, 0x9ae6b4, 0xf6ad55, 0x63b3ed, 0xfed7e2];
+const SUMMER_PANTS = [0xe8dcc2, 0xf4f1e8, 0xc9b99a, 0x90a4ae, 0x2b6cb0];
 const SHIRTS = [0xe8412c, 0x2b6cb0, 0xf2f2f2, 0x2f855a, 0xf6ad55, 0x805ad5, 0x1a202c, 0xd53f8c, 0x38b2ac, 0xecc94b, 0x9ae6b4, 0x90cdf4, 0xfbb6ce, 0x744210];
 const PANTS = [0x2d3748, 0x4a5568, 0xd6c7a1, 0x1a365d, 0x718096, 0xf7fafc, 0x553c2a];
 export const MOODS = { idle: 0, polite: 1, big: 2, roar: 3, ooh: 4, aww: 5 };
@@ -241,8 +243,9 @@ export function createCrowd(scene, W, opts = {}) {
     const h = s.zone === 'staff' ? 1 : 0.9 + rnd() * 0.18;
     q.setFromAxisAngle(up, s.yaw + (s.zone === 'staff' ? 0 : (rnd() - 0.5) * 0.4)); v.set(s.x, s.y, s.z); sc.set(h, h, h);
     m4.compose(v, q, sc); figs.setMatrixAt(i, m4);
-    c.setHex(s.shirt ?? SHIRTS[Math.floor(rnd() * SHIRTS.length)]); shirt.set([c.r, c.g, c.b], i * 3);
-    c.setHex(s.pants ?? PANTS[Math.floor(rnd() * PANTS.length)]); pants.set([c.r, c.g, c.b], i * 3);
+    const SH = W.theme === 'coastal' ? SUMMER_SHIRTS : SHIRTS, PA = W.theme === 'coastal' ? SUMMER_PANTS : PANTS; // (the coast: summer clothes, light colours)
+    c.setHex(s.shirt ?? SH[Math.floor(rnd() * SH.length)]); shirt.set([c.r, c.g, c.b], i * 3);
+    c.setHex(s.pants ?? PA[Math.floor(rnd() * PA.length)]); pants.set([c.r, c.g, c.b], i * 3);
     const hold = s.hold ?? (rnd() < 0.12 ? 1 : 0);
     info.set([rnd(), hold, rnd(), (s.lift || 0) / h], i * 4);
   });

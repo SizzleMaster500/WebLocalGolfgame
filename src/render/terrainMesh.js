@@ -20,7 +20,10 @@ function buildSplat(world, b, SPLAT_RES = DEFAULT_SPLAT_RES) {
         case 'fringe': A[k + 3] = 255; break;
         case 'mat': case 'path': B[k] = 255; break; // the range's mats and the course's cart paths share a channel
         case 'water': B[k + 1] = 255; break;
-        case 'ob': B[k + 3] = 255; break;
+        case 'ob': if (world.beachAt && world.beachAt(x, z)) A[k + 2] = 255; else B[k + 3] = 255; break; // (the coast: the beach is golden sand)
+        case 'waste': A[k + 2] = 150; break; // natural sand and scrub: part sand, part rough (and tufts on top)
+        case 'dune': A[k + 2] = 105; break;  // marram grass on sand
+        case 'reeds': B[k + 1] = 140; break; // the muddy bank under the reeds
         default: break; // rough
       }
       const ang = world.stripeAngle ? world.stripeAngle(x, z) : 0;

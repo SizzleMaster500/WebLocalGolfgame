@@ -15,6 +15,7 @@ import * as SFX from '../audio.js';
 import { BeerCart } from './beerCart.js';
 import { freeSpot, GOLFER_R } from './collide.js';
 import { NEAR_CART } from './playShared.js';
+import { courseOf } from './courses.js';
 
 export function installCartsFrame(X) {
   const { C, E, beerOn, ctlP, game, isHost, mine, moveState, myPlayer, obstacles, powerOn, send, setMyMode, standGolfer, tourOn, noCarts } = X;
@@ -26,6 +27,7 @@ export function installCartsFrame(X) {
   function setupBeerCart(world) {
     if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     if (!beerOn() || !world.cartPath || world.cartPath.length < 4) return;
+    if (courseOf(C.R.setup).huts) return; // the coast: drink huts instead of the beer cart (coastLife.js)
     const look = resolveLook({ color: '#f2c230', look: { cartBody: 'green', cartRoof: 'white', cap: 'white', trousers: 'stone' } }, 2);
     const cart = new GolfCart(look, { beverage: true }); cart.maxSpeed = 4;
     // a sign on the roof

@@ -26,7 +26,8 @@ export function playHole(W, tee, rnd, opts = {}) {
   while (strokes < max) {
     const d = Math.hypot(cup.x - ball.x, cup.z - ball.z);
     if ((ball.lie === 'green') && d <= GIMME_M) { strokes++; break; } // a tap-in
-    const a = caddyAdvice({ W, ball, cup, wind: { x: 0, z: 0 }, bag: BAG, fmt, par: W.par, holeN: W.n, shotNo: strokes, teeShot, level: 'pro', seed: Math.floor(rnd() * 1e6) });
+    const wind = opts.wind || { x: 0, z: 0 };
+    const a = caddyAdvice({ W, ball, cup, wind, bag: BAG, fmt, par: W.par, holeN: W.n, shotNo: strokes, teeShot, level: 'pro', seed: Math.floor(rnd() * 1e6) });
     const club = BAG.find(c => c.id === a.club) || BAG.find(c => c.putter);
     let yaw = a.yaw, power = a.power;
     if (club.putter) {
@@ -38,7 +39,7 @@ export function playHole(W, tee, rnd, opts = {}) {
       power = Math.min(1, Math.max(0.15, power * (1 + gauss(rnd) * distSd * k)));
     }
     const y = W.height(ball.x, ball.z) + (ball.lie === 'tee' && !club.putter ? 0.025 : 0);
-    const r = simulateShot(W, { x: ball.x, y, z: ball.z }, club, { power, raw: power, acc: 0, tempo: 2 }, yaw, ball.lie, { x: 0, z: 0 }, rnd);
+    const r = simulateShot(W, { x: ball.x, y, z: ball.z }, club, { power, raw: power, acc: 0, tempo: 2 }, yaw, ball.lie, wind, rnd);
     strokes++; teeShot = false;
     const s = { surf: r.water ? 'water' : r.surf, trees: r.treeHits > 0, putt: !!club.putter, x: +r.end.x.toFixed(1), z: +r.end.z.toFixed(1) };
     shots.push(s);
@@ -53,7 +54,13 @@ export function playHole(W, tee, rnd, opts = {}) {
 // Rounds on a course (its built hole worlds), how many, a seed, the tee, and the number of the first round
 // (it picks the pin: the rounds go through each hole's pins in turn). Returns per hole the strokes and the
 // shots (not putts) that hit trees or finished in sand, water or out of bounds, and where the shots finished.
-export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0, skill = null) {
+// The course's wind on a hole (the coast: 3-9 m/s from the sea, as turns.js has it), from the robot's random numbers
+export function courseWind(W, cw, rnd) {
+  if (!cw) return null;
+  const t = W.tees.middle, a = t.yaw + ((W.def.sea || 0) + (rnd() * 2 - 1) * cw.spread) * Math.PI / 180, sp = cw.min + rnd() * (cw.max - cw.min);
+  return { x: -Math.sin(a) * sp, z: Math.cos(a) * sp };
+}
+export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0, skill = null, cw = null) {
   const rnd = mulberry32(seed);
   const per = worlds.map(W => ({ n: W.n, par: W.par, total: 0, shots: 0, trees: 0, sand: 0, water: 0, ob: 0, ends: [] }));
   const totals = [];
@@ -61,7 +68,7 @@ export function playRounds(worlds, rounds, seed, tee = 'championship', first = 0
     let sum = 0;
     worlds.forEach((W, i) => {
       W.setPin((first + k) % W.pins.length);
-      const h = playHole(W, tee, rnd, skill ? { skill, max: W.par + 6 } : {}), p = per[i];
+      const wind = courseWind(W, cw, rnd), h = playHole(W, tee, rnd, Object.assign(skill ? { skill, max: W.par + 6 } : {}, wind ? { wind } : {})), p = per[i];
       sum += h.strokes; p.total += h.strokes;
       for (const s of h.shots) { if (s.putt) continue; p.shots++; p.ends.push([s.x, s.z]); if (s.trees) p.trees++; if (s.surf === 'sand') p.sand++; if (s.surf === 'water') p.water++; if (s.surf === 'ob') p.ob++; }
     });

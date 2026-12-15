@@ -64,6 +64,15 @@ export function buildCan() {
   can.scale.setScalar(1.45); can.position.set(0.02, 0.07, 0); // the golfers' hands are big: a bigger can reads better
   return can;
 }
+// Çay (the coast's drink huts): a small tulip-shaped glass of red-brown tea on a little saucer
+export function buildTea() {
+  const prof = [[0.0, 0], [0.018, 0.002], [0.022, 0.02], [0.016, 0.045], [0.02, 0.07], [0.026, 0.09]].map(([r, y]) => new THREE.Vector2(r, y));
+  const glass = new THREE.Mesh(new THREE.LatheGeometry(prof, 12), new THREE.MeshPhongMaterial({ color: 0xb4461e, transparent: true, opacity: 0.8, shininess: 90 }));
+  const g = new THREE.Group(); g.add(glass);
+  const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.006, 14), new THREE.MeshLambertMaterial({ color: 0xf4f4f0 })); g.add(saucer);
+  g.scale.setScalar(1.6); g.position.set(0.02, 0.02, 0);
+  return g;
+}
 // VOLT: our own energy drink. A slim can, taller and thinner than the beer, silver and blue with a lightning bolt.
 let voltMats = null;
 export function buildVolt() {
@@ -336,8 +345,9 @@ export class Golfer {
     // little shapes for gestures, on the right hand (hidden until an emote needs them): a thumb, a raised finger, a beer can
     this.handBits = new THREE.Group(); this.body.add(this.handBits);
     this.thumb = mesh(THUMB_GEO, M.skin); this.finger = mesh(FINGER_GEO, M.skin);
-    this.can = buildCan(); this.volt = buildVolt(); this.handBits.add(this.thumb, this.finger, this.can, this.volt);
-    this.thumb.visible = this.finger.visible = this.can.visible = this.volt.visible = false;
+    this.can = buildCan(); this.volt = buildVolt(); this.tea = buildTea(); this.handBits.add(this.thumb, this.finger, this.can, this.volt, this.tea);
+    this.thumb.visible = this.finger.visible = this.can.visible = this.volt.visible = this.tea.visible = false;
+    this.holdTea = false; // a glass of çay (the coast's drink huts) instead of a can
     this.holdCan = false; // set by the beer code (B3): the can stays in the hand
     this.holdVolt = false; // ...and it's a VOLT, not a beer
     // club
@@ -619,7 +629,7 @@ export class Golfer {
   applyEmote(id, t, w) {
     if (!this._fresh && this._last) this[this._last[0]](...this._last[1]);
     this._fresh = false;
-    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan && !this.holdVolt; this.volt.visible = this.holdCan && !!this.holdVolt; this.handBits.rotation.set(0, 0, 0); this.rfDev.visible = false;
+    this.thumb.visible = this.finger.visible = false; this.can.visible = this.holdCan && !this.holdVolt && !this.holdTea; this.volt.visible = this.holdCan && !!this.holdVolt && !this.holdTea; this.tea.visible = this.holdCan && !!this.holdTea; this.handBits.rotation.set(0, 0, 0); this.rfDev.visible = false;
     if (w <= 0) { this.placeHandBits(); return; }
     if (w > 0.3) this.club.visible = false;
     const qz = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);

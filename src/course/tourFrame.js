@@ -16,7 +16,8 @@ import { comingDown, ROOM } from './makeRoom.js';
 import { carryBag, caddyHands } from '../render/caddyLook.js';
 import { caddyThink } from './caddy.js';
 import { addressSpot, greenSpot, clearOfShot, walkBlocked, walkStep } from './caddySpot.js';
-import { pickLine, shotLine, PRIORITY, EVENT } from './commentary.js';
+import { pickLine, shotLine, PRIORITY, eventNow, COAST_LINES } from './commentary.js';
+import { courseOf } from './courses.js';
 import { createTV } from './tv.js';
 import { buildCup, createConfetti } from '../render/trophy.js';
 import { getBag } from '../bag.js';
@@ -54,7 +55,7 @@ export function installTourFrame(X) {
     const conf = createConfetti(E.scene, base.x, W.height(base.x, base.z), base.z);
     C.cer = { t: 0, dur: 8.5, done, over, win, others, cup, conf, f: { x: fx, z: fz }, s: { x: sx, z: sz }, base, said: false };
     hideCaddyBubble(); TV.clear(); $('tags').classList.add('cer');
-    TV.graphic(over.text, EVENT);
+    TV.graphic(over.text, eventNow());
     C.shown.roar = true; crowdReact('roar'); SFX.playCup();
     sayLine(pickLine('matchOver', tvSeed('over'), { name: R.players[over.w].name, status: over.text }));
     CU.hideBanner(); E.refreshHints();
@@ -136,7 +137,8 @@ export function installTourFrame(X) {
   function teeComment() { // the tee line and a word about the hole, as one line
     if (!tourOn() || performance.now() - (C.tvLast || -1e9) < 8000) return;
     const v = holeVars(), a = pickLine('tee', tvSeed('tee'), v), b = pickLine('par' + C.world.par, tvSeed('par'), v);
-    if (a) sayLine({ speaker: a.speaker, text: b ? `${a.text} ${b.text}` : a.text });
+    const coast = courseOf(C.R.setup).theme === 'coastal' && COAST_LINES[C.world.n]; // (a word about this hole on the coast)
+    if (a) sayLine({ speaker: a.speaker, text: coast ? `${a.text} ${coast}` : b ? `${a.text} ${b.text}` : a.text });
   }
   function shotComment(H, p) {
     const kind = shotLine(H.shot, H.hs[p.id]); if (!kind) return;
@@ -185,7 +187,7 @@ export function installTourFrame(X) {
     C.crowd.update(dt, time, { quiet, ball: sh ? (sh.teedOff ? { x: sh.bx, z: sh.bz } : W0tee()) : null, lie: sh ? (sh.teedOff ? sh.lie : 'tee') : null,
       turn: H ? `${H.holeIdx}:${H.turnNo}` : '', tee: C.R.setup.tee, cam: E.camera.position, speaker: TV.speaker(),
       flight: game.state === 'flight' && game.res && !C.rv ? flightNumbers(game.res, game.t) : null, talk: TV.reporterTalking(),
-      board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over) });
+      board: boardText(C.R.players.map(q => q.name), RS.matchNow(shownR()), ((shownR().match || {}).res || []).length, (shownR().match || {}).over, eventNow()) });
     roomFrame(H);
     // the murmur: silent from address to the strike, fading out with the distance to the nearest spectators
     // (nothing past 60 m), a little lower while a ball is in the air

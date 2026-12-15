@@ -17,7 +17,7 @@ const WALK = 1.5; // m/s
 
 export function createTourScene(scene, W, opts = {}) {
   const ground = opts.ground || ((x, z) => W.height(x, z)), tee = opts.tee || 'championship';
-  const atlas = createAtlas();
+  const atlas = createAtlas(W.theme);
   const gallery = crowdSpots(W, tee), plan = staffPlan(W, gallery, tee, { teeClock: opts.teeClock, greenClock: opts.greenClock });
   const staff = [
     ...plan.marshals.map(m => ({ ...m, shirt: HIVIS, pants: 0x2d3748, hold: 2 })),

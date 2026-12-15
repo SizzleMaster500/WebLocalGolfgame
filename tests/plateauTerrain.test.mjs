@@ -15,12 +15,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PLATEAU } from '../src/course/plateau.js';
+import { KUMSAL } from '../src/course/kumsal.js';
 import { buildHoleWorld, ellipseDist } from '../src/course/hole.js';
 
 const STEP = 2;
 // the slope at a point, over a metre
 const slope = (W, x, z) => { const e = 0.5; return [(W.height(x + e, z) - W.height(x - e, z)) / (2 * e), (W.height(x, z + e) - W.height(x, z - e)) / (2 * e)]; };
 const worlds = PLATEAU.map(def => buildHoleWorld(def, { pin: 0 }));
+// Kumsal Pines (Phase 18): the same rules on its flat coastal plain; its dunes (a hazard-like strip by the sea,
+// 2-6 m of sand) and the beach beyond them are scenery, not ground: they're checked to stay under 6 m instead
+const coastWorlds = KUMSAL.map(def => buildHoleWorld(def, { pin: 0 }));
 
 // everything about one hole's ground: a list of failures [rule, s, off, value]
 function check(W) {
@@ -43,6 +47,7 @@ function check(W) {
     if (!inside[i * nz + j] || !inside[(i - 1) * nz + j] || !inside[(i + 1) * nz + j] || !inside[i * nz + j - 1] || !inside[i * nz + j + 1]) continue;
     const x = X(i), z = Z(j), sf = W.surf(x, z);
     if (sf === 'water' || hazard(x, z)) continue;
+    if (sf === 'dune' || (sf === 'ob' && W.beachAt && W.beachAt(x, z))) { if (h(i, j) - W.height(W.pointOn(Math.max(0, W.info(x, z).s)).x, W.pointOn(Math.max(0, W.info(x, z).s)).z) > 6.5) add('a dune over 6 m', x, z, h(i, j).toFixed(1) + ' m'); continue; }
     const gx = (h(i + 1, j) - h(i - 1, j)) / (2 * STEP), gz = (h(i, j + 1) - h(i, j - 1)) / (2 * STEP), g = Math.hypot(gx, gz);
     const td = Math.min(...tees.map(t => teeD(t, x, z))), gd = W.greenDist(x, z);
     if (sf === 'fairway' && gd > 11.5) { // (the bank up to a raised green is the green's, under the short-bank rule)
@@ -87,7 +92,7 @@ function check(W) {
     if (drop > 3 && drop / dist > 0.1) add(`${t.name} tee: the fall to the landing area is steeper than 15 m per 150 m`, t.x, t.z, `${drop.toFixed(1)} m over ${dist.toFixed(0)} m`);
   }
   // hole 12: nothing in front of the tees higher than them (a rise of 5% at most)
-  if (W.n === 12) for (const t of tees) {
+  if (W.n === 12 && W.theme === 'alpine') for (const t of tees) {
     for (let s = t.s + 8; s <= t.s + 150; s += 2) for (let off = -30; off <= 30; off += 3) {
       const q = W.pointOn(Math.max(0, s)), ex = s < 0 ? s : 0, x = q.x + q.dx * ex - q.dz * off, z = q.z + q.dz * ex + q.dx * off;
       if (W.waterAt(x, z) || hazard(x, z)) continue;
@@ -98,8 +103,8 @@ function check(W) {
   return fails;
 }
 
-for (const W of worlds) {
-  test(`Le Plateau hole ${W.n} (${W.name}): the ground rules`, () => {
+for (const [course, list] of [['Le Plateau', worlds], ['Kumsal Pines', coastWorlds]]) for (const W of list) {
+  test(`${course} hole ${W.n} (${W.name}): the ground rules`, () => {
     const f = check(W);
     // list each failure once per rule and 10 m square, so a long one is readable
     const seen = new Set(), list = f.filter(m => { const k = m.replace(/at s (-?\d+), off (-?\d+)/, (_, a, b) => `${Math.round(a / 10)},${Math.round(b / 10)}`).replace(/\(.*\)/, ''); if (seen.has(k)) return false; seen.add(k); return true; });

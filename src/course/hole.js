@@ -96,7 +96,10 @@ export function buildHoleWorld(def, opts = {}) {
   const p = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
   const fw = def.fw, rough = def.rough ?? DEFAULT_ROUGH;
   const info = (x, z) => polyInfo(pts, cum, x, z);
-  const isAlp = def.theme === 'alpine';
+  // the coast (Kumsal Pines, kumsal.js) is built like the plateau (level fairways, the fairway's width
+  // along the hole, tree lines), on a flat plain: isAlp is both; alpineOnly the mountains' own extras
+  const isCoast = def.theme === 'coastal', alpineOnly = def.theme === 'alpine';
+  const isAlp = alpineOnly || isCoast;
   // the alpine course sets its fairway's width along the hole ([s, width] points: narrower in the landing area)
   const fwHalf = isAlp && def.fwProfile ? s => profile(def.fwProfile, s) / 2 * (1 + 0.025 * Math.sin(s * 0.043 + p[0]))
     : s => fw / 2 * (1 + 0.09 * Math.sin(s * 0.031 + p[0]) + 0.05 * Math.sin(s * 0.077 + p[1]));
@@ -108,6 +111,19 @@ export function buildHoleWorld(def, opts = {}) {
   let chapelSpot = null, cowField = null;
   if (isAlp && def.chapel) { const q = pointOn(pts, cum, L); const nearClub = def.club === 'green', c = side2(q, nearClub ? 82 : 30, -valley), b = nearClub ? 28 : 60; chapelSpot = { x: c.x + q.dx * b, z: c.z + q.dz * b, r: 34, h: 3 }; } // (clear of a clubhouse behind the green)
   if (isAlp && def.cows) { const S = def.cows === 'left' ? -1 : 1, d0 = fw / 2 + (def.rough ?? DEFAULT_ROUGH) + (def.ob ? 9 : 24); cowField = { side: S, d0, d1: d0 + 44, s0: 18, s1: L - 12 }; }
+
+  // ---- the coast: dunes on the sea side (2-6 m of sand and marram grass), then the beach (out of bounds) ----
+  // def.coast: { side: -1 left / 1 right, from, to (s along the hole), band (the dunes' width, 24) }
+  const coast = isCoast && def.coast ? Object.assign({ from: -400, to: 1e4, band: 24 }, def.coast) : null;
+  const duneIn = I => (coast ? fwHalf(Math.max(0, I.s)) + rough + 2 : 0); // where the dunes start, from the centre line
+  function duneH(x, z, I, dd) {
+    if (I.side !== coast.side || I.s < coast.from || I.s > coast.to) return 0;
+    const u = dd - duneIn(I), k = smooth(coast.from, coast.from + 40, I.s) * (1 - smooth(coast.to - 40, coast.to, I.s)); // (the dunes rise and fall away within their own stretch)
+    if (u <= 0) return 0;
+    const top = 3.6 + 1.6 * Math.sin(I.s * 0.045 + p[2]) + 0.8 * Math.sin(I.s * 0.11 + p[1]); // 2-6 m
+    if (u < coast.band) return k * top * (1 - Math.cos(2 * Math.PI * u / coast.band)) / 2 * (0.85 + 0.15 * Math.sin(x * 0.2 + z * 0.17)); // (a smooth mound: no cliff at its foot)
+    return k * -1.2 * smooth(coast.band, coast.band + 25, u); // the beach, a little below the course
+  }
 
   // gentle rolling ground, the hole's own rise and fall, and banks rising either side of it
   const rollK = isAlp ? 0.35 : 1; // the plateau: only a gentle roll
@@ -132,8 +148,9 @@ export function buildHoleWorld(def, opts = {}) {
     if (isAlp) {
       const hill = clamp(def.hill || 0, -0.04, 0.04), u = dd - fwHalf(I.s), sgn = I.side * (hill ? Math.sign(hill) : valley > 0 ? -1 : 1);
       if (hill && u > 0) h += hill * I.side * (u < 8 ? u * u / 16 : u - 4);
-      const w = dd - 62; if (w > 0) h += 0.14 * sgn * (w < 25 ? w * w / 50 : w - 12.5);
+      const w = dd - 62; if (w > 0 && alpineOnly) h += 0.14 * sgn * (w < 25 ? w * w / 50 : w - 12.5);
     }
+    if (coast) h += duneH(x, z, I, dd);
     return h;
   }
 
@@ -198,7 +215,7 @@ export function buildHoleWorld(def, opts = {}) {
       // (alpine: a point every 5 m, so the water follows the ground all the way and its banks stay low)
       const cp = !isAlp ? w.creek : w.creek.flatMap((a, i) => { if (i === 0) return [a]; const b0 = w.creek[i - 1], n = Math.max(1, Math.ceil(Math.hypot(a[0] - b0[0], a[1] - b0[1]) / 5)); return Array.from({ length: n }, (_, k) => [lerp(b0[0], a[0], (k + 1) / n), lerp(b0[1], a[1], (k + 1) / n)]); });
       const cc = cumulative(cp);
-      creeks.push({ pts: cp, cum: cc, w: w.w, levels: cp.map(([x, z]) => base(x, z) - 0.9) });
+      creeks.push({ pts: cp, cum: cc, w: w.w, levels: cp.map(([x, z]) => base(x, z) - (w.river ? 1.0 : 0.9)), river: !!w.river, reeds: w.reeds, reedW: w.reedW });
     } else if (isAlp) {
       let lo = Infinity; const c = Math.cos(w.rot || 0), sn = Math.sin(w.rot || 0), rx = w.rx ?? w.r, rz = w.rz ?? w.r;
       for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, lx = Math.cos(a) * rx, lz = Math.sin(a) * rz; lo = Math.min(lo, base(w.x + lx * c - lz * sn, w.z + lx * sn + lz * c)); }
@@ -216,6 +233,17 @@ export function buildHoleWorld(def, opts = {}) {
     for (const c of creeks) { const ci = creekInfo(c, x, z); if (ci.d < c.w / 2) return { creek: c, d: ci.d - c.w / 2, level: ci.level }; }
     return null;
   }
+
+  // the coast: reeds 1-2 m wide round the ponds and along the river (part of the penalty area), except
+  // where a pond says not (reeds: false) and never on a tee, a green or its banks
+  function reedsAt(x, z) {
+    for (const w of ponds) { if (w.reeds === false || w.island) continue; const d = ellipseDist(w, x, z); if (d >= 0 && d < (w.reedW ?? 1.6)) return true; }
+    for (const c of creeks) { if (c.reeds === false) continue; const e = creekInfo(c, x, z).d - c.w / 2; if (e >= 0 && e < (c.reedW ?? 1.8)) return true; }
+    return false;
+  }
+  // sandy waste areas: ellipses { x, z, rx, rz, rot } and strips { strip: [[x, z], ...], w }
+  const wastes = (def.waste || []).map(w => (w.strip ? Object.assign({}, w, { cum: cumulative(w.strip) }) : w));
+  const wasteAt = (x, z) => wastes.some(w => (w.strip ? polyInfo(w.strip, w.cum, x, z).d < w.w / 2 : ellipseDist(w, x, z) < 0));
 
   // ---- clubhouse and putting green ----
   let clubhouse = null, puttingGreen = null;
@@ -291,12 +319,15 @@ export function buildHoleWorld(def, opts = {}) {
     if (puttingGreen && ellipseDist(puttingGreen, x, z) < 0) return 'green';
     if (waterAt(x, z)) return 'water';
     if (gd < 1.2) return 'fringe'; // the collar: a band about 1.2 m wide
+    if (isCoast && gd > 2.5 && reedsAt(x, z)) return 'reeds';
     for (const b of bunkers) if (ellipseDist(b, x, z) < 0) return 'sand';
     for (const t of surfTees) if (teeDist(t, x, z) < 0) return 'tee';
     if (pathDist && pathDist(x, z) < PATH_HW) return 'path';
     if (x < bounds.minX + 6 || x > bounds.maxX - 6 || z < bounds.minZ + 6 || z > bounds.maxZ - 6) return 'ob';
     const I = info(x, z);
     if (obSide && I.side === obSide && I.d > obOffset && I.s > 0 && I.s < L + 10) return 'ob';
+    if (coast && I.side === coast.side && I.s > coast.from && I.s < coast.to) { const dd = across(x, z, I), u = dd - duneIn(I); if (u > coast.band) return 'ob'; if (u > 0) return 'dune'; } // the dunes, then the beach
+    if (wastes.length && wasteAt(x, z)) return 'waste';
     if (I.d < fwHalf(I.s) && I.s >= def.fwStart && I.s <= L - G.r * 0.4) return 'fairway';
     return 'rough';
   }
@@ -360,11 +391,12 @@ export function buildHoleWorld(def, opts = {}) {
   // ---- trees, bushes, rocks ----
   const trees = [], bushes = [], rocks = [], alpine = def.theme === 'alpine';
   const nearCartPath = (x, z) => cartPath.some(c => Math.abs(c.x - x) < 5 && Math.abs(c.z - z) < 5);
-  function addTree(x, z, force) {
+  function addTree(x, z, force, forceType = null) {
     if (x < bounds.minX + 2 || x > bounds.maxX - 2 || z < bounds.minZ + 2 || z > bounds.maxZ - 2) return;
     const sf = surf(x, z);
     if (sf === 'water' || sf === 'sand' || sf === 'green' || sf === 'fairway' || sf === 'tee' || sf === 'fringe') return;
     if (greenDist(x, z) < 10 || nearCartPath(x, z)) return;
+    if (isCoast && (sf === 'dune' || sf === 'ob' || sf === 'waste' || sf === 'reeds')) return; // (the coast: no trees on the dunes, the beach or the waste)
     if (clubPad && Math.hypot(x - clubPad.x, z - clubPad.z) < clubPad.r + 4) return;
     if (puttingGreen && ellipseDist(puttingGreen, x, z) < 6) return;
     const I = info(x, z);
@@ -374,10 +406,15 @@ export function buildHoleWorld(def, opts = {}) {
     if (!force && I.s < 25 && I.s > -def.tees.back - 15 && I.d < fw / 2 + rough + 6) return; // clear around the tees
     const r = rnd(), sc = 0.8 + rnd() * 0.6;
     // the mountains: larches (some turning gold), dark spruces and squat mountain pines; else parkland
-    const type = alpine ? (r < 0.45 ? 'larch' : r < 0.8 ? 'spruce' : 'pine') : r < 0.42 ? 'pine' : r < 0.82 ? 'oak' : 'birch';
-    const t = { x, z, y: height(x, z), type, s: sc, autumn: rnd() < (alpine ? 0.22 : 0.14), shade: rnd() };
+    // the coast: umbrella (stone) pines above all, a few Italian cypresses
+    const type = forceType || (alpine ? (r < 0.45 ? 'larch' : r < 0.8 ? 'spruce' : 'pine') : isCoast ? (r < 0.88 ? 'umbrella' : 'cypress') : r < 0.42 ? 'pine' : r < 0.82 ? 'oak' : 'birch');
+    const t = { x, z, y: height(x, z), type, s: sc, autumn: !isCoast && rnd() < (alpine ? 0.22 : 0.14), shade: rnd() };
     if (type === 'pine') { t.cy = 5.5 * sc; t.cr = 2.6 * sc; } else if (type === 'oak') { t.cy = 5.2 * sc; t.cr = 3.4 * sc; }
-    else if (type === 'larch') { t.cy = 6.2 * sc; t.cr = 2.3 * sc; } else if (type === 'spruce') { t.cy = 7.0 * sc; t.cr = 2.2 * sc; } else { t.cy = 5.8 * sc; t.cr = 2.0 * sc; }
+    else if (type === 'larch') { t.cy = 6.2 * sc; t.cr = 2.3 * sc; } else if (type === 'spruce') { t.cy = 7.0 * sc; t.cr = 2.2 * sc; }
+    // an umbrella pine: a bare trunk 5-12 m, a flat canopy 6-12 m across only about 2.4 m thick (ch: half of it)
+    else if (type === 'umbrella') { t.s = 0.75 + rnd() * 0.5; t.cy = 7.6 * t.s + 1; t.cr = 4.6 * t.s; t.ch = 1.2 * t.s; t.lean = (rnd() - 0.5) * 0.12; t.v = Math.floor(rnd() * 4); }
+    else if (type === 'palm') { t.cy = 7.4 * sc; t.cr = 2.2 * sc; } else if (type === 'cypress') { t.cy = 5.0 * sc; t.cr = 1.1 * sc; }
+    else { t.cy = 5.8 * sc; t.cr = 2.0 * sc; }
     trees.push(t);
   }
   const dens = def.treeDensity || 1;
@@ -387,6 +424,7 @@ export function buildHoleWorld(def, opts = {}) {
     // line is in the trees; and a gap now and then on the path's side for the carts
     const rows = def.treeRows || 3;
     for (const side of [-1, 1]) {
+      if (coast && side === coast.side) continue; // the sea side has dunes, not trees
       const extra = side === cs ? 8 : 0;
       for (let r = 0; r < rows; r++) for (let s = -def.tees.back - 20 + r * 2.6; s < L + 25; s += 4.6 + rnd() * 2.2) {
         if (rnd() < 0.05) continue;
@@ -418,7 +456,27 @@ export function buildHoleWorld(def, opts = {}) {
     const s = -20 + rnd() * (L + 40), q = pointOn(pts, cum, Math.max(0, Math.min(L, s))), side = rnd() < 0.5 ? -1 : 1, o = fw / 2 + rough + 1 + rnd() * 30;
     const x = q.x - q.dz * o * side, z = q.z + q.dx * o * side;
     const sf = surf(x, z); if (sf !== 'rough' || nearCartPath(x, z)) continue;
+    if (isCoast) { bushes.push({ x, z, y: height(x, z), s: 0.6 + rnd() * 0.7, r: rnd() * 6.28, flower: rnd() < 0.55 ? Math.floor(rnd() * 3) + 1 : 0 }); continue; } // oleander and bougainvillea (pink, white, magenta)
     (rnd() < (alpine ? 0.4 : 0.72) ? bushes : rocks).push({ x, z, y: height(x, z), s: (alpine ? 0.6 : 0.5) + rnd() * (alpine ? 1.5 : 0.9), r: rnd() * 6.28, autumn: rnd() < 0.1 });
+  }
+
+  // the coast: palms by the tees and the clubhouse, rows of cypresses where a hole asks (def.cypress:
+  // [[s, off, n]]), and tufts of scrub and marram grass in the waste areas and on the dunes (looks only)
+  const tufts = [];
+  if (isCoast) {
+    for (const [s0, off, n] of def.cypress || []) for (let k = 0; k < n; k++) { const q = pointOn(pts, cum, Math.min(L, Math.max(0, s0 + k * 6))); addTree(q.x - q.dz * off, q.z + q.dx * off, true, 'cypress'); }
+    const t0 = tees.back; for (const sd of [-1, 1]) if (rnd() < 0.8) addTree(t0.x - Math.cos(t0.yaw) * 9 * sd, t0.z - Math.sin(t0.yaw) * 9 * sd, true, 'palm');
+    if (clubhouse) for (let k = 0; k < 10; k++) { const a = k / 10 * 6.28, d = 26 + rnd() * 8; addTree(clubhouse.x + Math.cos(a) * d, clubhouse.z + Math.sin(a) * d, true, 'palm'); }
+    // reed clumps along the reed bands (looks only: the band itself is the surface 'reeds')
+    const reedSpot = (x, z) => { if (surf(x, z) === 'reeds') tufts.push({ x, z, y: height(x, z), s: 0.8 + rnd() * 0.6, r: rnd() * 6.28, reed: true }); };
+    for (const w of ponds) { if (w.island || w.reeds === false) continue; const rx = w.rx ?? w.r, rz = w.rz ?? w.r, n = Math.ceil(2 * Math.PI * Math.max(rx, rz) / 1.1), c = Math.cos(w.rot || 0), sn = Math.sin(w.rot || 0);
+      for (let i = 0; i < n; i++) { const a = i / n * 6.28, k = 1 + (0.3 + rnd() * 1.1) / Math.min(rx, rz), lx = Math.cos(a) * rx * k, lz = Math.sin(a) * rz * k; reedSpot(w.x + lx * c - lz * sn, w.z + lx * sn + lz * c); } }
+    for (const c of creeks) { if (c.reeds === false) continue; for (let i = 0; i < c.pts.length - 1; i++) { const a = c.pts[i], b = c.pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
+      for (let t = 0; t < l; t += 1.2) for (const sd of [-1, 1]) { const o = c.w / 2 + 0.3 + rnd() * 1.2; reedSpot(a[0] + (b[0] - a[0]) * t / l + nx * o * sd, a[1] + (b[1] - a[1]) * t / l + nz * o * sd); } } }
+    for (let k = 0; k < 900; k++) {
+      const x = bounds.minX + rnd() * (bounds.maxX - bounds.minX), z = bounds.minZ + rnd() * (bounds.maxZ - bounds.minZ), sf = surf(x, z);
+      if (sf === 'waste' || sf === 'dune') tufts.push({ x, z, y: height(x, z), s: 0.5 + rnd() * 0.7, r: rnd() * 6.28, dune: sf === 'dune' });
+    }
   }
 
   { // now the championship tee: clear the scenery off it and add it to the surface map
@@ -436,6 +494,7 @@ export function buildHoleWorld(def, opts = {}) {
   const hazards = [];
   const ring = (e, n = 28) => { const out = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), rx = e.rx ?? e.r, rz = e.rz ?? e.r, lx = Math.cos(a) * rx, lz = Math.sin(a) * rz; out.push([e.x + lx * c - lz * s, e.z + lx * s + lz * c]); } return out; };
   for (const b of bunkers) hazards.push({ kind: b.waste ? 'Waste area' : 'Bunker', pts: ring(b) });
+  for (const w of wastes) hazards.push({ kind: 'Waste area', pts: w.strip ? w.strip.map(q => q.slice()) : ring(w) });
   for (const w of ponds) if (!w.island) hazards.push({ kind: 'Water', pts: ring(w, 40) }); else hazards.push({ kind: 'Water', pts: ring(w, 40), island: true });
   for (const c of creeks) { const out = []; for (let i = 0; i < c.pts.length - 1; i++) for (let k = 0; k < 6; k++) { const a = c.pts[i], b = c.pts[i + 1], t = k / 6; out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } hazards.push({ kind: 'Creek', pts: out }); }
 
@@ -443,7 +502,7 @@ export function buildHoleWorld(def, opts = {}) {
     kind: 'hole', theme: def.theme || 'parkland', def, n: def.n, name: def.name, par: def.par, si: def.si, L, altitude: opts.altitude ?? def.altitude ?? 0, // (metres above the sea: thinner air, physics.js)
     valley, chapelSpot, cowField,
     height, surf, grad, normal, stripeAngle, greenDist, waterAt, info, fwHalf, greenRamp, rough,
-    trees, scenery: { trees, bushes, rocks }, bounds,
+    trees, scenery: { trees, bushes, rocks, tufts }, bounds, coast, wastes, beachAt: (x, z) => !!coast && (() => { const I = info(x, z); return I.side === coast.side && I.s > coast.from && I.s < coast.to && across(x, z, I) - duneIn(I) > coast.band; })(), greenMu: def.greenMu || null, // (greenMu: faster greens, physics.js)
     tees, green, pins, ponds, creeks, bunkers, cartPath, cartLine, pathDist: (x, z) => pathDist(x, z), clubhouse, puttingGreen, obStakes, hazards,
     cupX: pins[0].x, cupZ: pins[0].z, pinIdx: 0,
     pointOn: s => pointOn(pts, cum, s),

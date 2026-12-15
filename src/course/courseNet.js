@@ -406,7 +406,7 @@ export function installNet(X) {
   function presence(p) {
     const atBall = C.cur === p.id && (game.state === 'aim' || game.state === 'address');
     const mv = C.cur === p.id && myTurn() ? game.state : moveState();
-    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : 0, bz: +(p.buzz || 0).toFixed(2), br: +(p.beers || 0).toFixed(2), dc: p.dropN || 0, dl: p.dropLeft || 0, ck: holdsVolt(p) ? 1 : 0,
+    return { pid: p.id, st: mv, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), ph: +p.walkPhase.toFixed(2), mv: mv === 'walk' && p.moving ? (p.running ? 2 : 1) : 0, jp: p.jumps || 0, rf: p === ctlP() && rfOn(), can: p.can ? (p.drinking && p.can.left > 0 ? 2 : 1) : p.teaT > 0 ? 3 : 0, bz: +(p.buzz || 0).toFixed(2), br: +(p.beers || 0).toFixed(2), dc: p.dropN || 0, dl: p.dropLeft || 0, ck: holdsVolt(p) ? 1 : 0,
       inCart: p.inCart, ride: p.ride, cid: p.cid, cart: [+p.cart.x.toFixed(2), +p.cart.z.toFixed(2), +p.cart.yaw.toFixed(3), +p.cart.speed.toFixed(2), +p.cart.steer.toFixed(3)],
       yaw: atBall ? +game.yaw.toFixed(4) : null, a: atBall ? +(p.golfer.lastAlpha || 0).toFixed(3) : 0, club: atBall ? E.club().id : null };
   }

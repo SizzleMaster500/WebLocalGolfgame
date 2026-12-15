@@ -588,3 +588,8 @@ body.tvMode #replayTag #replayCap{background:rgba(11,24,48,.86)}
 .achGroup{margin:10px 0 4px;font-size:12px;text-transform:uppercase;color:#5a6b60;font-weight:800}
 .lkSw.locked,.lkTile.locked{opacity:.35;cursor:not-allowed;position:relative}
 .lkTile.locked::after,.lkSw.locked::after{content:"\1F512";font-size:10px;position:absolute;right:2px;top:0}
+/* the coast's drink huts (Phase 18) */
+#hutMenu{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9;background:rgba(14,30,22,.92);color:#fff;border-radius:12px;padding:8px 14px;display:flex;gap:12px;align-items:center;font-size:14px;pointer-events:auto}
+#hutMenu.hidden{display:none}
+#hutMenu kbd{background:#fff;color:#13261b;border-radius:4px;padding:1px 6px;font-weight:800;margin-right:4px}
+#hutMenu button{min-height:28px;padding:3px 12px;font-size:13px}

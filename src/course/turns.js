@@ -12,7 +12,7 @@ import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import { createTourScene } from '../render/tourScene.js';
-import { openingLines, SPEAKERS, EVENT } from './commentary.js';
+import { openingLines, SPEAKERS, eventNow, setEvent } from './commentary.js';
 import { freeSpot } from './collide.js';
 import { courseOf, altitudeNote, courseRate, setupHoles } from './courses.js';
 import * as TM from './teams.js';
@@ -38,6 +38,8 @@ export function installTurns(X) {
   }
   // handicap strokes for the round, worked out once (the setup's players carry their handicap index)
   function roundExtras(R) {
+    // the coast's light for the round: midday, or the golden evening (the host's choice, or about 1 round in 3)
+    if (courseOf(R.setup).theme === 'coastal') R.golden = R.setup.light === 'golden' || (R.setup.light !== 'midday' && Math.random() < 1 / 3);
     if (R.setup.handicaps) R.hcp = TM.roundStrokes(R.setup, R.setup.players, setupHoles(R.setup), courseRate(R.setup));
     // Tour Match Play: each player's Tour summary (a guest's own came with them from their computer), and the
     // head-to-head line from this computer (the host's), so every screen shows the same numbers on TV
@@ -91,6 +93,7 @@ export function installTurns(X) {
     clearCans(); if (C.beerCart) { E.scene.remove(C.beerCart.cart.group); C.beerCart = null; }
     for (const q of C.P) if (q.spark) { E.scene.remove(q.spark); q.spark.geometry.dispose(); q.spark = null; }
     if (C.crowd) { C.crowd.dispose(); C.crowd = null; SFX.setCrowdMurmur(0); }
+    SFX.setCoast(null); X.coastTeardown(); // (the coast's sounds, huts and staff go with its hole)
     ctpTeardown();
   }
   function quit() {
@@ -111,11 +114,13 @@ export function installTurns(X) {
     teardownHole();
     UI.closeOv();
     const def = holeDef();
+    setEvent(courseOf(C.R.setup).event); // (the coast has its own event name)
     const world = buildHoleWorld(def, { pin: RS.pinAt(C.R, C.R.holeIdx) });
+    world.golden = !!C.R.golden; // (the coast: the golden-evening light, chosen once a round)
     C.world = world; E.setWorld(world);
     C.view = buildHoleView(E.scene, world, E.W.quality, settings.quality);
     ctpHoleStart(); // closest to the pin: the sign and the balls on the green (ctpPlay.js)
-    clearCans(); setupBeerCart(world);
+    clearCans(); setupBeerCart(world); X.coastSetup(); // (the coast: drink huts, grounds staff)
     if (tourOn()) C.crowd = createTourScene(E.scene, world, { ground: E.visualGround, tee: C.R.setup.tee, level: crowdLevel(), scale: courseOf(C.R.setup).crowdScale ?? 1,
       teeClock: C.R.holeIdx === 0, greenClock: C.R.holeIdx === RS.baseHoleCount(C.R) - 1 }); // the clocks: first tee, final green
     if (C.crowd) { // free drops from the stands, tent, towers and booth (the rules); balls hitting spectators (the physics)
@@ -130,8 +135,13 @@ export function installTurns(X) {
     if (H) game.wind = H.wind;
     else if (opts.H) game.wind = opts.H.wind; // online: the host decides the wind
     else if (!C.R.setup.wind) game.wind = { x: 0, z: 0 };
+    else if (courseOf(C.R.setup).wind) { // the coast: 3-9 m/s from the sea (within about 50° of it), a little different every hole
+      const cw = courseOf(C.R.setup).wind, t = world.tees.middle, a = t.yaw + ((def.sea || 0) + (Math.random() * 2 - 1) * cw.spread) * Math.PI / 180, sp = cw.min + Math.random() * (cw.max - cw.min);
+      game.wind = { x: -Math.sin(a) * sp, z: Math.cos(a) * sp }; // (blowing from the sea's side towards the land)
+    }
     else if (def.wind === 'into') { const t = world.tees.middle, g = world.green, d = Math.hypot(g.x - t.x, g.z - t.z), s = 4 + Math.random() * 2; game.wind = { x: -(g.x - t.x) / d * s, z: -(g.z - t.z) / d * s }; }
     else { const s = Math.random() * 5, a = Math.random() * Math.PI * 2; game.wind = { x: Math.sin(a) * s, z: -Math.cos(a) * s }; }
+    C.windBase = { x: game.wind.x, z: game.wind.z }; // (the coast: gusts come and go round it, play.js)
     C.view.grass.setWind(game.wind.x, game.wind.z); SFX.setWindLevel(Math.hypot(game.wind.x, game.wind.z));
     const tee = world.tees[C.R.setup.tee];
     // the hole state: from the save, from the host, or new (host)
@@ -209,7 +219,7 @@ export function installTurns(X) {
     const weather = ws < 1.5 ? 'Sunny and calm' : ws < 4 ? `Sunny, light breeze, ${wind}` : ws < 7 ? `Sunny and breezy, ${wind}` : `Windy, ${wind}`;
     const lines = openingLines(R.id || names.join('|'), { a: names.slice(0, -1).join(', '), b: names[names.length - 1] });
     const cues = [
-      [0.3, () => TV.caption('Live', EVENT, 3800)],
+      [0.3, () => TV.caption('Live', eventNow(), 3800)],
       [1.0, () => TV.say(lines[0], 4200)],
       [4.6, () => TV.caption('In the commentary box', SPEAKERS.join(' & '), 3200)],
       [5.4, () => TV.say(lines[1], 4200)],

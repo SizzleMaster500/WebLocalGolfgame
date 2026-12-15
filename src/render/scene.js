@@ -83,7 +83,12 @@ export function createWorld(container, qualityName) {
 const THEMES = {
   parkland: { turbidity: 3.2, rayleigh: 1.25, mie: 0.004, clouds: 0.38, sun: 2.9, hemi: 1.75, fogNear: 180, fogFar: 1500, fog: 0xc4d8e6, shadow: 1, exposure: 0.62 },
   alpine: { turbidity: 1.6, rayleigh: 0.62, mie: 0.0025, clouds: 0.22, sun: 3.5, hemi: 1.45, fogNear: 600, fogFar: 4200, fog: 0xb9d0e8, shadow: 0.55, exposure: 0.6 },
+  // the coast: bright, warm, slightly hazy Mediterranean sun, soft shadows, a hazy horizon (the mountains far off)
+  coastal: { turbidity: 4.2, rayleigh: 1.4, mie: 0.006, clouds: 0.2, sun: 3.2, hemi: 1.6, fogNear: 500, fogFar: 5200, fog: 0xc9d9e2, shadow: 0.8, exposure: 0.64, sunColor: 0xfff2dc },
+  // ... and the golden evening: a low, warm sun and long pine shadows (lighting only, no weather)
+  coastalGold: { turbidity: 6, rayleigh: 2.2, mie: 0.009, clouds: 0.25, sun: 2.6, hemi: 1.15, fogNear: 450, fogFar: 4800, fog: 0xe4cfae, shadow: 0.9, exposure: 0.66, sunColor: 0xffc27a, elev: 11, az: -70 },
 };
+const BASE_SUN = SUN_DIR.clone();
 export function setSceneTheme(world, theme) {
   const T = THEMES[theme] || THEMES.parkland;
   if (world.theme === (THEMES[theme] ? theme : 'parkland')) return;
@@ -92,6 +97,9 @@ export function setSceneTheme(world, theme) {
   u.turbidity.value = T.turbidity; u.rayleigh.value = T.rayleigh; u.mieCoefficient.value = T.mie;
   if (u.cloudCoverage) u.cloudCoverage.value = T.clouds;
   world.sun.intensity = T.sun; world.hemi.intensity = T.hemi;
+  world.sun.color.setHex(T.sunColor || 0xffffff);
+  if (T.elev != null) { const e = T.elev * Math.PI / 180, a = T.az * Math.PI / 180; SUN_DIR.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); } else SUN_DIR.copy(BASE_SUN);
+  if (u.sunPosition) u.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
   world.scene.fog.near = T.fogNear; world.scene.fog.far = T.fogFar; world.scene.fog.color.setHex(T.fog);
   world.renderer.toneMappingExposure = T.exposure;
   world.shadowSharp = T.shadow;

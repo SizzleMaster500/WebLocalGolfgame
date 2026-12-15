@@ -28,7 +28,7 @@ export function alpineLand(world) {
 }
 
 // ---------- a builder that merges coloured pieces into one mesh ----------
-class Parts {
+export class Parts {
   constructor() { this.list = []; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); }
   add(geo, color, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();

@@ -33,7 +33,9 @@ function fit(g, text, maxW, size, weight = 'bold') {
   let s = size; do { g.font = `${weight} ${s}px system-ui, sans-serif`; s -= 2; } while (g.measureText(text).width > maxW && s > 10);
 }
 
-export function createAtlas() {
+// on the coast, three local-style boards (made up) take the place of three of the mountain ones
+const COAST_SPONSORS = { 1: ['Turkuaz Bank', '#1aa39a', '#ffffff', 'banking by the sea'], 2: ['Antik Tea House', '#b4461e', '#fff3e0', 'çay since the old days'], 3: ['Sahil Airways', '#1d6fb8', '#ffffff', 'fly the coast'] };
+export function createAtlas(theme) {
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
@@ -56,7 +58,7 @@ export function createAtlas() {
     g.beginPath(); g.moveTo(cx - 22, cy - 34); g.lineTo(cx - 6, cy - 54); g.lineTo(cx + 2, cy - 44); g.lineTo(cx + 9, cy - 52); g.lineTo(cx + 22, cy - 34); g.stroke(); // the peak
     fit(g, 'ALPINE CLOCKWORKS', R * 1.0, 15, '800'); g.fillText('ALPINE CLOCKWORKS', cx, cy - 20);
     fit(g, 'OFFICIAL TIMEKEEPER', R * 0.8, 9, '600'); g.fillText('OFFICIAL TIMEKEEPER', cx, cy + 40); }
-  SPONSORS.forEach(([name, bg, fg, sub], i) => {
+  SPONSORS.map((s, i) => (theme === 'coastal' && COAST_SPONSORS[i]) || s).forEach(([name, bg, fg, sub], i) => {
     const [x, y, w, h] = RECTS['sp' + i];
     g.fillStyle = bg; g.fillRect(x, y, w, h); g.strokeStyle = fg; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, w - 12, h - 12);
     g.fillStyle = fg; fit(g, name, w - 40, 46, '800'); g.fillText(name, x + w / 2, y + h * 0.42);

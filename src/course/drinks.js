@@ -33,7 +33,7 @@ export function installDrinks(X) {
   const nearCooler = p => {
     const nearCart = p.inCart || p.ride != null || !!nearestCart(p, NEAR_CART);
     const bc = C.beerCart, nearBeerCart = !!bc && Math.hypot(bc.cart.x - p.x, bc.cart.z - p.z) < BEER.GRAB;
-    return nearCart ? 'cooler' : nearBeerCart ? 'beer cart' : null;
+    return nearCart ? 'cooler' : nearBeerCart ? 'beer cart' : X.nearHut ? X.nearHut(p) : null; // (the coast's drink huts: coastLife.js)
   };
   const oneCan = p => UI.toast(`You've already got a can: drink it (hold <b>${holdsVolt(p) ? 'I' : 'K'}</b>) or drop it (<b>L</b>)`, 1800);
   // a can in the hand; still holding the key that grabbed it after 0.4 s starts drinking (see beerFrame)
@@ -162,8 +162,10 @@ export function installDrinks(X) {
       const g = q.golfer, own = mine(q);
       if (own && q.buzz > 0) q.buzz = Math.max(0, q.buzz - SOBER_RATE * dt); // sobering up
       const atBall = own ? ownAtBall(q) : !!(q.net && (q.net.st === 'aim' || q.net.st === 'address'));
-      const hasCan = own ? !!q.can : !!(q.net && q.net.can);
-      const drinking = !atBall && (own ? !!(q.drinking && q.can && q.can.left > 0) : !!(q.net && q.net.can === 2));
+      const tea = own ? q.teaT > 0 : !!(q.net && q.net.can === 3); // a glass of çay (coastLife.js)
+      g.holdTea = tea && !(own ? q.can : false);
+      const hasCan = own ? !!q.can || tea : !!(q.net && q.net.can);
+      const drinking = !atBall && (own ? !!(q.drinking && q.can && q.can.left > 0) : !!(q.net && q.net.can === 2)) && !g.holdTea;
       g.holdCan = hasCan && !atBall && !q.rag; // the can goes away at the ball and comes back afterwards
       g.holdVolt = own ? holdsVolt(q) : !!(q.net && q.net.ck);
       // still holding the key that grabbed the can: start drinking after 0.4 s (one press-and-hold does it all)

@@ -686,7 +686,7 @@ function showMenu() {
   }
 }
 // Switch the engine to another world (the range, or a hole), and to the golfer and ball being played
-function setWorld(w) { world = w; setSceneTheme(W, w && w.theme); } // (the alpine course has its own light)
+function setWorld(w) { world = w; setSceneTheme(W, w && w.theme === 'coastal' && w.golden ? 'coastalGold' : w && w.theme); } // (the alpine course has its own light)
 function setActor(g, b, handed, color, trail) { golfer = g; ball = b; game.handed = handed; game.color = color; game.trail = trail || color; pathKey = ''; }
 function showRange(on) { if (!on) sg.reset(); rangeRoot.visible = on; grass.setEnabled(on); rangeGolfer.root.visible = on; rangeBall.setVisible(on); $('dispersion').classList.toggle('hidden', !on); }
 

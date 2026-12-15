@@ -23,6 +23,7 @@ import * as UI from '../ui.js';
 import * as CU from './ui.js';
 import * as SFX from '../audio.js';
 import * as SHOW from './showState.js';
+import { courseOf } from './courses.js';
 import { SAVE_KEY, HOST_KEY } from './playShared.js';
 import { installPlayers } from './players.js';
 import { installDrinks } from './drinks.js';
@@ -32,6 +33,7 @@ import { installNet } from './courseNet.js';
 import { installShots } from './shots.js';
 import { installTeamPlay } from './teamPlay.js';
 import { installStatsRec } from './statsRec.js';
+import { installCoastLife } from './coastLife.js';
 import { installCtp } from './ctpPlay.js';
 import { installReplays } from './replays.js';
 import { installTourFrame } from './tourFrame.js';
@@ -75,7 +77,7 @@ export function createCourse(E) {
 
   // ---------- the parts (in this order: a part can use the values of the parts before it) ----------
   const X = { E, C, game, save, clearHostSave, loadHostSave, pubR, loadSaved, clearSave, frame, camera };
-  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installTeamPlay(X); installStatsRec(X); installReplays(X); installCtp(X); installTourFrame(X); installTvGraphics(X); installHud(X); installTurns(X); installInput(X);
+  installPlayers(X); installDrinks(X); installCartsFrame(X); installEmotes(X); installNet(X); installShots(X); installTeamPlay(X); installStatsRec(X); installCoastLife(X); installReplays(X); installCtp(X); installTourFrame(X); installTvGraphics(X); installHud(X); installTurns(X); installInput(X);
   const { KNOCK_SPEED, autoAvoid, beerCartFrame, beerFrame, caddyFrame, canConcedeHole, ceremonyCamera, ceremonyFrame, changeMyLook, ctpFrame, chargeOf, commit,
     concedeHoleAsk, crowdFrame, ctlP, curP, drawMap, drunkLevel, emoteFrame, endFlyover, endRound, escape, fixGame, flyCamera, focus, followCamera,
     hints, holdSlack, joinOnline, keydown, keyup, knockOK, knockdown, leaveOnline, lockerAllowed, lodShadows, mine, mousedown, moveState, myTurn,
@@ -85,6 +87,13 @@ export function createCourse(E) {
   function frame(dt, time) {
     if (!C.active || !C.world) return;
     const p = curP(), W = C.world;
+    // the coast: the sea wind gusts, about 20% either way over 5-10 s (from the clock, so every screen has the same)
+    const cw = C.R && courseOf(C.R.setup).wind;
+    if (cw && cw.gust && C.windBase && (game.state !== 'flight' || !C.replay)) {
+      const t = Date.now() / 1000, k = 1 + cw.gust * (0.6 * Math.sin(t * 2 * Math.PI / 7) + 0.4 * Math.sin(t * 2 * Math.PI / 11.3 + 1.3));
+      game.wind = { x: C.windBase.x * k, z: C.windBase.z * k };
+      C.gustT = (C.gustT || 0) - dt; if (C.gustT <= 0) { C.gustT = 0.5; C.view.grass.setWind(game.wind.x, game.wind.z); SFX.setWindLevel(Math.hypot(game.wind.x, game.wind.z)); }
+    }
     C.view.update(dt, time, game.wind, E.camera);
     if (C.fly) { C.fly.t += dt; if (C.fly.t >= C.fly.dur) endFlyover(); }
     const me = ctlP(), mv = moveState();
@@ -101,7 +110,7 @@ export function createCourse(E) {
       if (performance.now() - C.lastLook > 1500) { let d = me.cart.yaw - C.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.camYaw += d * Math.min(1, dt * 2.5); }
     }
     for (const k of C.carts) if (k.auto) k.update(dt, { avoid: autoAvoid(k) });
-    beerCartFrame(dt);
+    beerCartFrame(dt); X.coastFrame(dt, time);
     crowdFrame(dt, time); if (tourOn()) tvFrame(); X.tvGraphicsFrame();
     caddyFrame(dt, time);
     if (mv !== 'cart') SFX.setCartSound(me && me.cart.auto ? me.cart.speed * 0.6 : 0, !!(me && me.cart.auto));
