@@ -7,10 +7,20 @@
 // Is this screen holding back the result of shot `H.shotNo`? replay: { pid, no, t0, dur, done };
 // a replay holds it for at most its real flight time plus 1 s (a slow or background screen
 // mustn't hold the display back for ever).
-export function holding(replay, H, now, slack = 1000) {
-  if (!replay || replay.done || !H || !H.shot) return false;
-  if (replay.no !== H.shotNo || H.shot.pid !== replay.pid) return false; // the state hasn't got this shot yet
-  return now - replay.t0 < replay.dur * 1000 + slack;
+// flying: this screen is still animating the ball (on a slow screen the flight runs slower than real
+// time, so it's waited for, up to four times its length); the next turn's state (no shot in it, but
+// the same shot number) still holds the result until the replay is over.
+export function holding(replay, H, now, slack = 1000, flying = false) {
+  if (!replay || replay.done || !H) return false;
+  if (replay.no !== H.shotNo || (H.shot && H.shot.pid !== replay.pid)) return false; // the state hasn't got this shot yet
+  return stillReplaying(replay, now, slack, flying);
+}
+// is this screen still replaying a shot? Its flight time plus the slack, or longer while the ball is
+// still in the air here (a slow or stalled screen), but never more than 4 times the flight plus 4 s
+export function stillReplaying(replay, now, slack = 1000, flying = false) {
+  if (!replay || replay.done) return false;
+  const t = now - replay.t0, d = replay.dur * 1000;
+  return t < d + slack || (flying && t < d * 4 + slack + 4000);
 }
 
 // Phase 13: which shots this screen has replayed. Every shot has one id from the host (its shot number,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { holding, shownHoles, snapshot, shownRound } from '../src/course/showState.js';
+import { holding, stillReplaying, shownHoles, snapshot, shownRound } from '../src/course/showState.js';
 
 const before = [{ strokes: 1, bx: 0, bz: -200, lie: 'fairway', done: false }, { strokes: 1, bx: 5, bz: -180, lie: 'rough', done: false }];
 const after = [{ strokes: 2, bx: 1, bz: -398, lie: 'green', done: true, holed: true }, { strokes: 1, bx: 5, bz: -180, lie: 'rough', done: false }];
@@ -57,4 +57,20 @@ test('a shot replays once, whichever message comes first, and its result waits f
   // the next shot is a new id; the same id on another hole is a different shot
   const seen = new Set(); assert.ok(firstSight(seen, 2, 4)); assert.ok(firstSight(seen, 2, 5)); assert.ok(firstSight(seen, 3, 4)); assert.ok(!firstSight(seen, 2, 5));
   assert.ok(!firstSight(seen, 2, null), 'no id: never started');
+});
+
+test('a slow screen: the result waits while the ball is still in the air here, up to 4x the flight', () => {
+  const replay = { pid: 0, no: 3, t0: 1000, dur: 5, done: false };
+  assert.equal(holding(replay, H, 1000 + 9000, 1000, false), false, 'not flying: lets go after flight + 1 s');
+  assert.equal(holding(replay, H, 1000 + 9000, 1000, true), true, 'still flying here: held');
+  assert.equal(holding(replay, H, 1000 + 24900, 1000, true), true);
+  assert.equal(holding(replay, H, 1000 + 25100, 1000, true), false, 'but never longer than 4x + 5 s');
+  assert.equal(stillReplaying(replay, 1000 + 9000, 1000, true), true);
+  assert.equal(stillReplaying(replay, 1000 + 9000, 1000, false), false);
+});
+test('the next turn arriving (no shot in the state, same shot number) still holds the result', () => {
+  const replay = { pid: 0, no: 3, t0: 1000, dur: 5, done: false };
+  const next = { shotNo: 3, shot: null, phase: 'playing', cur: 1, hs: after };
+  assert.equal(holding(replay, next, 3000), true);
+  assert.equal(holding(replay, { ...next, shotNo: 4 }, 3000), false, 'a newer shot: not this one');
 });

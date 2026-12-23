@@ -190,6 +190,8 @@ export function installNet(X) {
     if (!SHOW.firstSight(C.seenShots || (C.seenShots = new Set()), C.shown.holeIdx, id)) return;
     remoteShot({ pid, res, id });
   }
+  // the ball of the shot this screen is replaying is still in the air here
+  function replayFlying() { return game.state === 'flight' && !!C.replay && !!game.res && game.t < game.res.duration; }
   function remoteShot(m) {
     const p = C.P[m.pid]; if (!p || mine(p) || !C.world) return;
     C.hush = false;
@@ -256,7 +258,7 @@ export function installNet(X) {
     const H = C.H; if (!C.active || !H || !C.world || H.holeIdx !== C.shown.holeIdx) return;
     // a shot this screen is still replaying: its result (the ball, "Holed", the score, the match) waits
     // until the ball has stopped (or flight time + 1 s), then everything shows together
-    const held = SHOW.holding(C.replay, H, performance.now(), holdSlack()) ? C.replay.pid : -1, wasHeld = C.heldPid != null && C.heldPid >= 0;
+    const held = SHOW.holding(C.replay, H, performance.now(), holdSlack(), replayFlying()) ? C.replay.pid : -1, wasHeld = C.heldPid != null && C.heldPid >= 0;
     C.heldPid = held;
     if (held < 0) C.shownSnap = SHOW.snapshot(C.R);
     const fresh = force || C.shown.seq !== H.seq || (wasHeld && held < 0); C.shown.seq = H.seq;
@@ -278,7 +280,7 @@ export function installNet(X) {
     // a replay holds the next turn back for at most its real flight time (a slow screen mustn't hold anyone up)
     // On one computer the result must wait for the ball to finish rolling: main.js sets the 'flight' state only
     // AFTER onStrike() has applied the shot, so checking game.state here let "Gimme!" appear at the moment of the strike.
-    const replaying = !!C.replay && !C.replay.done && (game.state === 'flight' || !C.net || performance.now() - C.replay.t0 < 400) && performance.now() - C.replay.t0 < C.replay.dur * 1000 + holdSlack();
+    const replaying = !!C.replay && !C.replay.done && (game.state === 'flight' || !C.net || performance.now() - C.replay.t0 < 400) && SHOW.stillReplaying(C.replay, performance.now(), holdSlack(), replayFlying());
     if (H.msgNo && H.msgNo !== C.shown.msgNo && !(replaying && C.replay.no === H.msgNo)) {
       C.shown.msgNo = H.msgNo; showResult(H); did = true;
     }
@@ -527,7 +529,7 @@ export function installNet(X) {
 
   // ---------- per-frame ----------
 
-  Object.assign(X, { startOnline, joinOnline, resumeHosting, rejoin, attachNet, confirmBox, leaveOnline, endRound, playAgain, replayShot, remoteShot,
+  Object.assign(X, { startOnline, joinOnline, resumeHosting, rejoin, attachNet, confirmBox, leaveOnline, endRound, playAgain, replayShot, remoteShot, replayFlying,
     commit, hostTick, nextHole, receiveState, present, pendingPresent, reconnectLoop, waitForHost, netNote, updateNetNote, lostHost, catchUp, rebuild,
     fixGame, dbgEl, toggleDebug, presence, netFrame, projM, frustum, bsph, sampleBuf, lodShadows, tmpV, setCartShadows, PST, encodePres, decodePres,
     applyPresence });

@@ -134,7 +134,7 @@ export function createCourse(E) {
     if (C.cer) ceremonyFrame(dt);
     ctpFrame(dt);
     replayFrame(dt); // shot replays (replays.js)
-    if (C.heldPid >= 0 && !SHOW.holding(C.replay, C.H, performance.now(), holdSlack())) present(); // a held result whose replay ended or ran out of time
+    if (C.heldPid >= 0 && !SHOW.holding(C.replay, C.H, performance.now(), holdSlack(), X.replayFlying())) present(); // a held result whose replay ended or ran out of time
     beerFrame(dt);
     rfPoseFrame(dt);
     updateTags();
